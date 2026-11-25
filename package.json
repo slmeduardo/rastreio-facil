@@ -1,0 +1,11 @@
+{
+  "name": "rastreio-facil",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "scripts": {
+    "api": "pnpm --filter @rastreio/api dev",
+    "mobile": "pnpm --filter @rastreio/mobile start",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

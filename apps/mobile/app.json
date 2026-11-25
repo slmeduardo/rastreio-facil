@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Rastreio Fácil",
+    "slug": "rastreio-facil",
+    "scheme": "rastreiofacil",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.rastreiofacil.app",
+      "supportsTablet": false,
+      "infoPlist": {
+        "UIBackgroundModes": ["location"]
+      }
+    },
+    "android": {
+      "package": "com.rastreiofacil.app"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "O Rastreio Fácil usa sua localização durante a carga para que o embarcador acompanhe a entrega.",
+          "locationWhenInUsePermission": "O Rastreio Fácil usa sua localização para encontrar o ponto de coleta."
+        }
+      ],
+      [
+        "expo-camera",
+        { "cameraPermission": "O Rastreio Fácil usa a câmera para fotografar o canhoto de entrega." }
+      ]
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}

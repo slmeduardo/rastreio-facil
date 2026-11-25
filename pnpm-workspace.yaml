@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Only esbuild may run install scripts (needed by vitest/tsx tooling).
+onlyBuiltDependencies:
+  - esbuild
