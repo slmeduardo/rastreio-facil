@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadCodeSchema, normalizeLoadCode } from "./load-code";
+import { loadCodeSchema, normalizeLoadCode } from "./load-code.ts";
 
 describe("load code", () => {
   it("normalizes case, spaces and dashes", () => {

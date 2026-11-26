@@ -1,13 +1,15 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "module": "CommonJS",
-    "moduleResolution": "Node10",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
     "strictPropertyInitialization": false,
+    "sourceMap": true,
     "outDir": "dist",
-    "baseUrl": "."
+    "rootDir": "src",
+    "types": ["node"]
   },
   "include": ["src"]
 }

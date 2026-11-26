@@ -1,2 +1,3 @@
-export * from "./rules";
-export * from "./load-code";
+export * from "./load-code.ts";
+export * from "./money.ts";
+export * from "./rules.ts";

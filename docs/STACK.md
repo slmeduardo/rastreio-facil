@@ -2,20 +2,42 @@
 
 ## Decisão
 
-| Camada | Escolha | Por quê |
-|---|---|---|
-| App do motorista (iOS + Android) | **React Native + Expo (SDK atual) + TypeScript + Expo Router** | Você já domina React/TS; um código para as duas lojas; Expo cobre GPS em segundo plano, geofence, câmera e SQLite sem código nativo próprio. |
-| Build / publicação | **EAS Build + EAS Submit** (nuvem) | Esta máquina não tem Xcode nem Android SDK e só 8 GB de RAM. O build roda na nuvem. |
-| Rastreio | `expo-location` + `expo-task-manager` (geofence 500 m + background) | Cobre as seções 6.1–6.2 das regras. |
-| Fila offline | `expo-sqlite` | Grava pontos e canhoto sem internet e envia depois (seções 6.2 e 6.4). |
-| Canhoto | `expo-camera` / `expo-image-picker` | Foto com horário e posição. |
-| Estado do servidor | TanStack Query | Cache e retry simples de leitura. |
-| API | **NestJS (Fastify) + TypeScript** | Você já usa NestJS; estrutura conhecida facilita a revisão. |
-| Banco | **PostgreSQL + Drizzle ORM** | SQL explícito e leve (sem engine pesada como o Prisma); fácil de ler em revisão. |
-| Validação | **Zod** em `packages/shared` | Mesmo contrato na API e no app. |
-| Testes | **Vitest** (+ Testing Library no app) | Padrão definido nas suas preferências. |
-| Pagamentos | Provedor de Pix (a decidir: Asaas, Mercado Pago, etc.) | Fora do boilerplate. |
-| Site do embarcador | Next.js (fase posterior) | Você já conhece. |
+| Camada                           | Escolha                                                      | Por quê                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| App do motorista (iOS + Android) | **React Native + Expo SDK 58 + TypeScript + Expo Router**    | Você já domina React/TS; um código para as duas lojas; Expo cobre GPS, câmera e SQLite sem código nativo. |
+| Build / publicação               | **EAS Build + EAS Submit** (nuvem)                           | Esta máquina não tem Xcode nem Android SDK e só 8 GB de RAM. O build roda na nuvem.                       |
+| Rastreio                         | `expo-location` + `expo-task-manager` — **decisão pendente** | Ver "Pendências". Fica atrás de uma interface `TrackingService` para poder trocar a implementação.        |
+| Fila offline                     | `expo-sqlite`                                                | Grava pontos e canhoto sem internet e envia depois (seções 6.2 e 6.4).                                    |
+| Canhoto                          | `expo-camera`                                                | Foto com horário e posição.                                                                               |
+| API                              | **NestJS 12 (ESM) + Fastify**                                | Você já usa NestJS; o 12 é ESM nativo, sem remendos de CommonJS.                                          |
+| Banco                            | **PostgreSQL 17 + Drizzle ORM + postgres.js**                | SQL explícito e leve; fácil de ler em revisão.                                                            |
+| Validação                        | **Zod 4** em `packages/shared` e no env da API               | Mesmo contrato na API e no app; a API não sobe com env inválido.                                          |
+| Testes                           | **Vitest 4** (shared, API) + **jest-expo** (componentes RN)  | Vitest para lógica; jest-expo é o caminho suportado para componentes React Native.                        |
+| Orquestração do monorepo         | **pnpm workspaces + catálogo de versões + Turborepo**        | Uma versão por dependência; o Turbo garante a ordem de build (`shared` antes da API) e faz cache.         |
+| Lint / formatação                | **Biome**                                                    | Uma ferramenta só, rápida e leve em RAM.                                                                  |
+| Pagamentos                       | Provedor de Pix (a decidir: Asaas, Mercado Pago, etc.)       | Fora do boilerplate.                                                                                      |
+| Site do embarcador               | Next.js (fase posterior)                                     | Você já conhece.                                                                                          |
+
+## Como o `shared` é consumido
+
+`packages/shared` é ESM e tem dois pontos de entrada (campo `exports`):
+
+- **Metro (app)** usa a condição `react-native` e lê `src/*.ts` direto — sem build.
+- **Node (API)** usa `dist/` compilado. O Turbo roda o build antes (`dependsOn: ["^build"]`) e,
+  em `pnpm dev:api`, mantém um `tsc --watch` do shared em paralelo com o Nest.
+
+## Comandos
+
+```bash
+pnpm install
+pnpm web          # app na web (http://localhost:8081) — jeito mais leve de ver a tela
+pnpm dev:mobile   # app no celular via development build (requer `eas build --profile development`)
+pnpm db:up        # Postgres no Docker
+pnpm dev:api      # API em watch (http://localhost:3000/health)
+pnpm check        # lint + typecheck + testes
+```
+
+Copie `apps/api/.env.example` para `apps/api/.env` antes de rodar a API.
 
 ## Por que não as alternativas
 
@@ -23,17 +45,29 @@
 - **Capacitor / PWA:** rastreio em segundo plano e geofence são frágeis.
 - **React Native "puro" (sem Expo):** exigiria Xcode/Android Studio locais.
 
+## Pendências
+
+- **Biblioteca de localização em segundo plano:** `expo-location` (grátis, mais simples) vs.
+  `react-native-background-geolocation` (paga no Android, mais robusta contra o "battery killer" dos
+  fabricantes, com detecção de movimento e persistência embutidas). Decidir antes da feature de rastreio.
+
 ## Pontos de atenção
 
-- **Não dá para usar o Expo Go**: GPS em segundo plano exige um *development build* (via EAS).
+- **Expo Go** não roda GPS em segundo plano; para isso use o _development build_ (via EAS).
 - **Lojas:** Apple e Google revisam o uso de localização em segundo plano; precisa de texto de consentimento e política de privacidade (seção 13).
 - Contas de desenvolvedor: Apple (US$ 99/ano) e Google Play (US$ 25, uma vez).
+- Preços em `RULES` são **padrão para cargas novas**; cada carga deve gravar seu preço ao ser criada.
 
 ## Estrutura
 
 ```
-apps/mobile      app do motorista (Expo)
-apps/api         API (NestJS + Drizzle + Postgres)
-packages/shared  regras de negócio e validações compartilhadas
-docs/            decisões e documentação
+apps/mobile/src
+  app/            só rotas (arquivos finos que apontam para features)
+  features/       uma pasta por domínio (home, load, tracking, receipt…)
+apps/api/src
+  config/         validação do env
+  db/             conexão (DatabaseService) e, depois, schema/migrations
+  health/         um módulo Nest por domínio
+packages/shared   regras de negócio, formatação e validações compartilhadas
+docs/             decisões e documentação
 ```

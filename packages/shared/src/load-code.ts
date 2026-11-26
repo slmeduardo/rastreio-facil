@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RULES } from "./rules";
+import { RULES } from "./rules.ts";
 
 /** No 0/O, 1/I/L: characters that are easy to confuse when typing (section 5.2). */
 export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -14,7 +14,6 @@ export const loadCodeSchema = z
   .transform(normalizeLoadCode)
   .refine(
     (code) =>
-      code.length === RULES.CODE_LENGTH &&
-      [...code].every((char) => CODE_ALPHABET.includes(char)),
+      code.length === RULES.CODE_LENGTH && [...code].every((char) => CODE_ALPHABET.includes(char)),
     { message: "Invalid load code" },
   );

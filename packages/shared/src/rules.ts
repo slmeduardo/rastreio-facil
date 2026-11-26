@@ -1,6 +1,9 @@
 /**
  * Business constants from REGRAS_DE_NEGOCIO.md.
  * Money is always stored as integer cents to avoid floating point errors.
+ *
+ * Prices here are DEFAULTS for new loads. Each load must persist its own
+ * price/reward/share at creation time, so changing these never alters old loads.
  */
 export const RULES = {
   /** Price of one load: R$ 15,00 (section 4.1). */
@@ -21,8 +24,3 @@ export const RULES = {
   /** Pix payment validity (section 4.2). */
   PIX_VALID_MINUTES: 30,
 } as const;
-
-// Sanity check at module load: the R$ 15 must always split exactly (principle 2).
-if (RULES.DRIVER_REWARD_CENTS + RULES.PLATFORM_SHARE_CENTS !== RULES.LOAD_PRICE_CENTS) {
-  throw new Error("Invalid rules: reward + platform share must equal the load price");
-}

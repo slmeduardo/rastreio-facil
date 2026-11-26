@@ -2,6 +2,21 @@ packages:
   - apps/*
   - packages/*
 
-# Only esbuild may run install scripts (needed by vitest/tsx tooling).
-onlyBuiltDependencies:
-  - esbuild
+# Only these dependencies may run install scripts.
+allowBuilds:
+  "@parcel/watcher": false
+  esbuild: true
+
+# Single source of truth for versions shared across packages.
+# Packages reference these with "catalog:" instead of a version range.
+catalog:
+  "@types/node": ^26.6.10
+  typescript: ~6.0.3
+  vitest: ^4.1.12
+  zod: ^4.6.7
+
+# Types-only package (no runtime code, no install scripts) pulled in as a peer
+# dependency on the day it was released. Safe to remove once it is older than
+# pnpm's minimumReleaseAge.
+minimumReleaseAgeExclude:
+  - "@types/node@26.6.10"
