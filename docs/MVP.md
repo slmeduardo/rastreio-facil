@@ -57,30 +57,50 @@ ciclo, ou para entrar nas lojas, fica para depois.
 Cada linha é um plano e um PR, no ciclo de `docs/plans/README.md`. A ordem segue o caminho do dinheiro
 e do rastreio; tarefas grandes ainda podem ser divididas.
 
-| Plano | Bloco                                                               | Depende de                                 |
-| ----- | ------------------------------------------------------------------- | ------------------------------------------ |
-| 0001  | Schema do banco                                                     | —                                          |
-| 0002  | CI (checks, migrations e `test:db` no GitHub Actions)               | 0001                                       |
-| 0003  | Contas: cadastro, login, senha, excluir conta                       | 0001                                       |
-| 0004  | Criar carga e pagar por Pix (inclui a escolha do provedor)          | 0003                                       |
-| 0005  | Código, vínculo e cancelamento (com crédito)                        | 0004                                       |
-| 0006  | Rastreio no app: consentimento, início, segundo plano, fila offline | 0005 e a escolha da biblioteca de rastreio |
-| 0007  | Recebimento dos pontos na API e mapa do embarcador                  | 0006                                       |
-| 0008  | Canhoto e "Encerrar carga"                                          | 0007                                       |
-| 0009  | Fechamento: cobertura e desfecho                                    | 0008                                       |
-| 0010  | Carteira e saque                                                    | 0009                                       |
-| 0011  | Rotinas de expiração e expurgo                                      | 0005, 0009                                 |
-| 0012  | Termos, privacidade e envio às lojas (EAS)                          | todos                                      |
+| Plano | Bloco                                                                                | Depende de                                 |
+| ----- | ------------------------------------------------------------------------------------ | ------------------------------------------ |
+| 0001  | Schema do banco                                                                      | —                                          |
+| 0002  | CI (checks, migrations e `test:db` no GitHub Actions)                                | 0001                                       |
+| 0003  | Contas (API): cadastro com aceite dos termos, login, sessões, logout                 | 0001                                       |
+| 0004  | Contas (API): limite de tentativas, recuperação de senha, verificação de e-mail      | 0003                                       |
+| 0005  | Contas (API): excluir conta (anonimizar ou apagar dados pessoais)                    | 0004                                       |
+| 0006  | Contas (app): telas de cadastro, login, esqueci a senha, minha conta e excluir conta | 0005                                       |
+| 0007  | Criar carga e pagar por Pix (inclui a escolha do provedor)                           | 0006                                       |
+| 0008  | Código, vínculo e cancelamento (com crédito)                                         | 0007                                       |
+| 0009  | Rastreio no app: consentimento, início, segundo plano, fila offline                  | 0008 e a escolha da biblioteca de rastreio |
+| 0010  | Recebimento dos pontos na API e mapa do embarcador                                   | 0009                                       |
+| 0011  | Canhoto e "Encerrar carga"                                                           | 0010                                       |
+| 0012  | Fechamento: cobertura e desfecho                                                     | 0011                                       |
+| 0013  | Carteira e saque                                                                     | 0012                                       |
+| 0014  | Rotinas de expiração e expurgo                                                       | 0008, 0012                                 |
+| 0015  | Termos, privacidade e envio às lojas (EAS)                                           | todos                                      |
+
+O bloco 1 (Contas) foi dividido em 0003–0006 no plano 0003 (ver "Divisão" lá). Os planos 0001 e 0002,
+já commitados, citam a numeração antiga (0004 = Pix, 0012 = lojas etc.); vale a tabela acima.
 
 ## Decisões para o usuário
 
-Antes de começar o 0004, precisamos destas respostas (padrão proposto entre parênteses):
+Antes de começar o 0007, precisamos destas respostas (padrão proposto entre parênteses):
 
-1. **Provedor de Pix** (decidir no 0004, comparando taxa de entrada, de saque e webhook).
-2. **Biblioteca de rastreio em segundo plano** (decidir no 0006; `expo-location` + `expo-task-manager`
+1. **Provedor de Pix** (decidir no 0007, comparando taxa de entrada, de saque e webhook).
+2. **Biblioteca de rastreio em segundo plano** (decidir no 0009; `expo-location` + `expo-task-manager`
    até que um teste em aparelho real mostre que não basta).
 3. **Itens [A CONFIRMAR] da seção 15** (usar os padrões propostos lá: mínimo de saque R$ 14,
    carência de 7 dias, 96 h para entrega não comprovada, CPF no primeiro saque).
 4. **Telas do embarcador no Expo web** em vez de Next.js (sim).
 5. **Consulta jurídica e contábil** dos riscos 1, 3 e 4 da seção 14 antes de receber dinheiro real
-   (sim, antes do 0004 ir para produção).
+   (sim, antes do 0007 ir para produção).
+
+## Pré-requisitos do primeiro deploy
+
+Nenhum deploy público antes de todos os itens abaixo. O plano do deploy confere item a item.
+
+- [ ] Plano **0004** entregue: limite de tentativas de login e de cadastro (regra 11) e teto de
+      concorrência do hash de senha (semáforo com `503`).
+- [ ] **HTTPS com HSTS** (regra 12: dados "criptografados em trânsito").
+- [ ] `CORS_ORIGINS` só com origens `https://`.
+- [ ] `trustProxy` configurado para o proxy real (o IP do limite por IP é o do cliente, não o do proxy).
+- [ ] Termos e política de privacidade publicados (plano **0015**) e `CURRENT_TERMS_VERSION` diferente
+      de `"draft"` (a API se recusa a subir em produção sem isso).
+- [ ] `NODE_ENV=production`.
+- [ ] Consulta jurídica e contábil (item 5 de "Decisões para o usuário").

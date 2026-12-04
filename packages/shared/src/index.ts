@@ -1,3 +1,4 @@
+export * from "./auth.ts";
 export * from "./errors.ts";
 export * from "./load-code.ts";
 export * from "./money.ts";

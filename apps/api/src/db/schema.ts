@@ -20,7 +20,8 @@ import {
  * Business invariants that must never break are enforced by the database itself
  * (checks and partial unique indexes), not only by application code.
  *
- * Triggers on `loads` live in drizzle/0001_loads_update_guards.sql.
+ * Triggers on `loads` live in drizzle/0001_loads_update_guards.sql; the ones on `users` and
+ * `terms_acceptances` in drizzle/0003_accounts_guards.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -32,7 +33,10 @@ const updatedAt = () =>
     .defaultNow()
     .$onUpdate(() => new Date());
 
-/** One account has exactly one role (section 3). */
+/**
+ * One account has exactly one role, never changed (section 3, `users_role_immutable`).
+ * Same list as `userRoleSchema` in @rastreio/shared; the int-spec compares both.
+ */
 const USER_ROLES = ["shipper", "driver"] as const;
 
 export const users = pgTable(
@@ -52,6 +56,51 @@ export const users = pgTable(
     check("users_role_valid", sql`${t.role} in ${USER_ROLES}`.inlineParams()),
     check("users_email_lowercase", sql`${t.email} = lower(${t.email})`),
     uniqueIndex("users_email_unique").on(t.email),
+  ],
+);
+
+/**
+ * Login sessions (section 3). Only `sha256(token)` is stored: whoever reads the database cannot use
+ * a session. Deadlines are computed with the database clock only (see apps/api/src/auth).
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id),
+    /** Lowercase hex `sha256(token)`. The raw token (base64url, 43 chars) can never match. */
+    tokenHash: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("sessions_token_hash_format", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check("sessions_expires_after_created", sql`${t.expiresAt} > ${t.createdAt}`),
+    uniqueIndex("sessions_token_hash_unique").on(t.tokenHash),
+    index("sessions_user_idx").on(t.userId),
+  ],
+);
+
+/**
+ * Proof of which terms and privacy policy version a user accepted, and when (section 13).
+ * One row per acceptance, never updated (`terms_acceptances_immutable`).
+ */
+export const termsAcceptances = pgTable(
+  "terms_acceptances",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id),
+    termsVersion: text().notNull(),
+    acceptedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // 32 = TERMS_VERSION_MAX_LENGTH in @rastreio/shared.
+    check("terms_acceptances_version_length", sql`length(${t.termsVersion}) between 1 and 32`),
+    uniqueIndex("terms_acceptances_user_version_unique").on(t.userId, t.termsVersion),
   ],
 );
 
