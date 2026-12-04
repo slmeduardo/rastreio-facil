@@ -8,7 +8,7 @@ export class HealthController {
   @Get()
   async check() {
     if (!(await this.database.isHealthy())) {
-      throw new ServiceUnavailableException({ status: "error", database: "down" });
+      throw new ServiceUnavailableException({ code: "service_unavailable" });
     }
     return { status: "ok", database: "up" };
   }
