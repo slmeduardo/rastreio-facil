@@ -1,0 +1,60 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { expectApiError } from "./test/auth-fixtures.js";
+import { createTestApp, type TestApp } from "./test/test-app.js";
+
+/**
+ * Closed by default: every route registered in Fastify, called without a token, answers
+ * 401 unauthorized, except the ones below. Making a route public means editing this list.
+ */
+const PUBLIC_ROUTES = ["GET /health", "HEAD /health", "POST /auth/signup", "POST /auth/login"];
+
+let testApp: TestApp;
+
+beforeAll(async () => {
+  testApp = await createTestApp();
+});
+
+afterAll(async () => {
+  await testApp.app.close();
+});
+
+type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
+const METHODS = new Set<string>(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
+
+function isMethod(value: string): value is Method {
+  return METHODS.has(value);
+}
+
+describe("access to every registered route", () => {
+  it("registers routes, all with a known method", () => {
+    const routes = [...new Set(testApp.routes)];
+    expect(routes.length).toBeGreaterThan(PUBLIC_ROUTES.length);
+    for (const route of routes) {
+      const [method = ""] = route.split(" ");
+      expect(isMethod(method), route).toBe(true);
+    }
+  });
+
+  it("answers 401 without a token, except on the public routes", async () => {
+    const reachedWithoutToken: string[] = [];
+    for (const route of [...new Set(testApp.routes)].sort()) {
+      const [method = "", path = ""] = route.split(" ");
+      if (!isMethod(method)) continue;
+      const url = path.replace(/:[A-Za-z0-9_]+/g, randomUUID());
+      const res = await testApp.app.inject({ method, url });
+
+      if (PUBLIC_ROUTES.includes(route)) {
+        expect(res.statusCode, route).not.toBe(401);
+        expect(res.statusCode, route).toBeLessThan(500);
+        reachedWithoutToken.push(route);
+      } else if (method === "HEAD") {
+        // HEAD responses have no body: only the status can be checked.
+        expect(res.statusCode, route).toBe(401);
+      } else {
+        expectApiError(res, 401, "unauthorized");
+      }
+    }
+    expect(reachedWithoutToken).toEqual([...PUBLIC_ROUTES].sort());
+  });
+});

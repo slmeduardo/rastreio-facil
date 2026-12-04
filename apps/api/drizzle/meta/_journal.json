@@ -15,6 +15,20 @@
       "when": 1796418883429,
       "tag": "0001_loads_update_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796422843185,
+      "tag": "0002_accounts_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796422846814,
+      "tag": "0003_accounts_guards",
+      "breakpoints": true
     }
   ]
 }
