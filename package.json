@@ -11,9 +11,12 @@
     "web": "pnpm --filter @rastreio/mobile web",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
+    "db:generate": "pnpm --filter @rastreio/api db:generate",
+    "db:migrate": "pnpm --filter @rastreio/api db:migrate",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "test:db": "turbo run test:db",
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "pnpm lint && pnpm typecheck && pnpm test"
