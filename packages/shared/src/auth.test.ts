@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   accountDeletionRequestSchema,
+  authResponseSchema,
   CURRENT_TERMS_VERSION,
   emailSchema,
   emailTokenSchema,
   emailVerificationConfirmSchema,
   loginRequestSchema,
+  OPAQUE_TOKEN_PATTERN,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   passwordResetConfirmSchema,
@@ -102,16 +104,35 @@ describe("signupRequestSchema", () => {
   });
 });
 
+const TOKEN_CASES: [string, string, boolean][] = [
+  ["43 base64url characters", `${"A".repeat(20)}az09-_${"b".repeat(17)}`, true],
+  ["42 characters", "a".repeat(42), false],
+  ["44 characters", "a".repeat(44), false],
+  ["a +", `${"a".repeat(42)}+`, false],
+  ["a /", `${"a".repeat(42)}/`, false],
+  ["a =", `${"a".repeat(42)}=`, false],
+];
+
 describe("emailTokenSchema", () => {
-  it.each([
-    ["43 base64url characters", `${"A".repeat(20)}az09-_${"b".repeat(17)}`, true],
-    ["42 characters", "a".repeat(42), false],
-    ["44 characters", "a".repeat(44), false],
-    ["a +", `${"a".repeat(42)}+`, false],
-    ["a /", `${"a".repeat(42)}/`, false],
-    ["a =", `${"a".repeat(42)}=`, false],
-  ])("%s accepted: %s", (_label, token, accepted) => {
+  it.each(TOKEN_CASES)("%s accepted: %s", (_label, token, accepted) => {
     expect(emailTokenSchema.safeParse(token).success).toBe(accepted);
+  });
+});
+
+describe("authResponseSchema", () => {
+  const user = {
+    id: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+    email: "ana@example.com",
+    role: "driver",
+    emailVerified: false,
+  };
+
+  it.each(TOKEN_CASES)("token with %s accepted: %s", (_label, token, accepted) => {
+    expect(authResponseSchema.safeParse({ token, user }).success).toBe(accepted);
+  });
+
+  it("uses the same format for session and email tokens", () => {
+    expect(OPAQUE_TOKEN_PATTERN.source).toBe("^[A-Za-z0-9_-]{43}$");
   });
 });
 
