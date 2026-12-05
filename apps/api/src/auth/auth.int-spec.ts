@@ -11,6 +11,7 @@ import {
   inject,
   rowsFor,
   seedThrottle,
+  storedThrottleRow,
   throttleRow,
   uniqueEmail,
   uniqueIp,
@@ -329,9 +330,9 @@ describe("POST /auth/logout", () => {
 /** Rows of the three login scopes for one email and IP (attempts and window end, from the db). */
 async function loginRows(email: string, ip: string) {
   return {
-    ip: await throttleRow(testApp.db, "login_ip", { ip }),
-    emailIp: await throttleRow(testApp.db, "login_email_ip", { email, ip }),
-    email: await throttleRow(testApp.db, "login_email", { email }),
+    ip: await storedThrottleRow(testApp.db, "login_ip", { ip }),
+    emailIp: await storedThrottleRow(testApp.db, "login_email_ip", { email, ip }),
+    email: await storedThrottleRow(testApp.db, "login_email", { email }),
   };
 }
 
@@ -518,7 +519,7 @@ describe("hash capacity (503)", () => {
   it("answers 503 with Retry-After: 1 on signup and gives the attempt back", async () => {
     const ip = uniqueIp();
     await signedUpFrom(ip);
-    const before = await throttleRow(testApp.db, "signup_ip", { ip });
+    const before = await storedThrottleRow(testApp.db, "signup_ip", { ip });
     const run = vi.spyOn(hashLimiter, "run").mockRejectedValueOnce(new CapacityExceededError());
     const email = uniqueEmail();
 
@@ -528,7 +529,7 @@ describe("hash capacity (503)", () => {
     expectApiError(res, 503, "service_unavailable");
     expect(res.headers["retry-after"]).toBe("1");
     expect(before?.attempts).toBe(1);
-    expect(await throttleRow(testApp.db, "signup_ip", { ip })).toEqual(before);
+    expect(await storedThrottleRow(testApp.db, "signup_ip", { ip })).toEqual(before);
     expect((await rowsFor(testApp.db, email)).users).toHaveLength(0);
   });
 });
