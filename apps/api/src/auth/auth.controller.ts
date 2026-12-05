@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Post } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Ip, Post } from "@nestjs/common";
 import {
   type AuthResponse,
   type LoginRequest,
@@ -13,7 +13,10 @@ import { AuthService } from "./auth.service.js";
 import { type AuthContext, CurrentAuth } from "./current-auth.decorator.js";
 import { SessionService } from "./session.service.js";
 
-/** Every response carries `Cache-Control: no-store`: no cache ever keeps a token. */
+/**
+ * Every response carries `Cache-Control: no-store`: no cache ever keeps a token.
+ * `@Ip()` is Fastify's `request.ip`, which follows `TRUST_PROXY` (app-setup.ts).
+ */
 @Controller("auth")
 export class AuthController {
   constructor(
@@ -26,8 +29,9 @@ export class AuthController {
   @Header("Cache-Control", "no-store")
   signup(
     @Body(new ZodValidationPipe(signupRequestSchema)) body: SignupRequest,
+    @Ip() ip: string,
   ): Promise<AuthResponse> {
-    return this.auth.signup(body);
+    return this.auth.signup(body, ip);
   }
 
   @Public()
@@ -36,8 +40,9 @@ export class AuthController {
   @Header("Cache-Control", "no-store")
   login(
     @Body(new ZodValidationPipe(loginRequestSchema)) body: LoginRequest,
+    @Ip() ip: string,
   ): Promise<AuthResponse> {
-    return this.auth.login(body);
+    return this.auth.login(body, ip);
   }
 
   @AnyRole()
