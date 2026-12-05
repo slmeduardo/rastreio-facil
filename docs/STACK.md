@@ -40,7 +40,9 @@ pnpm check        # lint + typecheck + testes unitários
 pnpm test:db      # testes de integração: só precisa de db:up; recria o banco descartável rastreio_test
 ```
 
-Copie `apps/api/.env.example` para `apps/api/.env` antes de rodar a API.
+Copie `apps/api/.env.example` para `apps/api/.env` antes de rodar a API. O `pnpm web` só fala com a
+API se o `CORS_ORIGINS` do `.env` listar `http://localhost:8081` (como no `.env.example`); vazio
+desliga o CORS.
 
 O `pnpm test:db` usa `postgres://rastreio:rastreio@localhost:5432/rastreio_test` e não lê o `.env`.
 `TEST_DATABASE_URL` é opcional e só pode mudar a porta ou a credencial: com outro host que não seja
@@ -96,7 +98,15 @@ recusam a rodar.
   lista `PUBLIC_ROUTES` dele. Dono da carga (2.6) é regra de cada serviço.
 - **Toda resposta de erro é um `ApiError`** (`packages/shared/src/errors.ts`): `{ code }`, e
   `{ code: "invalid_body", fields }` só com o caminho dos campos, nunca o valor. O `SafeExceptionFilter`
-  global normaliza também os erros que o Fastify cria (JSON malformado, corpo grande, rota inexistente).
+  global normaliza também os erros que o Fastify cria (JSON malformado, corpo grande, rota inexistente,
+  tipo de corpo não aceito). Os erros do **roteador** do Fastify não chegam ao filtro: URL malformada
+  (`400`) e parâmetro longo demais (`414`) são respondidos pelo `handleFrameworkError` (`app-setup.ts`)
+  com `{ code: "bad_request" }`, sem ecoar a URL; outro erro do roteador vira `500 internal_error`,
+  logado só pelo `describeError`. Essas respostas não passam por nenhum hook: saem sem CORS (o
+  navegador vê erro de rede) e sem headers de segurança.
+- **A API só aceita corpo `application/json`** (`bodyParser: false` no Nest e sem o parser `text/plain`
+  do Fastify, `app-setup.ts`): qualquer outro tipo, ou corpo sem `Content-Type`, recebe `415 bad_request` antes do guard e do
+  handler. Assim um formulário de outro site não cria conta nem dispara e-mail (regra 11).
 - **E-mail só em ASCII imprimível** (`emailSchema`), minúsculo e sem espaços. Restrição consciente:
   garante que `toLowerCase()` do JS e `lower()` do Postgres concordem. Se um dia for preciso aceitar
   e-mails internacionalizados, comparar só no banco (`citext` ou índice único em `lower(email)`) e

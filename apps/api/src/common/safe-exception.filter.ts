@@ -24,7 +24,9 @@ const STACK_FRAME_PREFIX = "    at ";
 /**
  * Global filter (decision 5 of plan 0003):
  * - every error response is an `ApiError` from @rastreio/shared, including the ones the Fastify
- *   adapter creates (malformed JSON, body too large, unknown route);
+ *   adapter creates (malformed JSON, body too large, unknown route, unsupported media type); the
+ *   errors of the Fastify router never reach this filter (see `handleFrameworkError` in
+ *   app-setup.ts);
  * - errors that become 5xx are logged by allowlist only: name, code, constraint name (also for one
  *   level of `cause`) and stack frames. Never the message, `detail`, query, parameters, the whole
  *   `cause` or the error object: they may carry emails, hashes and SQL. 4xx is not logged;

@@ -2,7 +2,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import { sql } from "drizzle-orm";
 import { AppModule } from "../app.module.js";
-import { createFastifyAdapter, readBootEnv } from "../app-setup.js";
+import { APP_OPTIONS, configureApp, createFastifyAdapter, readBootEnv } from "../app-setup.js";
 import type { Env } from "../config/env.js";
 import { type Database, DatabaseService } from "../db/database.service.js";
 
@@ -22,16 +22,21 @@ export interface TestApp {
 export interface TestAppOptions {
   /**
    * Overrides applied on top of the validated env before the Fastify adapter is created. Only what
-   * the adapter reads (`TRUST_PROXY`) is affected: the ConfigService keeps reading process.env.
+   * the adapter and `configureApp` read (`TRUST_PROXY`, `CORS_ORIGINS`) is affected: the
+   * ConfigService keeps reading process.env.
    */
   env?: Partial<Env>;
 }
 
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
-  // Same path as main.ts: readBootEnv + createFastifyAdapter.
+  // Same path as main.ts: readBootEnv + createFastifyAdapter + APP_OPTIONS + configureApp.
   const env = { ...readBootEnv(process.env), ...options.env };
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter(env));
+  const app = moduleRef.createNestApplication<NestFastifyApplication>(
+    createFastifyAdapter(env),
+    APP_OPTIONS,
+  );
+  configureApp(app, env);
 
   const routes: string[] = [];
   app

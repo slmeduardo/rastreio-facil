@@ -12,10 +12,14 @@ const TRUST_PROXY_FORMAT =
 const TRUST_PROXY_TOO_BROAD =
   "TRUST_PROXY must not trust ranges broader than /8 (IPv4) or /7 (IPv6): with a range that wide almost any client could choose its own IP, as with true";
 const THROTTLE_KEY_SECRET_HINT = "generate one with `openssl rand -base64 32`";
-const APP_URL_CANONICAL =
+const ORIGIN_CANONICAL =
   "must be an origin only (scheme, host and optional port), without path, query, fragment or trailing slash";
-const APP_URL_SCHEME = "must use http:// or https://";
+const ORIGIN_SCHEME = "must use http:// or https://";
 const APP_URL_PRODUCTION = "required in production, with https://";
+const CORS_ORIGINS_WILDCARD =
+  "must not contain *: the list is compared exactly, and a lone * would allow every site";
+const CORS_ORIGINS_NULL = "must not be null (the origin of file:// pages and sandboxed iframes)";
+const CORS_ORIGINS_PRODUCTION = "must use https:// in production";
 const MAIL_TRANSPORT_REQUIRED = "required: use `console` on a local machine (see .env.example)";
 const MAIL_TRANSPORT_UNKNOWN = "must be console or memory (see .env.example)";
 const MAIL_PROVIDER_REQUIRED =
@@ -81,6 +85,53 @@ const trustProxySchema = z
     return items;
   });
 
+export type OriginCheck = "ok" | "wildcard" | "null" | "not_canonical" | "bad_scheme";
+
+/**
+ * One CORS_ORIGINS item: the exact `Origin` a browser sends (`URL.parse(item)?.origin === item`),
+ * http or https. `*` anywhere is refused: alone it becomes `Access-Control-Allow-Origin: *`, and
+ * inside the host (`https://*.a.test`) it is canonical but never matches (@fastify/cors compares by
+ * equality).
+ */
+export function checkOrigin(item: string): OriginCheck {
+  if (item.includes("*")) return "wildcard";
+  if (item === "null") return "null";
+  const url = URL.parse(item);
+  if (url?.origin !== item) return "not_canonical";
+  return url.protocol === "http:" || url.protocol === "https:" ? "ok" : "bad_scheme";
+}
+
+const ORIGIN_CHECK_MESSAGES: Record<Exclude<OriginCheck, "ok">, string> = {
+  wildcard: CORS_ORIGINS_WILDCARD,
+  null: CORS_ORIGINS_NULL,
+  not_canonical: ORIGIN_CANONICAL,
+  bad_scheme: ORIGIN_SCHEME,
+};
+
+/**
+ * Origins allowed to call the API from a browser (plan 0007), comma-separated. Empty (the default)
+ * means CORS off, never "allow all". Messages point to the item by position, never echo it.
+ */
+const corsOriginsSchema = z
+  .string()
+  .default("")
+  .transform((value, ctx): string[] => {
+    const items = value
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item !== "");
+    items.forEach((item, index) => {
+      const check = checkOrigin(item);
+      if (check !== "ok") {
+        ctx.addIssue({
+          code: "custom",
+          message: `CORS_ORIGINS item ${index + 1} ${ORIGIN_CHECK_MESSAGES[check]}`,
+        });
+      }
+    });
+    return items;
+  });
+
 /** Environment contract. The API refuses to boot if any value is missing or invalid. */
 export const envSchema = z
   .object({
@@ -88,6 +139,7 @@ export const envSchema = z
     PORT: z.coerce.number().int().positive().default(3000),
     DATABASE_URL: z.url(),
     TRUST_PROXY: trustProxySchema,
+    CORS_ORIGINS: corsOriginsSchema,
     /**
      * HMAC key of the attempt counters (auth_throttles). Required in production; elsewhere a missing
      * value becomes a random secret per process (see throttle.service.ts).
@@ -104,14 +156,14 @@ export const envSchema = z
      * Canonical (`new URL(v).origin === v`), http or https only; https and required in production.
      */
     APP_URL: z
-      .url({ message: APP_URL_CANONICAL, abort: true })
-      .refine((value) => URL.parse(value)?.origin === value, { message: APP_URL_CANONICAL })
+      .url({ message: ORIGIN_CANONICAL, abort: true })
+      .refine((value) => URL.parse(value)?.origin === value, { message: ORIGIN_CANONICAL })
       .refine(
         (value) => {
           const protocol = URL.parse(value)?.protocol;
           return protocol === "http:" || protocol === "https:";
         },
-        { message: APP_URL_SCHEME },
+        { message: ORIGIN_SCHEME },
       )
       .optional(),
     /**
@@ -136,6 +188,17 @@ export const envSchema = z
       (env.APP_URL === undefined || !env.APP_URL.startsWith("https://"))
     ) {
       ctx.addIssue({ code: "custom", path: ["APP_URL"], message: APP_URL_PRODUCTION });
+    }
+    if (env.NODE_ENV === "production") {
+      env.CORS_ORIGINS.forEach((origin, index) => {
+        if (!origin.startsWith("https://")) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["CORS_ORIGINS"],
+            message: `CORS_ORIGINS item ${index + 1} ${CORS_ORIGINS_PRODUCTION}`,
+          });
+        }
+      });
     }
   })
   .transform((env) => ({ ...env, APP_URL: env.APP_URL ?? DEFAULT_APP_URL }));
