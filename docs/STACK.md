@@ -22,7 +22,8 @@
 
 `packages/shared` é ESM e tem dois pontos de entrada (campo `exports`):
 
-- **Metro (app)** usa a condição `react-native` e lê `src/*.ts` direto — sem build.
+- **Metro (app nativo e web)** usa as condições `react-native`/`browser` e lê `src/*.ts` direto — sem
+  build. O Metro do web só usa `browser`: sem ela, o `pnpm web` leria um `dist/` possivelmente velho.
 - **Node (API)** usa `dist/` compilado. O Turbo roda o build antes (`dependsOn: ["^build"]`) e,
   em `pnpm dev:api`, mantém um `tsc --watch` do shared em paralelo com o Nest.
 
@@ -113,7 +114,7 @@ recusam a rodar.
   garante que `toLowerCase()` do JS e `lower()` do Postgres concordem. Se um dia for preciso aceitar
   e-mails internacionalizados, comparar só no banco (`citext` ou índice único em `lower(email)`) e
   tirar a normalização duplicada.
-- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0018); a API não sobe
+- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0021); a API não sobe
   com `NODE_ENV=production` e essa versão.
 - **Tokens de e-mail** (`email_tokens`; `auth/email-token.service.ts`): mesmo token das sessões (32
   bytes em base64url, `auth/session-token.ts`), guardado só como `sha256` hex (check de formato). Um
@@ -137,7 +138,7 @@ recusam a rodar.
   fragmento não vai ao servidor que serve a página, nem ao log dele, nem ao `Referer`. `APP_URL` é uma
   origem canônica (`new URL(v).origin === v`), com `https://` obrigatório em produção; fora dela o
   padrão é `http://localhost:8081` (`pnpm web`). **Contrato das telas com token** (`/reset-password` e
-  `/verify-email`, ambas do 0009):
+  `/verify-email`, ambas do 0011):
   1. ler o `location.hash` uma vez, guardar o token em memória e logo em seguida
      `history.replaceState(null, "", "<caminho>")`, para a URL com o token não ficar no histórico;
   2. nenhum script de terceiros na rota (analytics, SDK de erro, chat); um SDK de erro global precisa
@@ -161,7 +162,7 @@ recusam a rodar.
   `AuthResponse`: quem troca a senha entra na hora, mesmo com o login trancado. `sendResetLink` (sem
   limites HTTP) fica para o painel de suporte (regra 12); quem chama pelo painel grava a auditoria.
 - **Verificação de e-mail** (`auth/email-verification.service.ts`, plano 0006): login, cargas e
-  rastreio são livres sem ela; só o saque a exige (regras 3 e 4.5, plano 0016). `POST
+  rastreio são livres sem ela; só o saque a exige (regras 3 e 4.5, plano 0019). `POST
   /auth/email-verification/request` é `@Roles("driver")` (só motorista saca), sem corpo, e responde
   `202` sem corpo: conta já verificada não conta tentativa nem recebe e-mail; senão
   `verify_request_email` (chave = e-mail da sessão) → `issue` → e-mail com papel, data do cadastro
@@ -247,7 +248,7 @@ recusam a rodar.
     para um cadastro novo), `password_hash = '!'` (nunca confere), datas de verificação e de troca de
     senha nulas e `deleted_at`. O check `users_deleted_anonymized` exige isso; o trigger
     `users_deleted_final` recusa qualquer `UPDATE` em linha excluída (`DELETE` continua permitido,
-    rotina do 0017); a função `assert_user_active('<coluna>')` (`BEFORE INSERT` em `sessions` e
+    rotina do 0020); a função `assert_user_active('<coluna>')` (`BEFORE INSERT` em `sessions` e
     `email_tokens`) recusa vínculo novo com conta excluída. Ela lê a linha com `FOR SHARE`: conflita
     com o `FOR UPDATE` da exclusão, espera o commit e relê a versão nova (uma leitura simples veria a
     versão antiga, e a FK, que não conflita com o `UPDATE`, deixaria a sessão nascer).
@@ -256,15 +257,16 @@ recusam a rodar.
     `UPDATE` das confirmações por link.
   - **Carga ativa bloqueia** (`ACTIVE_LOAD_STATUSES_BY_ROLE`): embarcador com carga
     `awaiting_payment`, `paid`, `linked` ou `tracking`; motorista com `linked` ou `tracking`. `closed`
-    e `payment_expired` não bloqueiam, e a carga fica como está. A tela do 0009 mostra, por papel e
+    e `payment_expired` não bloqueiam, e a carga fica como está. A tela do 0012 mostra, por papel e
     `loadStatus`, a ação no próprio app e o prazo máximo (tabela da decisão 7 do plano 0008).
-  - **Contrato da tela (0009):** antes do campo de senha, dizer o que é apagado (e-mail, senha,
+  - **Contrato da tela (0012):** antes do campo de senha, dizer o que é apagado (e-mail, senha,
     acesso em todos os aparelhos), o que fica (cargas e registros financeiros, ligados a um
     identificador interno e não ao e-mail, pelo prazo da lei), que não dá para desfazer e que o
     e-mail fica livre. `403` → "senha incorreta"; `429` → "tente de novo em N minutos"; `204` →
-    `clearLocalUserData()` (token, cache de consultas, rascunhos e, a partir do 0013/0014, as filas
-    offline; usada também pelo logout) e voltar ao início, sem chamar `/auth/logout`.
-  - **Contrato de dinheiro (0010, 0011, 0016):** Pix atrasado ou duplicado de conta excluída é
+    `clearLocalUserData({ scope: "account" })` (sessão, dono dos dados e, a partir do 0015/0017, a
+    fila de pontos e as fotos do canhoto, com a coleta parada antes; usada também pelo logout; ver
+    "App") e voltar ao início, sem chamar `/auth/logout`.
+  - **Contrato de dinheiro (0013, 0014, 0019):** Pix atrasado ou duplicado de conta excluída é
     **devolvido** pelo Pix e registrado como lançamento próprio, nunca vira crédito; a cobrança vence
     com os 30 min da carga. Crédito do embarcador > 0 não bloqueia, mas exige
     `acknowledgeBalanceLoss: true` no corpo (senão `409 balance_not_acknowledged`) e vira perda
@@ -273,8 +275,8 @@ recusam a rodar.
     criar a coluna declara o que guarda (por exemplo, HMAC do CPF) e a linha no inventário.
   - **Contrato de escrita em nome de um usuário:** toda tabela nova com FK para `users` que cria
     vínculo ativo ganha um trigger `assert_user_active('<coluna>')` na migration do plano que a escreve
-    pela primeira vez (`loads.shipper_id` no 0010; `loads.driver_id` e `load_codes.used_by` no 0011;
-    saque e carteira no 0016). O serviço responde certo antes: a transação começa por `SELECT id FROM
+    pela primeira vez (`loads.shipper_id` no 0013; `loads.driver_id` e `load_codes.used_by` no 0014;
+    saque e carteira no 0019). O serviço responde certo antes: a transação começa por `SELECT id FROM
     users WHERE id = $u AND deleted_at IS NULL FOR SHARE` (sem linha → `401`); o trigger é a rede de
     segurança.
   - **Inventário** (o que acontece com cada dado pessoal; base legal pela LGPD, art. 7 e 16; prazos
@@ -285,17 +287,17 @@ recusam a rodar.
     | `users.email`                                                | `deleted-<id>@invalid`                                                                | —                                     | apagado na hora                                                                                                         | 0008               |
     | `users.password_hash`                                        | `'!'` (nunca confere)                                                                 | —                                     | apagado na hora                                                                                                         | 0008               |
     | `users.email_verified_at`, `password_changed_at`             | `NULL`                                                                                | —                                     | apagado na hora                                                                                                         | 0008               |
-    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                 | art. 16 I e art. 7 VI                 | até não haver FK apontando (0017)                                                                                       | 0008 / 0017        |
+    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                 | art. 16 I e art. 7 VI                 | até não haver FK apontando (0020)                                                                                       | 0008 / 0020        |
     | `sessions`, `email_tokens`                                   | apagados (`email_tokens` antes)                                                       | —                                     | apagados na hora                                                                                                        | 0008               |
-    | `terms_acceptances`                                          | mantidos                                                                              | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0017        |
+    | `terms_acceptances`                                          | mantidos                                                                              | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0020        |
     | `auth_throttles` com e-mail na chave (5 escopos)             | `clear` depois do commit                                                              | art. 7 IX                             | apagado na hora (exceção: pedido de verificação em voo, até a janela)                                                   | 0008               |
     | `auth_throttles` por IP e `login_email_ip` de outros IPs     | sem e-mail em claro (HMAC)                                                            | art. 7 IX                             | janela + 10 min (expurgo)                                                                                               | 0004               |
-    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                  | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0010 / 0017        |
-    | `tracking_points`                                            | mantidos                                                                              | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0013 / 0017        |
-    | Crédito, carteira, saque, CPF                                | contrato de dinheiro acima                                                            | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0011 / 0016        |
+    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                  | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0013 / 0020        |
+    | `tracking_points`                                            | mantidos                                                                              | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0016 / 0020        |
+    | Crédito, carteira, saque, CPF                                | contrato de dinheiro acima                                                            | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0014 / 0019        |
     | Provedor de e-mail                                           | nada a apagar hoje; o plano do provedor decide apagar o contato e avisar (art. 18 §6) | art. 7 V                              | retenção do provedor                                                                                                    | plano do provedor  |
-    | PSP (pagador do Pix)                                         | definido no 0010; aviso da eliminação (art. 18 §6) se compartilhar dado da conta      | art. 16 I (do lado do PSP)            | definido no 0010                                                                                                        | 0010               |
-    | Aparelho (token, cache, filas offline)                       | apagado pelo app no `204`                                                             | —                                     | apagado na hora                                                                                                         | 0009 / 0013 / 0014 |
+    | PSP (pagador do Pix)                                         | definido no 0013; aviso da eliminação (art. 18 §6) se compartilhar dado da conta      | art. 16 I (do lado do PSP)            | definido no 0013                                                                                                        | 0013               |
+    | Aparelho (sessão, dono dos dados, filas offline)             | apagado pelo app no `204`                                                             | —                                     | apagado na hora                                                                                                         | 0009 / 0015 / 0017 |
     | Logs da API                                                  | nada de e-mail nem senha; fica `account deleted <uuid>`                               | art. 7 II e VI                        | retenção dos logs ≥ retenção dos backups                                                                                | 0008 / deploy      |
     | Backups                                                      | ficam até o prazo do backup; restaurar reaplica a exclusão                            | art. 7 IX                             | prazo do backup (deploy)                                                                                                | deploy             |
 
@@ -303,7 +305,10 @@ recusam a rodar.
     terceiro acrescenta sua linha a esta tabela **e** ao `ACCOUNT_DELETION_INVENTORY`
     (`auth/account-deletion.inventory.ts`). O `schema.int-spec.ts` compara o mapa com o banco
     (colunas de `users`, FKs para `users` e triggers `assert_user_active` das FKs com `guard: true`):
-    item novo falha até ser declarado. **Restauração de backup:** o roteiro lê as linhas `account
+    item novo falha até ser declarado. **No aparelho**, todo plano que guarda dado da conta acrescenta
+    um cleaner a `LOCAL_DATA_CLEANERS` (`apps/mobile/src/features/auth/local-data.ts`), com escopo (e
+    `stop` se coleta em segundo plano), e a linha no teste de guarda (`local-data-coverage.test.ts`);
+    ver "App". **Restauração de backup:** o roteiro lê as linhas `account
     deleted <uuid>` do log posteriores ao ponto restaurado e, para cada uma, apaga `email_tokens` e
     `sessions` e chama `anonymize`, **antes** de abrir a API ao público.
 - **Teto do hash por processo:** `hashLimiter` (`auth/password.ts`), semáforo de 2 hashes simultâneos
@@ -352,6 +357,65 @@ Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
   `***@example.com`). Produção recusa esse transporte.
 - **Requisições:** quem ligar log de requisição (`pino`/`logger: true`) usa
   `redact: ['req.headers.authorization', 'req.body']` e nunca loga corpo de `/auth/*`.
+
+## App
+
+Base das telas de conta (plano 0009); as telas vêm nos planos 0010 a 0012.
+
+- **URL da API:** `EXPO_PUBLIC_API_URL` (`apps/mobile/.env.example`; copiar para `.env.local`), lida
+  estaticamente em `src/config/api-url.ts`. Só uma origem (sem caminho nem `/` no fim), `https://`
+  obrigatório fora de dev (regra 12). O mesmo `parseApiBaseUrl` roda no `app.config.ts`: `expo
+  export` e os builds EAS (`NODE_ENV=production`) falham com uma URL `http://`, menos o perfil
+  `development` (`APP_VARIANT=development`: dev client, o JS vem do Metro local com o `.env.local`).
+  Não é segredo (vai no bundle). **EAS:** cada perfil do `eas.json` lê o ambiente de mesmo nome
+  (`"environment"`); o valor fica no EAS, não no repositório. Antes do primeiro
+  `eas build --profile development` (projeto já ligado com `eas init`), rodar uma vez em
+  `apps/mobile`:
+  `npx eas-cli@latest env:create --environment development --name EXPO_PUBLIC_API_URL --value http://localhost:3000 --visibility plaintext`
+  (só passa a validação da config; o app usa a URL do `.env.local` servida pelo Metro). `preview` e
+  `production` recebem a URL `https://` da API quando ela existir (deploy).
+- **Cliente** (`src/api/client.ts`): `fetch` do `expo/fetch` tipado pelos schemas do `shared`, sem
+  axios nem React Query. Devolve `{ ok, data }` ou `{ ok: false, error }` (`api` com o `ApiError` e
+  `retryAfterSeconds`, `network`, `unexpected`), nunca lança. `Content-Type` só com corpo;
+  `redirect: "error"`; timeout de 15 s; **nenhuma repetição automática** (regra 11: `429`/`503`
+  devolvem o `Retry-After` e a tela desliga o botão até lá); **nenhum log**. Um `401 unauthorized`
+  chama `onSessionExpired(tokenEnviado)`, e só encerra a sessão se o token ainda é o atual;
+  `sessionExpiry: "return"` (logout, exclusão) só devolve o erro. Rotas em `src/api/auth-api.ts`.
+- **Sessão no aparelho** (`src/features/auth/session-storage.ts` e `.web.ts`): `{ token, user }` em
+  `rastreio.session`, validado na gravação e na leitura (`OPAQUE_TOKEN_PATTERN` do `shared`).
+  Nativo: `expo-secure-store` com `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` (legível com a tela
+  bloqueada, nunca restaurado em outro aparelho), config plugin com `faceIDPermission: false` e
+  `configureAndroidBackup: true`; leitura que falha apaga o item e abre sem sessão. Web:
+  `localStorage` (risco de XSS aceito no 0003; nenhum script de terceiros nem HTML do servidor; CSP
+  nos pré-requisitos do deploy). Marcador de instalação `rastreio.installed` no
+  `expo-sqlite/kv-store` (nativo): ausente → apaga o Keychain antes de ler, porque o do iOS sobrevive
+  à desinstalação.
+- **`session-store`** (`src/features/auth/session-store.ts`): dono do token e do cliente, fora do
+  React (as tarefas em segundo plano do 0015 usam o mesmo). `hydrate()` antes da primeira tela (a
+  splash fica até lá); com sessão guardada abre entrado na hora e relê `/auth/me` em segundo plano:
+  sem rede, `5xx` ou corpo inesperado continua entrado (offline); `401` sai. `signIn` de outro
+  `user.id` apaga os dados da conta anterior antes de gravar; se gravar falhar, não entra.
+  `logout()` apaga o aparelho **antes** de mandar o `POST /auth/logout` (com o token capturado, em
+  segundo plano) e devolve `failed: ["session"]` se não conseguiu apagar a sessão. O `AuthProvider`
+  (`auth-context.tsx`) só expõe o estado por `useSyncExternalStore`. O papel guardado escolhe a
+  tela, nunca uma permissão: autorização é sempre da API.
+- **Limpeza local** (`src/features/auth/local-data.ts`): `clearLocalUserData({ scope })` roda todos
+  os `stop` e depois todos os `clear` da lista estática `LOCAL_DATA_CLEANERS`, nunca lança e devolve
+  os nomes que falharam (o aviso no console leva só o nome). Escopo `credential` (só a sessão): fim
+  da sessão por `401`; os dados da conta ficam com o dono (`rastreio.account-owner`, só o `user.id`)
+  e são retomados quando a mesma conta entra de novo (regra 10). Escopo `account` (tudo): sair,
+  excluir a conta, entrar com outro `user.id`. **Regra:** todo plano que guarda dado da conta no
+  aparelho acrescenta um cleaner com escopo (e `stop` se coleta em segundo plano) e a linha no teste
+  de guarda `local-data-coverage.test.ts`, que falha para qualquer arquivo de `src/` que use
+  `expo-secure-store`, `expo-sqlite`, `expo-file-system`, `expo-task-manager` ou `localStorage` sem
+  estar ligado a um cleaner ou à lista de exceções.
+- **Contratos das telas** (decididos no 0009): grupos `(auth)`/`(app)` com `Stack.Protected`;
+  formulários validam com o schema do `shared` antes de enviar, um envio por vez, mensagens pt-BR por
+  `messageForError` (0010); `/reset-password` e `/verify-email` fora dos grupos, com o token do
+  fragmento capturado por `src/entry.ts` antes do roteador (0011); exclusão de conta (0012).
+- **Testes:** jest-expo para todo o app, inclusive a lógica pura (um runner por pacote); Vitest
+  continua no `shared` e na API. `jest.setup.ts` define `EXPO_PUBLIC_API_URL`. O preset é iOS; os
+  arquivos `.web.ts` são importados pelo caminho explícito.
 
 ## CI
 

@@ -52,7 +52,7 @@ export const users = pgTable(
     /** Login is free; verification is only required to withdraw (section 3). */
     emailVerifiedAt: timestamp({ withTimezone: true }),
     /**
-     * Last password change by email link (`now()` in the same UPDATE). The wallet (plans 0010/0016)
+     * Last password change by email link (`now()` in the same UPDATE). The wallet (plans 0013/0019)
      * reads it for the anti-fraud grace period after a change (rule 11).
      */
     passwordChangedAt: timestamp({ withTimezone: true }),
