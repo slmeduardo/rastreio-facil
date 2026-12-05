@@ -1,4 +1,4 @@
-import { parseRetryAfter } from "./retry-after";
+import { formatRetryAfter, parseRetryAfter, RETRY_AFTER_MAX_SECONDS } from "./retry-after";
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
 
@@ -22,5 +22,32 @@ describe("parseRetryAfter", () => {
 
   it("reads a past HTTP date as 0", () => {
     expect(parseRetryAfter("Sat, 05 Dec 2026 11:00:00 GMT", NOW)).toBe(0);
+  });
+});
+
+describe("parseRetryAfter cap (24 h)", () => {
+  it("caps a huge number of seconds", () => {
+    expect(parseRetryAfter("9".repeat(400), NOW)).toBe(RETRY_AFTER_MAX_SECONDS);
+    expect(RETRY_AFTER_MAX_SECONDS).toBe(86_400);
+  });
+
+  it("caps an HTTP date 2 days ahead", () => {
+    expect(parseRetryAfter("Mon, 07 Dec 2026 12:00:00 GMT", NOW)).toBe(86_400);
+  });
+});
+
+describe("formatRetryAfter", () => {
+  it.each<[number | null, string]>([
+    [null, "daqui a pouco"],
+    [0, "em 1 minuto"],
+    [10, "em 1 minuto"],
+    [60, "em 1 minuto"],
+    [61, "em 2 minutos"],
+    [720, "em 12 minutos"],
+    [3600, "em 1 hora"],
+    [3601, "em 2 horas"],
+    [7200, "em 2 horas"],
+  ])("%p → %p", (seconds, expected) => {
+    expect(formatRetryAfter(seconds)).toBe(expected);
   });
 });
