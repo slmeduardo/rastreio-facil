@@ -4,6 +4,7 @@ import { eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { ACCOUNT_DELETION_INVENTORY } from "../auth/account-deletion.inventory.js";
 import { EMAIL_TOKEN_TTL_MINUTES, THROTTLE_RULES } from "../auth/auth.constants.js";
 import type { Database } from "./database.service.js";
 import * as schema from "./schema.js";
@@ -227,21 +228,21 @@ const ANONYMIZED = {
   deletedAt: sql`now()`,
 };
 
-/** What each anonymized column holds while the account is active: forgetting it keeps that value. */
-const ACTIVE_VALUES = {
-  email: "driver@example.com",
-  passwordHash: "hash",
-  emailVerifiedAt: PAID_AT,
-  passwordChangedAt: PAID_AT,
+/**
+ * Per column marked "anonymized" in `ACCOUNT_DELETION_INVENTORY` (Postgres names): its value after
+ * the deletion, and a value it may hold while the account is active. A new "anonymized" column needs
+ * both here, and the check must refuse a deletion that forgets it.
+ */
+const ANONYMIZED_COLUMN_VALUES: Record<string, { deleted: SQL; active: SQL }> = {
+  email: { deleted: sql`'deleted-' || id::text || '@invalid'`, active: sql`'driver@example.com'` },
+  password_hash: { deleted: sql`'!'`, active: sql`'hash'` },
+  email_verified_at: { deleted: sql`null`, active: sql`now()` },
+  password_changed_at: { deleted: sql`null`, active: sql`now()` },
 };
 
-/** Columns that the deletion overwrites (`ACCOUNT_DELETION_INVENTORY`: "anonymized"). */
-const ANONYMIZED_COLUMNS = [
-  "email",
-  "passwordHash",
-  "emailVerifiedAt",
-  "passwordChangedAt",
-] as const;
+const INVENTORY_ANONYMIZED_COLUMNS = Object.entries(ACCOUNT_DELETION_INVENTORY.usersColumns)
+  .filter(([, fate]) => fate === "anonymized")
+  .map(([column]) => column);
 
 function deleteAccount(tx: Database, id: string) {
   return tx.update(schema.users).set(ANONYMIZED).where(eq(schema.users.id, id));
@@ -271,19 +272,19 @@ describe("account deletion (plan 0008)", () => {
     });
   });
 
-  it.each(ANONYMIZED_COLUMNS)(
+  it.each(INVENTORY_ANONYMIZED_COLUMNS)(
     "rejects a deletion that forgets %s (users_deleted_anonymized)",
     async (column) => {
+      const assignments = INVENTORY_ANONYMIZED_COLUMNS.map((name) => {
+        const values = ANONYMIZED_COLUMN_VALUES[name];
+        if (!values) throw new Error(`declare the values of ${name} in ANONYMIZED_COLUMN_VALUES`);
+        return sql`${sql.identifier(name)} = ${name === column ? values.active : values.deleted}`;
+      });
       await inRollback(async (tx) => {
-        await tx
-          .update(schema.users)
-          .set({ emailVerifiedAt: PAID_AT, passwordChangedAt: PAID_AT })
-          .where(eq(schema.users.id, DRIVER));
         await expectViolation(tx, "users_deleted_anonymized", (sp) =>
-          sp
-            .update(schema.users)
-            .set({ ...ANONYMIZED, [column]: ACTIVE_VALUES[column] })
-            .where(eq(schema.users.id, DRIVER)),
+          sp.execute(
+            sql`update users set ${sql.join(assignments, sql`, `)}, deleted_at = now() where id = ${DRIVER}`,
+          ),
         );
       });
     },
@@ -1244,5 +1245,41 @@ describe("email_tokens", () => {
         sp.insert(schema.emailTokens).values(emailToken({ userId: SHIPPER })),
       );
     });
+  });
+});
+
+describe("account deletion inventory (plan 0008, decision 11)", () => {
+  const { usersColumns, userForeignKeys } = ACCOUNT_DELETION_INVENTORY;
+
+  it("declares exactly the columns of users", async () => {
+    const rows = await db.execute<{ name: string }>(
+      sql`select column_name as name from information_schema.columns
+        where table_schema = current_schema() and table_name = 'users'`,
+    );
+    expect(rows.map((row) => row.name).sort()).toEqual(Object.keys(usersColumns).sort());
+  });
+
+  it("declares exactly the foreign keys that point to users", async () => {
+    const rows = await db.execute<{ fk: string }>(
+      sql`select c.conrelid::regclass::text || '.' || a.attname as fk
+        from pg_constraint c
+        join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+        where c.contype = 'f' and c.confrelid = 'users'::regclass`,
+    );
+    expect(rows.map((row) => row.fk).sort()).toEqual(Object.keys(userForeignKeys).sort());
+  });
+
+  it("has assert_user_active exactly on the guarded foreign keys", async () => {
+    const rows = await db.execute<{ fk: string }>(
+      sql`select t.tgrelid::regclass::text || '.' ||
+          substring(pg_get_triggerdef(t.oid) from 'assert_user_active[(]''([a-z_]+)''[)]') as fk
+        from pg_trigger t
+        join pg_proc p on p.oid = t.tgfoid
+        where p.proname = 'assert_user_active' and not t.tgisinternal`,
+    );
+    const guarded = Object.entries(userForeignKeys)
+      .filter(([, fate]) => fate.guard)
+      .map(([fk]) => fk);
+    expect(rows.map((row) => row.fk).sort()).toEqual(guarded.sort());
   });
 });

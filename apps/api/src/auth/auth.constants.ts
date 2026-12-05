@@ -1,3 +1,9 @@
+import {
+  ACCOUNT_DELETION_BLOCKING_STATUSES,
+  type AccountDeletionBlockingStatus,
+  type UserRole,
+} from "@rastreio/shared";
+
 /** A session lives 30 days since its last use (sliding)... */
 export const SESSION_TTL_DAYS = 30;
 /** ...is pushed back at most once a day (renewed when less than TTL - 1 days are left)... */
@@ -105,3 +111,13 @@ export const VERIFY_EMAIL_PATH = "/verify-email";
 
 /** Expired `email_tokens` rows are deleted at boot and then every hour (tokens live 60 min to 48 h). */
 export const EMAIL_TOKEN_PURGE_EVERY_MS = 60 * 60_000;
+
+/**
+ * Load statuses that block the account deletion, per role (decision 7 of plan 0008): the shipper
+ * until the load is closed or its Pix expired, the driver while linked or tracking. Each value is
+ * tested against `loads.status` (auth.constants.spec.ts) and blocks in account-deletion.int-spec.ts.
+ */
+export const ACTIVE_LOAD_STATUSES_BY_ROLE = {
+  shipper: ACCOUNT_DELETION_BLOCKING_STATUSES,
+  driver: ["linked", "tracking"],
+} as const satisfies Record<UserRole, readonly AccountDeletionBlockingStatus[]>;

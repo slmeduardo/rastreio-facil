@@ -75,6 +75,28 @@ export type PasswordResetConfirm = z.infer<typeof passwordResetConfirmSchema>;
 export const emailVerificationConfirmSchema = z.object({ token: emailTokenSchema });
 export type EmailVerificationConfirm = z.infer<typeof emailVerificationConfirmSchema>;
 
+/**
+ * Account deletion (plan 0008): the current password, with the login rules (not the signup ones), so
+ * an old account can always leave. Answered with `204`.
+ */
+export const accountDeletionRequestSchema = z.object({
+  password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+});
+export type AccountDeletionRequest = z.infer<typeof accountDeletionRequestSchema>;
+
+/**
+ * Load statuses that block the account deletion (`409 active_load`, decision 7 of plan 0008): the
+ * app picks the text and the action by role and status. A shipper is blocked by all of them, a
+ * driver only by `linked` and `tracking`.
+ */
+export const ACCOUNT_DELETION_BLOCKING_STATUSES = [
+  "awaiting_payment",
+  "paid",
+  "linked",
+  "tracking",
+] as const;
+export type AccountDeletionBlockingStatus = (typeof ACCOUNT_DELETION_BLOCKING_STATUSES)[number];
+
 export const authUserSchema = z.object({
   id: z.uuid(),
   email: emailSchema,

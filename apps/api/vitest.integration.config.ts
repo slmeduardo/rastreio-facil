@@ -17,6 +17,8 @@ export default defineConfig({
       MAIL_TRANSPORT: "memory",
       // The default test app runs with CORS on, as the Expo web app of `pnpm web` needs.
       CORS_ORIGINS: "http://localhost:8081",
+      // Quoted in the account deletion email (plan 0008); synthetic, like every test value.
+      SUPPORT_EMAIL: "suporte@example.com",
     },
   },
 });
