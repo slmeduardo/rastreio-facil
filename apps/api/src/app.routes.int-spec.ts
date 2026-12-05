@@ -15,6 +15,7 @@ const PUBLIC_ROUTES = [
   "POST /auth/login",
   "POST /auth/password-reset/request",
   "POST /auth/password-reset/confirm",
+  "POST /auth/email-verification/confirm",
 ];
 
 let testApp: TestApp;

@@ -106,6 +106,8 @@ Antes de começar o 0010, precisamos destas respostas (padrão proposto entre pa
 
 Nenhum deploy público antes de todos os itens abaixo. O plano do deploy confere item a item.
 
+Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
+
 - [ ] Plano **0004** entregue: limite de tentativas de login e de cadastro (regra 11) e teto de
       concorrência do hash de senha (semáforo com `503`).
 - [ ] Planos **0005** e **0006** entregues: recuperação de senha e verificação de e-mail.

@@ -170,3 +170,17 @@ describe("single use", () => {
     expect(await consume(userId, "not a token")).toBe(false);
   });
 });
+
+describe("purgeExpired", () => {
+  it("deletes expired tokens and keeps the valid ones", async () => {
+    const userId = await newUserId();
+    const [expired = "", valid = ""] = await issueTimes(userId, 2);
+    await ageEmailToken(testApp.db, hashSessionToken(expired), { expiresInMinutes: -1 });
+
+    await tokens.purgeExpired();
+
+    // A boot purge of another file may have removed the expired row first: the outcome is the same.
+    const rows = await emailTokenRows(testApp.db, userId, "password_reset");
+    expect(rows.map((row) => row.tokenHash)).toEqual([hashSessionToken(valid)]);
+  });
+});

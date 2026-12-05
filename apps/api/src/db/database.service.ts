@@ -7,6 +7,9 @@ import * as schema from "./schema.js";
 
 export type Database = PostgresJsDatabase<typeof schema>;
 
+/** Anything that can run queries: the database or a transaction. */
+export type DbExecutor = Pick<Database, "select" | "insert" | "update" | "delete" | "execute">;
+
 /**
  * Owns the Postgres connection pool. Inject it wherever database access is needed:
  * `database.db` is the Drizzle query builder.

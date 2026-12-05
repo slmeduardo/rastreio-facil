@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import { buildAppLink } from "./app-link.js";
 import { ConsoleMailer, maskEmail } from "./console.mailer.js";
 import { createMailer } from "./mail.module.js";
-import type { MailMessage } from "./mailer.js";
+import { Mailer, type MailMessage } from "./mailer.js";
 import { MemoryMailer } from "./memory.mailer.js";
+import { sendInBackground } from "./send-in-background.js";
 
 const TOKEN = "t".repeat(43);
 const LINK = `http://localhost:8081/reset-password#token=${TOKEN}`;
@@ -21,6 +22,17 @@ describe("maskEmail", () => {
 
   it("masks a value without a local part entirely", () => {
     expect(maskEmail("@example.com")).toBe("***");
+  });
+
+  it.each(["a@x.com", "ab@x.com"])(
+    "hides a local part of up to 2 characters entirely: %s",
+    (email) => {
+      expect(maskEmail(email)).toBe("***@x.com");
+    },
+  );
+
+  it("keeps the first letter of a local part of 3 characters", () => {
+    expect(maskEmail("abc@x.com")).toBe("a***@x.com");
   });
 });
 
@@ -41,7 +53,7 @@ describe("ConsoleMailer", () => {
     new ConsoleMailer();
 
     expect(warn).toHaveBeenCalledOnce();
-    expect(String(warn.mock.calls[0]?.[0])).toContain("password reset links are written");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("links with tokens are written");
   });
 
   it("logs the email once, with the link and without the full recipient", async () => {
@@ -88,5 +100,55 @@ describe("createMailer", () => {
 
   it("creates a MemoryMailer for memory", () => {
     expect(createMailer("memory")).toBeInstanceOf(MemoryMailer);
+  });
+});
+
+describe("sendInBackground", () => {
+  class FailingMailer extends Mailer {
+    constructor(private readonly fail: () => Promise<void>) {
+      super();
+    }
+
+    send(): Promise<void> {
+      return this.fail();
+    }
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["a rejection", () => Promise.reject(new Error(`smtp refused for ${MESSAGE.to}`))],
+    [
+      "a synchronous throw",
+      (): Promise<void> => {
+        throw new Error(`smtp refused for ${MESSAGE.to}`);
+      },
+    ],
+  ])("turns %s into one error log with the context and without the email", async (_label, fail) => {
+    const logger = new Logger("SendInBackgroundSpec");
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    expect(() =>
+      sendInBackground(new FailingMailer(fail), MESSAGE, logger, "test mail failed"),
+    ).not.toThrow();
+
+    await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+    const logged = error.mock.calls.flat().map(String).join("\n");
+    expect(logged).toContain("test mail failed");
+    expect(logged).not.toContain(MESSAGE.to);
+    expect(logged).not.toContain(TOKEN);
+  });
+
+  it("sends the message and logs nothing on success", async () => {
+    const mailer = new MemoryMailer();
+    const logger = new Logger("SendInBackgroundSpec");
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    sendInBackground(mailer, MESSAGE, logger, "test mail failed");
+
+    await vi.waitFor(() => expect(mailer.sent).toEqual([MESSAGE]));
+    expect(error).not.toHaveBeenCalled();
   });
 });
