@@ -127,6 +127,19 @@ export async function throttleRow(
   return row;
 }
 
+/**
+ * What the throttle stored (attempts and the exact `expires_at`), without the seconds left: comparing
+ * two reads of `expiresInSeconds` is flaky because `now()` may cross a second boundary between them.
+ */
+export async function storedThrottleRow(
+  db: Database,
+  scope: ThrottleScope,
+  subject: Partial<ThrottleSubject>,
+) {
+  const row = await throttleRow(db, scope, subject);
+  return row && { attempts: row.attempts, expiresAtText: row.expiresAtText };
+}
+
 /** Moves the end of a window with the database clock (negative = already expired). */
 export async function ageThrottle(
   db: Database,
