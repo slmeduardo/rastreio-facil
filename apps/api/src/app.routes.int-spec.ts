@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assertDefaultInjectIpUnused } from "./db/test-database.js";
 import { expectApiError } from "./test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "./test/test-app.js";
 
@@ -16,7 +17,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await testApp.app.close();
+  try {
+    await assertDefaultInjectIpUnused(testApp.db);
+  } finally {
+    await testApp.app.close();
+  }
 });
 
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";

@@ -8,10 +8,12 @@ import {
 } from "@nestjs/common";
 import { type ApiError, apiErrorSchema } from "@rastreio/shared";
 import { pgErrorInfo } from "./db-errors.js";
+import { CapacityExceededError, TooManyAttemptsException } from "./http-errors.js";
 
 /** The part of the Fastify reply the filter needs (fastify is not a direct dependency). */
 interface Reply {
   status(statusCode: number): Reply;
+  header(name: string, value: string): Reply;
   send(payload: unknown): unknown;
 }
 
@@ -25,34 +27,64 @@ const STACK_FRAME_PREFIX = "    at ";
  *   adapter creates (malformed JSON, body too large, unknown route);
  * - errors that become 5xx are logged by allowlist only: name, code, constraint name (also for one
  *   level of `cause`) and stack frames. Never the message, `detail`, query, parameters, the whole
- *   `cause` or the error object: they may carry emails, hashes and SQL. 4xx is not logged.
+ *   `cause` or the error object: they may carry emails, hashes and SQL. 4xx is not logged;
+ * - retryable errors (plan 0004) set `Retry-After`: `TooManyAttemptsException` (429) and
+ *   `CapacityExceededError` (503, load shedding, not logged: one line per request would flood the
+ *   log during a burst).
  */
 @Catch()
 export class SafeExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(SafeExceptionFilter.name);
 
   catch(exception: unknown, host: ArgumentsHost): void {
-    const { status, body } = toResponse(exception);
-    if (status >= 500) {
+    const { status, body, retryAfterSeconds, log } = toResponse(exception);
+    if (log) {
       this.logger.error(describeError(exception));
     }
-    host.switchToHttp().getResponse<Reply>().status(status).send(body);
+    const reply = host.switchToHttp().getResponse<Reply>().status(status);
+    if (retryAfterSeconds !== undefined) {
+      reply.header("Retry-After", String(retryAfterSeconds));
+    }
+    reply.send(body);
   }
 }
 
-function toResponse(exception: unknown): { status: number; body: ApiError } {
+interface ErrorResponse {
+  status: number;
+  body: ApiError;
+  retryAfterSeconds?: number;
+  log: boolean;
+}
+
+const INTERNAL_ERROR: ErrorResponse = {
+  status: HttpStatus.INTERNAL_SERVER_ERROR,
+  body: { code: "internal_error" },
+  log: true,
+};
+
+function toResponse(exception: unknown): ErrorResponse {
+  if (exception instanceof CapacityExceededError) {
+    return {
+      status: HttpStatus.SERVICE_UNAVAILABLE,
+      body: { code: "service_unavailable" },
+      retryAfterSeconds: exception.retryAfterSeconds,
+      log: false,
+    };
+  }
   if (!(exception instanceof HttpException)) {
-    return { status: HttpStatus.INTERNAL_SERVER_ERROR, body: { code: "internal_error" } };
+    return INTERNAL_ERROR;
   }
   const status = exception.getStatus();
   if (status < 400 || status > 599) {
-    return { status: HttpStatus.INTERNAL_SERVER_ERROR, body: { code: "internal_error" } };
+    return INTERNAL_ERROR;
   }
   const parsed = apiErrorSchema.safeParse(exception.getResponse());
-  if (parsed.success) {
-    return { status, body: parsed.data };
+  const body = parsed.success ? parsed.data : bodyForStatus(status);
+  const log = status >= 500;
+  if (exception instanceof TooManyAttemptsException) {
+    return { status, body, retryAfterSeconds: exception.retryAfterSeconds, log };
   }
-  return { status, body: bodyForStatus(status) };
+  return { status, body, log };
 }
 
 function bodyForStatus(status: number): ApiError {
@@ -67,6 +99,8 @@ function bodyForStatus(status: number): ApiError {
       return { code: "not_found" };
     case HttpStatus.PAYLOAD_TOO_LARGE:
       return { code: "payload_too_large" };
+    case HttpStatus.TOO_MANY_REQUESTS:
+      return { code: "too_many_attempts" };
     case HttpStatus.SERVICE_UNAVAILABLE:
       return { code: "service_unavailable" };
     default:

@@ -1,0 +1,152 @@
+import { randomBytes } from "node:crypto";
+import {
+  type BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+  type OnModuleInit,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { sql } from "drizzle-orm";
+import { TooManyAttemptsException } from "../common/http-errors.js";
+import { describeError } from "../common/safe-exception.filter.js";
+import type { Env } from "../config/env.js";
+import { DatabaseService } from "../db/database.service.js";
+import { THROTTLE_PURGE_EVERY_MS, THROTTLE_RULES, type ThrottleScope } from "./auth.constants.js";
+import {
+  INVALID_IP_KEY,
+  ipThrottleKey,
+  type ThrottleSubject,
+  throttleKeyHash,
+} from "./throttle-key.js";
+
+let processSecret: string | undefined;
+
+/**
+ * The HMAC key of the counters. Production always configures it (env.ts refuses to boot without
+ * it). Elsewhere, a missing value becomes one random secret per process, with a single warning:
+ * rows live ~70 minutes at most, so a new secret at every boot has no practical effect.
+ */
+export function resolveThrottleKeySecret(
+  configured: string | undefined,
+  warn: (message: string) => void,
+): string {
+  if (configured !== undefined) return configured;
+  if (processSecret === undefined) {
+    processSecret = randomBytes(32).toString("base64");
+    warn(
+      "THROTTLE_KEY_SECRET is not set: using a random secret for this process (attempt counters restart at every boot). Production requires it.",
+    );
+  }
+  return processSecret;
+}
+
+/**
+ * Attempt limits in Postgres (rule 11), one fixed window per (scope, key). Every deadline uses the
+ * database clock; the Node clock only schedules the purge.
+ */
+@Injectable()
+export class ThrottleService implements OnModuleInit, BeforeApplicationShutdown {
+  private readonly logger = new Logger(ThrottleService.name);
+  private readonly secret: string;
+  private purgeTimer: ReturnType<typeof setInterval> | undefined;
+  private runningPurge: Promise<void> | undefined;
+
+  constructor(
+    private readonly database: DatabaseService,
+    config: ConfigService<Env, true>,
+  ) {
+    this.secret = resolveThrottleKeySecret(
+      config.get("THROTTLE_KEY_SECRET", { infer: true }),
+      (message) => this.logger.warn(message),
+    );
+  }
+
+  /**
+   * Takes one attempt, before any password hash: a single atomic UPSERT, so simultaneous requests
+   * never all pass the check. A new window starts when the old one is over; a blocked attempt does
+   * not extend it, and `least` keeps the counter at `limit + 1` during a burst.
+   * Throws `TooManyAttemptsException` past the limit.
+   */
+  async hit(scope: ThrottleScope, subject: ThrottleSubject): Promise<void> {
+    const { limit, windowMinutes } = THROTTLE_RULES[scope];
+    const keyHash = this.keyHash(scope, subject);
+    const window = sql`make_interval(mins => ${windowMinutes})`;
+    const [row] = await this.database.db.execute<{ attempts: number; retry_after_seconds: number }>(
+      sql`insert into auth_throttles (scope, key_hash, attempts, expires_at)
+        values (${scope}, ${keyHash}, 1, now() + ${window})
+        on conflict (scope, key_hash) do update set
+          attempts = case when auth_throttles.expires_at <= now() then 1
+                          else least(auth_throttles.attempts + 1, ${limit + 1}::int) end,
+          expires_at = case when auth_throttles.expires_at <= now() then now() + ${window}
+                            else auth_throttles.expires_at end
+        returning attempts,
+          greatest(1, ceil(extract(epoch from expires_at - now())))::int as retry_after_seconds`,
+    );
+    if (!row) throw new Error("upsert returned no row");
+    if (row.attempts > limit) {
+      throw new TooManyAttemptsException(row.retry_after_seconds);
+    }
+  }
+
+  /**
+   * Gives back one attempt of the current window, in a single statement (both branches see the same
+   * snapshot and exclude each other). An expired row with more than one attempt is left alone.
+   */
+  async refund(scope: ThrottleScope, subject: ThrottleSubject): Promise<void> {
+    const keyHash = this.keyHash(scope, subject);
+    await this.database.db.execute(
+      sql`with gone as (
+          delete from auth_throttles
+          where scope = ${scope} and key_hash = ${keyHash} and attempts = 1
+        )
+        update auth_throttles set attempts = attempts - 1
+        where scope = ${scope} and key_hash = ${keyHash} and attempts > 1 and expires_at > now()`,
+    );
+  }
+
+  /** Deletes the counter of one key in one scope. */
+  async clear(scope: ThrottleScope, subject: ThrottleSubject): Promise<void> {
+    const keyHash = this.keyHash(scope, subject);
+    await this.database.db.execute(
+      sql`delete from auth_throttles where scope = ${scope} and key_hash = ${keyHash}`,
+    );
+  }
+
+  /** Deletes every expired row (account deletion contract: no stale rows are kept). */
+  async purgeExpired(): Promise<void> {
+    await this.database.db.execute(sql`delete from auth_throttles where expires_at < now()`);
+  }
+
+  async onModuleInit(): Promise<void> {
+    await this.purgeExpired();
+    this.purgeTimer = setInterval(() => this.runScheduledPurge(), THROTTLE_PURGE_EVERY_MS);
+    this.purgeTimer.unref();
+  }
+
+  /** Before DatabaseService closes the pool (its `onApplicationShutdown` runs after this). */
+  async beforeApplicationShutdown(): Promise<void> {
+    clearInterval(this.purgeTimer);
+    this.purgeTimer = undefined;
+    await this.runningPurge;
+  }
+
+  /** A failing purge is logged (allowlist only) and never brings the process down. */
+  private runScheduledPurge(): void {
+    if (this.runningPurge !== undefined) return;
+    this.runningPurge = this.purgeExpired()
+      .catch((error: unknown) => {
+        this.logger.error(describeError(error));
+      })
+      .finally(() => {
+        this.runningPurge = undefined;
+      });
+  }
+
+  private keyHash(scope: ThrottleScope, subject: ThrottleSubject): string {
+    if (THROTTLE_RULES[scope].kind !== "email" && ipThrottleKey(subject.ip) === INVALID_IP_KEY) {
+      // Never the value: only the fact.
+      this.logger.warn("client IP is not an IP address");
+    }
+    return throttleKeyHash(this.secret, scope, subject);
+  }
+}

@@ -1,6 +1,10 @@
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { throttleKeyHash } from "../auth/throttle-key.js";
+import type { Database } from "./database.service.js";
+import { authThrottles } from "./schema.js";
 
 /**
  * Test-only: never import from production code.
@@ -9,6 +13,9 @@ import postgres from "postgres";
  * dev database. `TEST_DATABASE_URL` may only change the port or the credentials, never the server.
  * Limit: a tunnel on localhost could still lead to another server.
  */
+
+/** `THROTTLE_KEY_SECRET` of `pnpm test:db` (vitest.integration.config.ts): fixed, test-only. */
+export const TEST_THROTTLE_KEY_SECRET = "test-only-throttle-key-secret-not-for-real-use";
 
 const DEFAULT_URL = "postgres://rastreio:rastreio@localhost:5432/rastreio_test";
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -52,5 +59,30 @@ export async function setup(): Promise<void> {
     await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
   } finally {
     await client.end();
+  }
+}
+
+/** The default `remoteAddress` of `app.inject` (light-my-request). */
+const DEFAULT_INJECT_IP = "127.0.0.1";
+
+/**
+ * Isolation guard, called in the `afterAll` of the files that call throttled routes (an error thrown
+ * by a globalSetup teardown does not fail `pnpm test:db`). Test files run in parallel and share the
+ * attempt counters, so every request to a throttled route must use a unique IP (`inject` from
+ * test/auth-fixtures.ts). A `login_ip` or `signup_ip` row for the default inject IP means a test did
+ * not (every `login_email_ip` hit goes through `login_ip` first, so the IP scopes are enough).
+ */
+export async function assertDefaultInjectIpUnused(db: Database): Promise<void> {
+  const keyHashes = (["login_ip", "signup_ip"] as const).map((scope) =>
+    throttleKeyHash(TEST_THROTTLE_KEY_SECRET, scope, { email: "", ip: DEFAULT_INJECT_IP }),
+  );
+  const rows = await db
+    .select({ scope: authThrottles.scope })
+    .from(authThrottles)
+    .where(inArray(authThrottles.keyHash, keyHashes));
+  if (rows.length > 0) {
+    throw new Error(
+      `A test hit a throttled route with the default inject IP ${DEFAULT_INJECT_IP}; use \`inject\` from test/auth-fixtures.ts`,
+    );
   }
 }

@@ -1,12 +1,11 @@
 import "reflect-metadata";
-import { ConfigService } from "@nestjs/config";
+import "./load-env.js";
 import { NestFactory } from "@nestjs/core";
-import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module.js";
-import type { Env } from "./config/env.js";
+import { createFastifyAdapter, readBootEnv } from "./app-setup.js";
 
-const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter());
+const env = readBootEnv(process.env);
+const app = await NestFactory.create<NestFastifyApplication>(AppModule, createFastifyAdapter(env));
 app.enableShutdownHooks();
-
-const config = app.get<ConfigService, ConfigService<Env, true>>(ConfigService);
-await app.listen(config.get("PORT", { infer: true }), "0.0.0.0");
+await app.listen(env.PORT, "0.0.0.0");

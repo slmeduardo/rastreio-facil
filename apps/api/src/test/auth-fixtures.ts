@@ -1,13 +1,16 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { type ApiErrorCode, apiErrorSchema, type UserRole } from "@rastreio/shared";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect } from "vitest";
+import { THROTTLE_RULES, type ThrottleScope } from "../auth/auth.constants.js";
 import { hashPassword } from "../auth/password.js";
 import { SessionService } from "../auth/session.service.js";
 import { hashSessionToken } from "../auth/session-token.js";
+import { type ThrottleSubject, throttleKeyHash } from "../auth/throttle-key.js";
 import { type Database, DatabaseService } from "../db/database.service.js";
-import { sessions, termsAcceptances, users } from "../db/schema.js";
+import { authThrottles, sessions, termsAcceptances, users } from "../db/schema.js";
+import { TEST_THROTTLE_KEY_SECRET } from "../db/test-database.js";
 
 /**
  * Test-only: never import from production code.
@@ -78,6 +81,95 @@ export async function createUserWithSession(
 interface InjectResponse {
   statusCode: number;
   body: string;
+}
+
+/**
+ * An IPv6 documentation address (RFC 3849) in a random /64. The attempt counters are shared by every
+ * test file running in parallel, so each test that calls a throttled route uses its own client IP.
+ */
+export function uniqueIp(): string {
+  return `2001:db8:${randomInt(0x10000).toString(16)}:${randomInt(0x10000).toString(16)}::1`;
+}
+
+type InjectOptions = Exclude<Parameters<NestFastifyApplication["inject"]>[0], string>;
+
+/**
+ * `app.inject` with a unique `remoteAddress` unless the test passes one. Every call to a throttled
+ * route goes through here: the default 127.0.0.1 fails the isolation guard (db/test-database.ts).
+ */
+export function inject(app: NestFastifyApplication, options: InjectOptions) {
+  return app.inject({ ...options, remoteAddress: options.remoteAddress ?? uniqueIp() });
+}
+
+function keyHashOf(scope: ThrottleScope, subject: Partial<ThrottleSubject>): string {
+  return throttleKeyHash(TEST_THROTTLE_KEY_SECRET, scope, { email: "", ip: "", ...subject });
+}
+
+/**
+ * The counter of one key (never a global count), with the deadlines computed by the database:
+ * `expires_at` as text (keeps the microseconds) and the seconds left.
+ */
+export async function throttleRow(
+  db: Database,
+  scope: ThrottleScope,
+  subject: Partial<ThrottleSubject>,
+) {
+  const [row] = await db
+    .select({
+      attempts: authThrottles.attempts,
+      expiresAtText: sql<string>`${authThrottles.expiresAt}::text`,
+      expiresInSeconds: sql<number>`extract(epoch from ${authThrottles.expiresAt} - now())::int`,
+    })
+    .from(authThrottles)
+    .where(
+      and(eq(authThrottles.scope, scope), eq(authThrottles.keyHash, keyHashOf(scope, subject))),
+    );
+  return row;
+}
+
+/**
+ * What the throttle stored (attempts and the exact `expires_at`), without the seconds left: comparing
+ * two reads of `expiresInSeconds` is flaky because `now()` may cross a second boundary between them.
+ */
+export async function storedThrottleRow(
+  db: Database,
+  scope: ThrottleScope,
+  subject: Partial<ThrottleSubject>,
+) {
+  const row = await throttleRow(db, scope, subject);
+  return row && { attempts: row.attempts, expiresAtText: row.expiresAtText };
+}
+
+/** Moves the end of a window with the database clock (negative = already expired). */
+export async function ageThrottle(
+  db: Database,
+  scope: ThrottleScope,
+  subject: Partial<ThrottleSubject>,
+  { expiresInMinutes }: { expiresInMinutes: number },
+): Promise<void> {
+  await db
+    .update(authThrottles)
+    .set({ expiresAt: sql`now() + make_interval(mins => ${expiresInMinutes})` })
+    .where(
+      and(eq(authThrottles.scope, scope), eq(authThrottles.keyHash, keyHashOf(scope, subject))),
+    );
+}
+
+/** Writes a counter with `attempts` and the scope's full window: high limits without many hashes. */
+export async function seedThrottle(
+  db: Database,
+  scope: ThrottleScope,
+  subject: Partial<ThrottleSubject>,
+  attempts: number,
+): Promise<void> {
+  const expiresAt = sql`now() + make_interval(mins => ${THROTTLE_RULES[scope].windowMinutes})`;
+  await db
+    .insert(authThrottles)
+    .values({ scope, keyHash: keyHashOf(scope, subject), attempts, expiresAt })
+    .onConflictDoUpdate({
+      target: [authThrottles.scope, authThrottles.keyHash],
+      set: { attempts, expiresAt },
+    });
 }
 
 /** Every error response must be a valid ApiError from @rastreio/shared. */

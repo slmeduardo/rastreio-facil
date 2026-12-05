@@ -12,6 +12,7 @@ import { apiErrorSchema } from "@rastreio/shared";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { CapacityExceededError, TooManyAttemptsException } from "./http-errors.js";
 import { SafeExceptionFilter } from "./safe-exception.filter.js";
 
 const EMAIL = "ana@example.com";
@@ -21,12 +22,17 @@ interface Sent {
   body: unknown;
 }
 
-/** Runs the filter with a fake ArgumentsHost and returns what it sent. */
-function run(exception: unknown): Sent {
+/** Runs the filter with a fake ArgumentsHost and returns what it sent, headers apart. */
+function runWithHeaders(exception: unknown): { sent: Sent; headers: Record<string, string> } {
   const sent: Sent = { status: undefined, body: undefined };
+  const headers: Record<string, string> = {};
   const reply = {
     status(code: number) {
       sent.status = code;
+      return reply;
+    },
+    header(name: string, value: string) {
+      headers[name] = value;
       return reply;
     },
     send(payload: unknown) {
@@ -38,7 +44,11 @@ function run(exception: unknown): Sent {
     switchToHttp: () => ({ getResponse: () => reply }),
   } as unknown as ArgumentsHost;
   new SafeExceptionFilter().catch(exception, host);
-  return sent;
+  return { sent, headers };
+}
+
+function run(exception: unknown): Sent {
+  return runWithHeaders(exception).sent;
 }
 
 function uniqueViolation(): postgres.PostgresError {
@@ -195,6 +205,39 @@ describe("SafeExceptionFilter: HTTP exceptions", () => {
     expect(run(new HttpException("Bad Gateway", 502))).toEqual({
       status: 502,
       body: { code: "internal_error" },
+    });
+  });
+});
+
+describe("SafeExceptionFilter: retryable errors", () => {
+  it("answers 429 too_many_attempts with Retry-After, without logging", () => {
+    const { sent, headers } = runWithHeaders(new TooManyAttemptsException(720));
+
+    expect(sent).toEqual({ status: 429, body: { code: "too_many_attempts" } });
+    expect(headers).toEqual({ "Retry-After": "720" });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 service_unavailable with Retry-After: 1 for CapacityExceededError, without logging", () => {
+    const { sent, headers } = runWithHeaders(new CapacityExceededError());
+
+    expect(sent).toEqual({ status: 503, body: { code: "service_unavailable" } });
+    expect(headers).toEqual({ "Retry-After": "1" });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("still answers 500 and logs a plain Error, without Retry-After", () => {
+    const { sent, headers } = runWithHeaders(new Error("boom"));
+
+    expect(sent).toEqual({ status: 500, body: { code: "internal_error" } });
+    expect(headers).toEqual({});
+    expect(errorSpy).toHaveBeenCalledOnce();
+  });
+
+  it("maps a bare 429 to too_many_attempts", () => {
+    expect(run(new HttpException("Too Many Requests", 429))).toEqual({
+      status: 429,
+      body: { code: "too_many_attempts" },
     });
   });
 });

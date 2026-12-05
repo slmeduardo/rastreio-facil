@@ -101,8 +101,58 @@ recusam a rodar.
   garante que `toLowerCase()` do JS e `lower()` do Postgres concordem. Se um dia for preciso aceitar
   e-mails internacionalizados, comparar só no banco (`citext` ou índice único em `lower(email)`) e
   tirar a normalização duplicada.
-- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0015); a API não sobe
+- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0016); a API não sobe
   com `NODE_ENV=production` e essa versão.
+- **Limite de tentativas (regra 11)** no Postgres (`auth_throttles`, sem Redis), em
+  `auth/throttle.service.ts`. Janela fixa por (escopo, chave), aberta na primeira tentativa. Cada
+  tentativa **consome a vaga antes do hash**, num `UPSERT` atômico só (`INSERT … ON CONFLICT DO
+  UPDATE`): pedidos simultâneos não passam todos. Passou do limite → `429 too_many_attempts` com
+  `Retry-After` em segundos, sem calcular hash; a tentativa bloqueada não estende a janela. Escopos e
+  números (`THROTTLE_RULES` em `auth/auth.constants.ts`, `[A CONFIRMAR]`):
+
+  | Escopo           | Chave             | Limite | Janela | No login certo                    |
+  | ---------------- | ----------------- | ------ | ------ | --------------------------------- |
+  | `login_ip`       | IP (/64 no IPv6)  | 50     | 15 min | devolve a vaga (só falhas contam) |
+  | `login_email_ip` | e-mail + IP (/64) | 10     | 15 min | zera                              |
+  | `login_email`    | e-mail            | 100    | 60 min | zera                              |
+  | `signup_ip`      | IP (/64 no IPv6)  | 30     | 60 min | — (todo cadastro conta)           |
+
+  Ordem no login: corpo válido (pipe) → `login_ip` → `login_email_ip` → `login_email` → hash; um `429`
+  não consome os escopos seguintes e devolve os anteriores (insistir num e-mail bloqueado não tranca
+  o IP). Tentativas em andamento contam no `login_ip` até o resultado: numa rajada simultânea perto do
+  limite, um login certo pode levar `429` e o `Retry-After` exagerar a espera. No cadastro: `signup_ip` → termos → hash. A chave é
+  `HMAC-SHA256(THROTTLE_KEY_SECRET, escopo + "\0" + valor)` em hex (`auth/throttle-key.ts`): o banco
+  não guarda e-mail nem IP, e sem o segredo nada se reverte (um `sha256` puro do IPv4 se reverte em
+  segundos). IPv6 conta pelo /64; `::ffff:a.b.c.d` vira o IPv4; o que não é IP cai num balde fixo
+  `invalid` (logado sem o valor). Girar o segredo é trocar o valor: os contadores recomeçam. Sem
+  `THROTTLE_KEY_SECRET` fora de produção, a API usa um segredo aleatório por processo e avisa uma vez
+  no log; em produção ele é obrigatório. `refund` devolve uma vaga (sucesso no `login_ip`, `503` e escopos anteriores a um `429`);
+  `clear` apaga a linha. O **expurgo** das linhas vencidas roda no boot (`onModuleInit`) e a cada 10
+  min (`setInterval(...).unref()`, parado no `beforeApplicationShutdown`): o relógio do Node só
+  **agenda**; todo prazo continua no relógio do banco.
+- **Teto do hash por processo:** `hashLimiter` (`auth/password.ts`), semáforo de 2 hashes simultâneos
+  com fila de 16 (o libuv tem 4 threads, que também servem DNS e `fs`). Fila cheia →
+  `CapacityExceededError` → `503 service_unavailable` com `Retry-After: 1`, **sem log** (descarte de
+  carga esperado) e **sem gastar tentativa** (o login e o cadastro devolvem as vagas que consumiram).
+  Subir o teto depende de `UV_THREADPOOL_SIZE` no ambiente do processo (deploy).
+- **IP do cliente:** `@Ip()` = `request.ip` do Fastify, que segue o `TRUST_PROXY`: `false` (padrão; o
+  IP do socket) ou lista de IPs, CIDRs e `loopback`/`linklocal`/`uniquelocal`. Número, `true` e CIDR
+  mais largo que /8 (IPv4) ou /7 (IPv6), como `0.0.0.0/0`, são recusados no boot: no Fastify instalado o número ignora o `X-Forwarded-For` (todos os clientes
+  cairiam no IP do proxy) e o `true` deixa o cliente escolher o próprio IP.
+- **Env validado uma vez, a partir do valor cru:** `src/load-env.ts` (importado logo depois do
+  `reflect-metadata` no `main.ts`) carrega o `.env` com `process.loadEnvFile`, sem sobrescrever o que
+  já existe; `readBootEnv(process.env)` (`app-setup.ts`) valida; o `ConfigModule` usa
+  `ignoreEnvFile: true` e vê o mesmo env cru. **`createFastifyAdapter(env)`** (`app-setup.ts`) é o
+  único ponto de configuração do Fastify (`trustProxy`), usado pelo `main.ts` e pelo `createTestApp`
+  (que aceita `{ env }` para sobrescrever o que o adaptador lê).
+- **Testes com limite de tentativas:** toda chamada a rota limitada usa `inject` de
+  `test/auth-fixtures.ts`, que dá a cada requisição um IP único (`uniqueIp()`, /64 aleatório em
+  `2001:db8::/32`): os arquivos de integração rodam em paralelo e dividem os contadores. O `afterAll`
+  do `app.routes.int-spec.ts` e do `auth.int-spec.ts` falha se existir linha de `login_ip`/`signup_ip`
+  do IP padrão do `inject` (`127.0.0.1`). Todo teste HTTP com mais de 18 logins ou cadastros roda **em
+  sequência** (`for … await`): em paralelo, o `hashLimiter` (2 + 16 por worker) responderia `503`. A
+  concorrência do limite é provada no `ThrottleService`, que não calcula hash. Prazos de
+  `auth_throttles` são lidos e movidos pelo banco (`throttleRow`, `ageThrottle`, `seedThrottle`).
 
 Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
 
@@ -112,7 +162,7 @@ Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
   de um nível de `cause`. **Nunca** `message`, `detail`, `query`, `parameters`, `cause` inteiro nem o
   objeto do erro: `console.log(error)` e `logger.error(error)` são proibidos. A mensagem do
   `DrizzleQueryError` traz o SQL com os parâmetros (e-mail, hash) e o `detail` do `PostgresError` traz
-  o valor repetido. Erros `4xx` não são logados. A forma do erro do driver é lida só em
+  o valor repetido. Erros `4xx` e o `503` de capacidade do hash não são logados. A forma do erro do driver é lida só em
   `common/db-errors.ts`.
 - **Requisições:** quem ligar log de requisição (`pino`/`logger: true`) usa
   `redact: ['req.headers.authorization', 'req.body']` e nunca loga corpo de `/auth/*`.
@@ -191,8 +241,8 @@ apps/mobile/src
   app/            só rotas (arquivos finos que apontam para features)
   features/       uma pasta por domínio (home, load, tracking, receipt…)
 apps/api/src
-  auth/           contas, sessões, guarda global e marcas de acesso (@Public, @AnyRole, @Roles)
-  common/         filtro de erros, pipe do Zod e leitura de erros do banco
+  auth/           contas, sessões, limite de tentativas, guarda global e marcas de acesso
+  common/         filtro de erros, pipe do Zod, leitura de erros do banco e semáforo
   config/         validação do env
   db/             conexão (DatabaseService), schema e seus testes de integração
   health/         um módulo Nest por domínio
