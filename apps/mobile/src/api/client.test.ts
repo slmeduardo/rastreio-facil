@@ -1,0 +1,267 @@
+import { meResponseSchema } from "@rastreio/shared";
+import { createApiClient, type FetchInit, type FetchLike, type FetchResponseLike } from "./client";
+
+const TOKEN = "A".repeat(43);
+const OTHER_TOKEN = "B".repeat(43);
+const USER = {
+  id: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+  email: "ana@example.com",
+  role: "driver",
+  emailVerified: false,
+} as const;
+
+function respond(
+  status: number,
+  body: string,
+  headers: Record<string, string> = {},
+): FetchResponseLike {
+  return {
+    status,
+    headers: { get: (name) => headers[name] ?? null },
+    text: () => Promise.resolve(body),
+  };
+}
+
+function setup(response: FetchResponseLike | (() => Promise<FetchResponseLike>)) {
+  const calls: { url: string; init: FetchInit }[] = [];
+  const fetch: FetchLike = (url, init) => {
+    calls.push({ url, init });
+    return typeof response === "function" ? response() : Promise.resolve(response);
+  };
+  const onSessionExpired = jest.fn<undefined, [string]>();
+  let token: string | null = TOKEN;
+  const client = createApiClient({
+    baseUrl: "http://localhost:3000",
+    fetch,
+    getToken: () => token,
+    onSessionExpired,
+  });
+  return {
+    client,
+    calls,
+    onSessionExpired,
+    setToken: (next: string | null) => {
+      token = next;
+    },
+  };
+}
+
+const errorBody = (code: string) => JSON.stringify({ code });
+
+describe("createApiClient", () => {
+  it("sends Content-Type only with a body, and redirect: error always", async () => {
+    const { client, calls } = setup(respond(204, ""));
+    await client.request({
+      method: "POST",
+      path: "/a",
+      body: { x: 1 },
+      response: null,
+      auth: false,
+    });
+    await client.request({ method: "POST", path: "/b", response: null, auth: false });
+
+    expect(calls[0]?.url).toBe("http://localhost:3000/a");
+    expect(calls[0]?.init.headers["Content-Type"]).toBe("application/json");
+    expect(calls[0]?.init.body).toBe('{"x":1}');
+    expect(calls[1]?.init.headers).toEqual({});
+    expect(calls[1]?.init.body).toBeUndefined();
+    expect(calls.map((call) => call.init.redirect)).toEqual(["error", "error"]);
+  });
+
+  it("sends Authorization only with auth: the current token, or the one given", async () => {
+    const { client, calls, setToken } = setup(respond(204, ""));
+    await client.request({ method: "GET", path: "/x", response: null, auth: false });
+    await client.request({ method: "GET", path: "/x", response: null, auth: true });
+    await client.request({
+      method: "GET",
+      path: "/x",
+      response: null,
+      auth: { token: OTHER_TOKEN },
+    });
+    setToken(null);
+    await client.request({ method: "GET", path: "/x", response: null, auth: true });
+
+    expect(calls.map((call) => call.init.headers.Authorization)).toEqual([
+      undefined,
+      `Bearer ${TOKEN}`,
+      `Bearer ${OTHER_TOKEN}`,
+      undefined,
+    ]);
+  });
+
+  it("validates a success with the schema", async () => {
+    const { client } = setup(respond(200, JSON.stringify({ user: USER })));
+    const result = await client.request({
+      method: "GET",
+      path: "/auth/me",
+      response: meResponseSchema,
+      auth: true,
+    });
+    expect(result).toEqual({ ok: true, data: { user: USER } });
+  });
+
+  it("does not parse a body when response is null", async () => {
+    const parse = jest.spyOn(JSON, "parse");
+    const { client } = setup(respond(202, "not json"));
+    const result = await client.request({
+      method: "POST",
+      path: "/x",
+      response: null,
+      auth: false,
+    });
+    expect(result).toEqual({ ok: true, data: undefined });
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
+  });
+
+  it.each([
+    ["HTML instead of JSON", "<html>proxy</html>"],
+    ["JSON outside the schema", JSON.stringify({ user: { id: 1 } })],
+  ])("returns unexpected for %s", async (_label, body) => {
+    const { client } = setup(respond(200, body));
+    const result = await client.request({
+      method: "GET",
+      path: "/auth/me",
+      response: meResponseSchema,
+      auth: true,
+    });
+    expect(result).toEqual({ ok: false, error: { kind: "unexpected", status: 200 } });
+  });
+
+  it.each([
+    ["an extra field", JSON.stringify({ code: "forbidden", detail: "x" })],
+    ["an unknown code", errorBody("teapot")],
+    ["HTML", "<html>502</html>"],
+  ])("returns unexpected for an error with %s", async (_label, body) => {
+    const { client } = setup(respond(502, body));
+    const result = await client.request({ method: "GET", path: "/x", response: null, auth: false });
+    expect(result).toEqual({ ok: false, error: { kind: "unexpected", status: 502 } });
+  });
+
+  it("returns network when fetch rejects (redirect included)", async () => {
+    const { client } = setup(() => Promise.reject(new TypeError("redirect not allowed")));
+    const result = await client.request({ method: "GET", path: "/x", response: null, auth: false });
+    expect(result).toEqual({ ok: false, error: { kind: "network" } });
+  });
+
+  it("aborts after 15 s and returns network", async () => {
+    jest.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      const fetch: FetchLike = (_url, init) => {
+        signal = init.signal;
+        return new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      };
+      const client = createApiClient({
+        baseUrl: "http://localhost:3000",
+        fetch,
+        getToken: () => null,
+        onSessionExpired: () => {},
+      });
+      const pending = client.request({ method: "GET", path: "/x", response: null, auth: false });
+      jest.advanceTimersByTime(14_999);
+      expect(signal?.aborted).toBe(false);
+      jest.advanceTimersByTime(1);
+      await expect(pending).resolves.toEqual({ ok: false, error: { kind: "network" } });
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  describe("rule 11: Retry-After, no automatic retry", () => {
+    it.each<[number, string, Record<string, string>, number | null]>([
+      [429, "too_many_attempts", { "Retry-After": "720" }, 720],
+      [429, "too_many_attempts", {}, null],
+      [503, "service_unavailable", { "Retry-After": "1" }, 1],
+    ])("%i %s %p → %p, fetched once", async (status, code, headers, seconds) => {
+      const { client, calls } = setup(respond(status, errorBody(code), headers));
+      const result = await client.request({
+        method: "POST",
+        path: "/auth/login",
+        body: {},
+        response: null,
+        auth: false,
+      });
+      expect(result).toEqual({
+        ok: false,
+        error: { kind: "api", status, error: { code }, retryAfterSeconds: seconds },
+      });
+      expect(calls).toHaveLength(1);
+    });
+  });
+
+  describe("401 ends only the session that sent it", () => {
+    it("calls onSessionExpired once with the token sent", async () => {
+      const { client, onSessionExpired } = setup(respond(401, errorBody("unauthorized")));
+      await client.request({ method: "GET", path: "/auth/me", response: null, auth: true });
+      expect(onSessionExpired).toHaveBeenCalledTimes(1);
+      expect(onSessionExpired).toHaveBeenCalledWith(TOKEN);
+    });
+
+    it("ignores invalid_credentials without a token", async () => {
+      const { client, onSessionExpired } = setup(respond(401, errorBody("invalid_credentials")));
+      await client.request({
+        method: "POST",
+        path: "/auth/login",
+        body: {},
+        response: null,
+        auth: false,
+      });
+      expect(onSessionExpired).not.toHaveBeenCalled();
+    });
+
+    it('ignores a 401 with sessionExpiry: "return"', async () => {
+      const { client, onSessionExpired } = setup(respond(401, errorBody("unauthorized")));
+      await client.request({
+        method: "POST",
+        path: "/auth/logout",
+        response: null,
+        auth: { token: TOKEN },
+        sessionExpiry: "return",
+      });
+      expect(onSessionExpired).not.toHaveBeenCalled();
+    });
+
+    it("ignores a 403", async () => {
+      const { client, onSessionExpired } = setup(respond(403, errorBody("forbidden")));
+      const result = await client.request({
+        method: "GET",
+        path: "/x",
+        response: null,
+        auth: true,
+      });
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(result.ok).toBe(false);
+    });
+  });
+
+  it("never logs (rules 2.6 and 13)", async () => {
+    const spies = (["log", "warn", "error", "info", "debug"] as const).map((method) =>
+      jest.spyOn(console, method).mockImplementation(() => {}),
+    );
+    const responses = [
+      respond(200, JSON.stringify({ user: USER })),
+      respond(400, JSON.stringify({ code: "invalid_body", fields: ["email"] })),
+      respond(500, "<html>"),
+    ];
+    for (const response of responses) {
+      const { client } = setup(response);
+      await client.request({
+        method: "POST",
+        path: "/x",
+        body: { email: USER.email, password: "secret" },
+        response: meResponseSchema,
+        auth: true,
+      });
+    }
+    const { client } = setup(() => Promise.reject(new Error("offline")));
+    await client.request({ method: "GET", path: "/x", response: null, auth: true });
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    }
+  });
+});

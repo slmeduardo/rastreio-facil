@@ -1,0 +1,140 @@
+import { type ApiError, apiErrorSchema } from "@rastreio/shared";
+import { parseRetryAfter } from "./retry-after";
+
+export type ClientError =
+  | { kind: "api"; status: number; error: ApiError; retryAfterSeconds: number | null }
+  | { kind: "network" } // no connection, DNS, CORS refused, redirect, 15 s timeout
+  | { kind: "unexpected"; status: number }; // body outside the contract, never shown raw
+
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ClientError };
+
+/** What the client needs from a response schema (the zod schemas of `@rastreio/shared`). */
+export type ResponseSchema<T> = {
+  safeParse(input: unknown): { success: true; data: T } | { success: false };
+};
+
+/** The part of a fetch response the client reads. */
+export type FetchResponseLike = {
+  status: number;
+  headers: { get(name: string): string | null };
+  text(): Promise<string>;
+};
+
+export type FetchInit = {
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+  redirect: "error";
+  signal: AbortSignal;
+};
+
+export type FetchLike = (url: string, init: FetchInit) => Promise<FetchResponseLike>;
+
+type RequestBase = {
+  method: "GET" | "POST";
+  path: string;
+  body?: unknown;
+  /** `true` sends the current token; `{ token }` sends that token (logout of a cleared session). */
+  auth: boolean | { token: string };
+  /** `"end"` (default): a `401 unauthorized` ends the session that sent it. `"return"`: only returns it. */
+  sessionExpiry?: "end" | "return";
+};
+
+export type ApiRequest<T> = RequestBase & { response: ResponseSchema<T> };
+/** `202`/`204` without a body: nothing is parsed. */
+export type ApiRequestWithoutBody = RequestBase & { response: null };
+
+export type ApiClient = {
+  request<T>(request: ApiRequest<T>): Promise<ApiResult<T>>;
+  request(request: ApiRequestWithoutBody): Promise<ApiResult<undefined>>;
+};
+
+export type ApiClientOptions = {
+  baseUrl: string;
+  fetch: FetchLike;
+  getToken: () => string | null;
+  /** Receives the token the failed request carried; the caller decides if it is still current. */
+  onSessionExpired: (sentToken: string) => void;
+  timeoutMs?: number;
+  now?: () => number;
+};
+
+/**
+ * Typed `fetch` wrapper. Returns a result instead of throwing, never retries on its own (rule 11)
+ * and never logs (no body, token or email in logs: rules 2.6 and 13).
+ */
+export function createApiClient(options: ApiClientOptions): ApiClient {
+  const { baseUrl, fetch, getToken, onSessionExpired, timeoutMs = 15_000 } = options;
+  const now = options.now ?? Date.now;
+
+  async function request(
+    req: RequestBase & { response: ResponseSchema<unknown> | null },
+  ): Promise<ApiResult<unknown>> {
+    const sentToken = typeof req.auth === "object" ? req.auth.token : req.auth ? getToken() : null;
+    const controller = new AbortController();
+    const headers: Record<string, string> = {};
+    const init: FetchInit = {
+      method: req.method,
+      headers,
+      redirect: "error", // a misconfigured proxy's 307/308 must not resend the password elsewhere
+      signal: controller.signal,
+    };
+    // The API answers 415 to a body without this type; the logout goes without either.
+    if (req.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(req.body);
+    }
+    if (sentToken !== null) {
+      headers.Authorization = `Bearer ${sentToken}`;
+    }
+
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response: FetchResponseLike;
+    let text: string;
+    try {
+      response = await fetch(`${baseUrl}${req.path}`, init);
+      text = await response.text();
+    } catch {
+      return { ok: false, error: { kind: "network" } };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const { status } = response;
+    if (status >= 200 && status < 300) {
+      if (req.response === null) {
+        return { ok: true, data: undefined };
+      }
+      const parsed = req.response.safeParse(parseJson(text));
+      return parsed.success
+        ? { ok: true, data: parsed.data }
+        : { ok: false, error: { kind: "unexpected", status } };
+    }
+
+    const parsedError = apiErrorSchema.safeParse(parseJson(text));
+    if (!parsedError.success) {
+      return { ok: false, error: { kind: "unexpected", status } };
+    }
+    const error = parsedError.data;
+    if (
+      status === 401 &&
+      error.code === "unauthorized" &&
+      sentToken !== null &&
+      (req.sessionExpiry ?? "end") === "end"
+    ) {
+      onSessionExpired(sentToken);
+    }
+    const retryAfterSeconds = parseRetryAfter(response.headers.get("Retry-After"), now());
+    return { ok: false, error: { kind: "api", status, error, retryAfterSeconds } };
+  }
+
+  return { request: request as ApiClient["request"] };
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
