@@ -25,8 +25,20 @@ const EXCEPTIONS: Record<string, string> = {
   "features/auth/install-marker.ts": "install marker only: no account data",
 };
 
-const STORAGE_USE =
-  /from\s+["'](expo-secure-store|expo-sqlite[^"']*|expo-file-system[^"']*|expo-task-manager)["']|\blocalStorage\b/;
+const STORAGE_MODULE =
+  "(?:expo-secure-store|expo-sqlite[^\"']*|expo-file-system[^\"']*|expo-task-manager|@react-native-async-storage/async-storage)";
+
+/** Static imports, `require()` and `import()` of a storage module, and the browser storages. */
+const STORAGE_USE = new RegExp(
+  [
+    `from\\s+["']${STORAGE_MODULE}["']`,
+    `\\b(?:require|import)\\s*\\(\\s*["']${STORAGE_MODULE}["']\\s*\\)`,
+    "\\blocalStorage\\b",
+    "\\bsessionStorage\\b",
+    "\\bindexedDB\\b",
+    "\\bdocument\\.cookie\\b",
+  ].join("|"),
+);
 
 const SRC = __dirname.replace(/[\\/]features[\\/]auth$/, "");
 
@@ -42,6 +54,35 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("local data coverage", () => {
+  it("the storage pattern matches what it must, and nothing alike (the guard keeps working)", () => {
+    const positive = [
+      'import * as SecureStore from "expo-secure-store";',
+      'import { Storage } from "expo-sqlite/kv-store";',
+      "import { File } from 'expo-file-system/next';",
+      'import * as TaskManager from "expo-task-manager";',
+      'import AsyncStorage from "@react-native-async-storage/async-storage";',
+      'const SQLite = require("expo-sqlite");',
+      "const fs = await import('expo-file-system');",
+      'const store = require( "expo-secure-store" );',
+      "localStorage.setItem(key, value);",
+      "window.sessionStorage.getItem(key);",
+      "const request = indexedDB.open(name);",
+      'document.cookie = "a=b";',
+    ];
+    const negative = [
+      "const localStorageKey = 1;",
+      "const mySessionStorage = createWebSessionStorage(getStorage);",
+      'import { deviceSession } from "./session-storage";',
+      'import { sessionStore } from "./session-store";',
+      'const label = "expo-secure-store is mocked in tests";',
+      'require("expo-secure-storage-helper");',
+      "const indexedDBName = 'x';",
+      "document.cookies = [];",
+    ];
+    expect(positive.filter((line) => !STORAGE_USE.test(line))).toEqual([]);
+    expect(negative.filter((line) => STORAGE_USE.test(line))).toEqual([]);
+  });
+
   const storing = sourceFiles(SRC)
     .filter((path) => STORAGE_USE.test(readFileSync(path, "utf8")))
     .map((path) =>
