@@ -2,19 +2,23 @@ import { randomInt, randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { type ApiErrorCode, apiErrorSchema, type UserRole } from "@rastreio/shared";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import {
   type EmailTokenPurpose,
+  RESET_PASSWORD_PATH,
   THROTTLE_RULES,
   type ThrottleScope,
 } from "../auth/auth.constants.js";
-import { hashPassword } from "../auth/password.js";
+import { hashLimiter, hashPassword } from "../auth/password.js";
 import { SessionService } from "../auth/session.service.js";
 import { hashSessionToken } from "../auth/session-token.js";
 import { type ThrottleSubject, throttleKeyHash } from "../auth/throttle-key.js";
+import { DEFAULT_APP_URL } from "../config/env.js";
 import { type Database, DatabaseService } from "../db/database.service.js";
 import { authThrottles, emailTokens, sessions, termsAcceptances, users } from "../db/schema.js";
 import { TEST_THROTTLE_KEY_SECRET } from "../db/test-database.js";
+import { Mailer, type MailMessage } from "../mail/mailer.js";
+import { MemoryMailer } from "../mail/memory.mailer.js";
 
 /**
  * Test-only: never import from production code.
@@ -196,6 +200,55 @@ export async function ageEmailToken(
       createdAt: sql`least(${emailTokens.createdAt}, ${expiresAt} - interval '1 minute')`,
     })
     .where(eq(emailTokens.tokenHash, tokenHash));
+}
+
+/** The emails the app sent to one address (`MAIL_TRANSPORT=memory` in pnpm test:db). */
+export function mailsTo(app: NestFastifyApplication, email: string): MailMessage[] {
+  const mailer = app.get(Mailer);
+  if (!(mailer instanceof MemoryMailer)) {
+    throw new Error("The test app must use MAIL_TRANSPORT=memory");
+  }
+  return mailer.sentTo(email);
+}
+
+/** The raw token of a password reset email; the link must point to `<APP_URL>/reset-password`. */
+export function tokenFromMail(message: MailMessage): string {
+  const match = /(\S+)#token=([A-Za-z0-9_-]+)/.exec(message.text);
+  expect(match?.[1]).toBe(`${DEFAULT_APP_URL}${RESET_PASSWORD_PATH}`);
+  const token = match?.[2];
+  if (token === undefined) throw new Error("no token in the email");
+  return token;
+}
+
+export interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+}
+
+/** A promise with its `resolve` exposed. */
+export function deferred<T>(): Deferred<T> {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/**
+ * Holds the **next** password hash (`hashLimiter.run`) until `release()`: `entered` settles when that
+ * hash starts. Later hashes use the original. Files that use it call `vi.restoreAllMocks()` in
+ * `afterEach`.
+ */
+export function gateNextHash(): { entered: Promise<void>; release: () => void } {
+  const entered = deferred<void>();
+  const gate = deferred<void>();
+  const original = hashLimiter.run.bind(hashLimiter);
+  vi.spyOn(hashLimiter, "run").mockImplementationOnce(async (task) => {
+    entered.resolve();
+    await gate.promise;
+    return original(task);
+  });
+  return { entered: entered.promise, release: () => gate.resolve() };
 }
 
 /** Every error response must be a valid ApiError from @rastreio/shared. */

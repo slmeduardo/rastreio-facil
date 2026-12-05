@@ -8,7 +8,14 @@ import { createTestApp, type TestApp } from "./test/test-app.js";
  * Closed by default: every route registered in Fastify, called without a token, answers
  * 401 unauthorized, except the ones below. Making a route public means editing this list.
  */
-const PUBLIC_ROUTES = ["GET /health", "HEAD /health", "POST /auth/signup", "POST /auth/login"];
+const PUBLIC_ROUTES = [
+  "GET /health",
+  "HEAD /health",
+  "POST /auth/signup",
+  "POST /auth/login",
+  "POST /auth/password-reset/request",
+  "POST /auth/password-reset/confirm",
+];
 
 let testApp: TestApp;
 

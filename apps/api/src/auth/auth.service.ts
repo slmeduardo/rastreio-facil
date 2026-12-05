@@ -11,9 +11,9 @@ import {
   type LoginRequest,
   type SignupRequest,
 } from "@rastreio/shared";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { isUniqueViolation } from "../common/db-errors.js";
-import { CapacityExceededError, TooManyAttemptsException } from "../common/http-errors.js";
+import { CapacityExceededError } from "../common/http-errors.js";
 import { DatabaseService } from "../db/database.service.js";
 import { termsAcceptances, users } from "../db/schema.js";
 import { type ThrottleScope, USERS_EMAIL_UNIQUE } from "./auth.constants.js";
@@ -23,8 +23,20 @@ import { SessionService } from "./session.service.js";
 import { ThrottleService } from "./throttle.service.js";
 import type { ThrottleSubject } from "./throttle-key.js";
 
+/** Login order of the attempt limits (rule 11). */
+const LOGIN_SCOPES = [
+  "login_ip",
+  "login_email_ip",
+  "login_email",
+] as const satisfies readonly ThrottleScope[];
+
 function conflict(body: ApiError): ConflictException {
   return new ConflictException(body);
+}
+
+function invalidCredentials(): UnauthorizedException {
+  const body: ApiError = { code: "invalid_credentials" };
+  return new UnauthorizedException(body);
 }
 
 @Injectable()
@@ -84,21 +96,18 @@ export class AuthService implements OnModuleInit {
    * ceiling). A blocked attempt never computes a hash, and gives back the scopes taken before the one
    * that blocked it (so insisting on one locked email does not lock the whole IP). A success refunds
    * `login_ip` and clears both email scopes; a wrong password gives nothing back.
+   *
+   * Race with a password change (decision 13 of plan 0005): the hash checked here may stop being the
+   * current one while `verifyPassword` runs. The session is created only if the row still has that
+   * hash, in a short transaction with `FOR SHARE`, which conflicts with the UPDATE of the change: if
+   * the login locks first, the change waits and then deletes this session; if the change locks
+   * first, the login re-reads the row and finds no match. No match → `401`, counted as a failure.
    */
   async login(input: LoginRequest, ip: string): Promise<AuthResponse> {
     const subject: ThrottleSubject = { email: input.email, ip };
-    const taken: ThrottleScope[] = [];
-    for (const scope of ["login_ip", "login_email_ip", "login_email"] as const) {
-      try {
-        await this.throttle.hit(scope, subject);
-      } catch (error: unknown) {
-        if (error instanceof TooManyAttemptsException) await this.refundAll(taken, subject);
-        throw error;
-      }
-      taken.push(scope);
-    }
+    await this.throttle.hitAll(LOGIN_SCOPES, subject);
 
-    const { user, valid } = await this.refundOnCapacity(taken, subject, async () => {
+    const { user, valid } = await this.refundOnCapacity(LOGIN_SCOPES, subject, async () => {
       const [found] = await this.database.db
         .select()
         .from(users)
@@ -110,15 +119,21 @@ export class AuthService implements OnModuleInit {
       );
       return { user: found, valid: matches };
     });
-    if (!user || !valid) {
-      const body: ApiError = { code: "invalid_credentials" };
-      throw new UnauthorizedException(body);
-    }
+    if (!user || !valid) throw invalidCredentials();
+
+    const token = await this.database.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
+        .for("share");
+      return current ? this.sessions.create(tx, user.id) : null;
+    });
+    if (token === null) throw invalidCredentials();
 
     await this.throttle.refund("login_ip", subject);
     await this.throttle.clear("login_email_ip", subject);
     await this.throttle.clear("login_email", subject);
-    const token = await this.sessions.create(this.database.db, user.id);
     return { token, user: toAuthUser(user) };
   }
 

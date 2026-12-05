@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Stable error codes returned by every API error response. The app translates them to pt-BR.
- * Later plans append codes here (0005 and 0009 append theirs).
+ * Later plans append codes here (0006 and 0011 append theirs).
  */
 export const API_ERROR_CODES = [
   "invalid_body",
@@ -15,6 +15,7 @@ export const API_ERROR_CODES = [
   "payload_too_large",
   "bad_request",
   "too_many_attempts",
+  "invalid_token",
   "service_unavailable",
   "internal_error",
 ] as const;
