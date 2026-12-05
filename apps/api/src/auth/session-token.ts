@@ -5,8 +5,10 @@ const TOKEN_BYTES = 32;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
- * Opaque session tokens. The raw token only exists in the signup/login response and in the client;
- * the database keeps `sha256(token)` in lowercase hex (check `sessions_token_hash_format`).
+ * Opaque session tokens, also used for the `email_tokens` (password reset and email verification).
+ * The raw token only exists in the response or the email and in the client; the database keeps
+ * `sha256(token)` in lowercase hex (checks `sessions_token_hash_format` and
+ * `email_tokens_token_hash_format`).
  */
 export function generateSessionToken(): { token: string; tokenHash: string } {
   const token = randomBytes(TOKEN_BYTES).toString("base64url");

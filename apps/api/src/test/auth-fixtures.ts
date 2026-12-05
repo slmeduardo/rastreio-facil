@@ -1,15 +1,19 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { type ApiErrorCode, apiErrorSchema, type UserRole } from "@rastreio/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { expect } from "vitest";
-import { THROTTLE_RULES, type ThrottleScope } from "../auth/auth.constants.js";
+import {
+  type EmailTokenPurpose,
+  THROTTLE_RULES,
+  type ThrottleScope,
+} from "../auth/auth.constants.js";
 import { hashPassword } from "../auth/password.js";
 import { SessionService } from "../auth/session.service.js";
 import { hashSessionToken } from "../auth/session-token.js";
 import { type ThrottleSubject, throttleKeyHash } from "../auth/throttle-key.js";
 import { type Database, DatabaseService } from "../db/database.service.js";
-import { authThrottles, sessions, termsAcceptances, users } from "../db/schema.js";
+import { authThrottles, emailTokens, sessions, termsAcceptances, users } from "../db/schema.js";
 import { TEST_THROTTLE_KEY_SECRET } from "../db/test-database.js";
 
 /**
@@ -157,6 +161,41 @@ export async function seedThrottle(
       target: [authThrottles.scope, authThrottles.keyHash],
       set: { attempts, expiresAt },
     });
+}
+
+/**
+ * The email tokens of one user and purpose, oldest first, with the deadlines computed by the
+ * database (`expires_at` as text and the seconds left).
+ */
+export async function emailTokenRows(db: Database, userId: string, purpose: EmailTokenPurpose) {
+  return db
+    .select({
+      tokenHash: emailTokens.tokenHash,
+      expiresAtText: sql<string>`${emailTokens.expiresAt}::text`,
+      expiresInSeconds: sql<number>`extract(epoch from ${emailTokens.expiresAt} - now())::int`,
+    })
+    .from(emailTokens)
+    .where(and(eq(emailTokens.userId, userId), eq(emailTokens.purpose, purpose)))
+    .orderBy(asc(emailTokens.createdAt), asc(emailTokens.id));
+}
+
+/**
+ * Moves the deadline of one email token with the database clock (negative = already expired). The
+ * creation goes back too when needed, so the `expires_at > created_at` check always holds.
+ */
+export async function ageEmailToken(
+  db: Database,
+  tokenHash: string,
+  { expiresInMinutes }: { expiresInMinutes: number },
+): Promise<void> {
+  const expiresAt = sql`now() + make_interval(mins => ${expiresInMinutes})`;
+  await db
+    .update(emailTokens)
+    .set({
+      expiresAt,
+      createdAt: sql`least(${emailTokens.createdAt}, ${expiresAt} - interval '1 minute')`,
+    })
+    .where(eq(emailTokens.tokenHash, tokenHash));
 }
 
 /** Every error response must be a valid ApiError from @rastreio/shared. */
