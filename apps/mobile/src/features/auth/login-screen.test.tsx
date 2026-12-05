@@ -239,4 +239,13 @@ describe("noticeMessage (finding 5)", () => {
     expect(noticeMessage("session_expired", "ios")).toBe("Sua sessão terminou. Entre de novo.");
     expect(noticeMessage("session_expired", "web")).toBe("Sua sessão terminou. Entre de novo.");
   });
+
+  it("logout_incomplete has a native and a web text", () => {
+    expect(noticeMessage("logout_incomplete", "ios")).toBe(
+      "Não foi possível apagar a sessão deste aparelho. Feche o app e abra de novo.",
+    );
+    expect(noticeMessage("logout_incomplete", "web")).toBe(
+      "Não foi possível apagar a sessão deste aparelho. Feche esta aba e abra o site de novo.",
+    );
+  });
 });

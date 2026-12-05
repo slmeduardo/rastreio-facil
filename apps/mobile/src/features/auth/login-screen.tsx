@@ -13,17 +13,21 @@ import { useSubmit } from "@/hooks/use-submit";
 import { colors, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { type LoginField, loginFieldMessages } from "./login-field-messages";
-import type { SessionEndNotice } from "./session-store";
+import type { SignedOutNotice } from "./session-store";
 
 /** Header title; on the web, the tab title. */
 const TITLE = "Entrar";
 const STORE_FAILED = "Não foi possível guardar a sessão neste aparelho. Tente de novo.";
 
 /** Why the user is back at the login (`signedOut.notice`); `platform` is `process.env.EXPO_OS`. */
-export function noticeMessage(notice: SessionEndNotice, _platform: string | undefined): string {
+export function noticeMessage(notice: SignedOutNotice, platform: string | undefined): string {
   switch (notice) {
     case "session_expired":
       return "Sua sessão terminou. Entre de novo.";
+    case "logout_incomplete":
+      return platform === "web"
+        ? "Não foi possível apagar a sessão deste aparelho. Feche esta aba e abra o site de novo."
+        : "Não foi possível apagar a sessão deste aparelho. Feche o app e abra de novo.";
     default: {
       const _exhaustive: never = notice;
       return _exhaustive;

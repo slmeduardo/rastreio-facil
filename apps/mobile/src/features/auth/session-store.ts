@@ -21,9 +21,12 @@ import {
 /** Why the session ended, shown by the login screen. Plan 0012 adds "account_deleted". */
 export type SessionEndNotice = "session_expired";
 
+/** Also shown by the login: the logout could not delete the device session (plan 0010). */
+export type SignedOutNotice = SessionEndNotice | "logout_incomplete";
+
 export type AuthState =
   | { status: "loading" }
-  | { status: "signedOut"; notice: SessionEndNotice | null }
+  | { status: "signedOut"; notice: SignedOutNotice | null }
   | { status: "signedIn"; user: AuthUser };
 
 export type SignInResult = { ok: true } | { ok: false };
@@ -242,7 +245,11 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     const cleanup = clearDeviceForLogout();
     pendingCleanup = cleanup;
     const failed = await cleanup;
-    setState({ status: "signedOut", notice: null });
+    // The home unmounts as soon as this is signedOut, so the login shows the failure.
+    setState({
+      status: "signedOut",
+      notice: failed.includes("session") ? "logout_incomplete" : null,
+    });
     if (token !== null) {
       // Best effort with the captured token; without network the API session expires on its own.
       void authApi.logout(api, token);
