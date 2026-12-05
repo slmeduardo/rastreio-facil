@@ -53,7 +53,8 @@ recusam a rodar.
 
 - O schema fica em `apps/api/src/db/schema.ts`. Nomes em camelCase no TS e snake_case no Postgres.
 - Invariantes de negócio ficam **no próprio banco** (checks, índices únicos parciais e triggers de
-  `UPDATE` em `loads`, papel imutável em `users` e aceite imutável em `terms_acceptances`), cobertos
+  `UPDATE` em `loads`, papel imutável em `users`, aceite imutável em `terms_acceptances`, conta
+  excluída anonimizada e congelada e nada novo apontando para ela), cobertos
   por `schema.int-spec.ts`. Exemplos: a divisão soma o preço e não muda depois da criação, uma carga
   fechada tem um desfecho que não muda, uma carga ativa por motorista, contadores limitados a 2
   edições e 1 troca que nunca diminuem, e pontos repetidos não duplicam a rota. O banco **não**
@@ -96,8 +97,9 @@ recusam a rodar.
   ou com duas, `401 unauthorized` sem sessão válida e `403 forbidden` com o papel errado. O
   `app.routes.int-spec.ts` chama toda rota registrada sem token: tornar uma rota pública exige editar a
   lista `PUBLIC_ROUTES` dele. Dono da carga (2.6) é regra de cada serviço.
-- **Toda resposta de erro é um `ApiError`** (`packages/shared/src/errors.ts`): `{ code }`, e
-  `{ code: "invalid_body", fields }` só com o caminho dos campos, nunca o valor. O `SafeExceptionFilter`
+- **Toda resposta de erro é um `ApiError`** (`packages/shared/src/errors.ts`): `{ code }`, e só dois
+  códigos com campo extra: `{ code: "invalid_body", fields }` só com o caminho dos campos, nunca o
+  valor, e `{ code: "active_load", loadStatus }` (`409` da exclusão de conta, plano 0008). O `SafeExceptionFilter`
   global normaliza também os erros que o Fastify cria (JSON malformado, corpo grande, rota inexistente,
   tipo de corpo não aceito). Os erros do **roteador** do Fastify não chegam ao filtro: URL malformada
   (`400`) e parâmetro longo demais (`414`) são respondidos pelo `handleFrameworkError` (`app-setup.ts`)
@@ -124,9 +126,10 @@ recusam a rodar.
   mesma resposta (`400 invalid_token`). Testes movem o prazo pelo banco (`ageEmailToken`). O
   **expurgo** dos vencidos (`purgeExpired`, índice `email_tokens_expires_idx`) roda no boot e a cada
   hora (`EMAIL_TOKEN_PURGE_EVERY_MS`), no mesmo `PeriodicTask` do `auth_throttles` (regra 13: nenhuma
-  linha morta guardada). **Contrato de exclusão (plano 0008):** apagar os `email_tokens` do usuário
-  **antes** de `sessions`, e as confirmações por link (`UPDATE users` da nova senha e da verificação)
-  e o `issue` passam a filtrar `deleted_at IS NULL`. **Contrato de troca de e-mail** (não existe no
+  linha morta guardada). **Exclusão de conta (plano 0008):** apaga os `email_tokens` do usuário
+  **antes** de `sessions`; as confirmações por link (`UPDATE users` da nova senha e da verificação)
+  filtram `deleted_at IS NULL` (sem linha → `400 invalid_token`), e o `issue` também (conta excluída
+  → devolve `null`, sem token e sem e-mail; o pedido continua `202`). **Contrato de troca de e-mail** (não existe no
   MVP): o token de verificação não guarda o endereço, então quem implementar a troca apaga os
   `email_tokens` de `email_verification` do usuário e zera `email_verified_at` **na mesma transação**
   que muda o e-mail; senão um link mandado ao endereço antigo verificaria o novo.
@@ -181,8 +184,8 @@ recusam a rodar.
   (`MemoryMailer`, grava de forma síncrona) nos testes. Produção recusa os dois no
   `assertDeployable`, até o plano do provedor real. Todo envio passa por `sendInBackground`
   (`mail/send-in-background.ts`): não é aguardado, e uma rejeição ou um `throw` síncrono vira um
-  `logger.error` com o contexto (`"password reset mail failed"`, `"email verification mail failed"`)
-  e só o `describeError`, nunca um `500`.
+  `logger.error` com o contexto (`"password reset mail failed"`, `"email verification mail failed"`,
+  `"account deletion mail failed"`) e só o `describeError`, nunca um `500`.
 - **Limite de tentativas (regra 11)** no Postgres (`auth_throttles`, sem Redis), em
   `auth/throttle.service.ts`. Janela fixa por (escopo, chave), aberta na primeira tentativa. Cada
   tentativa **consome a vaga antes do hash**, num `UPSERT` atômico só (`INSERT … ON CONFLICT DO
@@ -201,6 +204,7 @@ recusam a rodar.
   | `verify_request_email` | e-mail            | 3      | 60 min | — (todo pedido de conta não verificada) |
   | `reset_confirm_ip`     | IP (/64 no IPv6)  | 30     | 60 min | — (só token inválido conta)             |
   | `verify_confirm_ip`    | IP (/64 no IPv6)  | 30     | 60 min | — (só token inválido conta)             |
+  | `delete_account_email` | e-mail da sessão  | 5      | 60 min | — (toda tentativa conta; `409` zera)    |
 
   Ordem no login: corpo válido (pipe) → `login_ip` → `login_email_ip` → `login_email` → hash; um `429`
   não consome os escopos seguintes e devolve os anteriores (insistir num e-mail bloqueado não tranca
@@ -226,15 +230,95 @@ recusam a rodar.
   anterior ainda roda, loga falha só com `describeError`, parado e aguardado no
   `beforeApplicationShutdown`): o relógio do Node só **agenda**; todo prazo continua no relógio do
   banco.
+- **Exclusão de conta** (`auth/account-deletion.service.ts`, plano 0008; regras 3 e 13). `POST
+  /auth/account/delete` (`@AnyRole()`; `POST` e não `DELETE`, porque a senha vai num corpo JSON)
+  com `{ password }` (regras do login). Respostas: `204` sem corpo; `401 unauthorized` (sem sessão,
+  ou conta já excluída por outro pedido); `403 invalid_credentials` (senha errada ou trocada durante
+  o pedido; `403` e não `401`, para o app não deslogar quem errou a senha); `409 active_load` com
+  `loadStatus`; `429` com `Retry-After`; `503` sem gastar tentativa. Ordem: `delete_account_email`
+  → hash lido fora da transação → `verifyPassword` → transação que **começa por `users`** (`SELECT …
+  FOR UPDATE` com `deleted_at IS NULL` e o mesmo hash; o e-mail usado depois é o lido aqui) →
+  `findBlocker` → `DELETE email_tokens` → `DELETE sessions` (todas) → `anonymize`. Depois do commit,
+  melhor esforço: log `account deleted <uuid>` (só o id), `clear` dos 5 escopos com e-mail e aviso por
+  e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlocker` são públicos
+  (painel do suporte, planos de dinheiro, restauração de backup).
+  - **No banco:** a linha de `users` fica, **pseudonimizada** (não anonimizada: cargas e aceites
+    continuam ligados ao `id`): `email = 'deleted-<id>@invalid'` (TLD reservado; libera o e-mail
+    para um cadastro novo), `password_hash = '!'` (nunca confere), datas de verificação e de troca de
+    senha nulas e `deleted_at`. O check `users_deleted_anonymized` exige isso; o trigger
+    `users_deleted_final` recusa qualquer `UPDATE` em linha excluída (`DELETE` continua permitido,
+    rotina do 0017); a função `assert_user_active('<coluna>')` (`BEFORE INSERT` em `sessions` e
+    `email_tokens`) recusa vínculo novo com conta excluída. Ela lê a linha com `FOR SHARE`: conflita
+    com o `FOR UPDATE` da exclusão, espera o commit e relê a versão nova (uma leitura simples veria a
+    versão antiga, e a FK, que não conflita com o `UPDATE`, deixaria a sessão nascer).
+  - **Fluxos existentes ignoram conta excluída:** login (cai no hash fictício), `SessionService.find`,
+    pedido de nova senha, `sendResetLink`, `sendVerificationLink` e o `issue` (sem `throw`), e os
+    `UPDATE` das confirmações por link.
+  - **Carga ativa bloqueia** (`ACTIVE_LOAD_STATUSES_BY_ROLE`): embarcador com carga
+    `awaiting_payment`, `paid`, `linked` ou `tracking`; motorista com `linked` ou `tracking`. `closed`
+    e `payment_expired` não bloqueiam, e a carga fica como está. A tela do 0009 mostra, por papel e
+    `loadStatus`, a ação no próprio app e o prazo máximo (tabela da decisão 7 do plano 0008).
+  - **Contrato da tela (0009):** antes do campo de senha, dizer o que é apagado (e-mail, senha,
+    acesso em todos os aparelhos), o que fica (cargas e registros financeiros, ligados a um
+    identificador interno e não ao e-mail, pelo prazo da lei), que não dá para desfazer e que o
+    e-mail fica livre. `403` → "senha incorreta"; `429` → "tente de novo em N minutos"; `204` →
+    `clearLocalUserData()` (token, cache de consultas, rascunhos e, a partir do 0013/0014, as filas
+    offline; usada também pelo logout) e voltar ao início, sem chamar `/auth/logout`.
+  - **Contrato de dinheiro (0010, 0011, 0016):** Pix atrasado ou duplicado de conta excluída é
+    **devolvido** pelo Pix e registrado como lançamento próprio, nunca vira crédito; a cobrança vence
+    com os 30 min da carga. Crédito do embarcador > 0 não bloqueia, mas exige
+    `acknowledgeBalanceLoss: true` no corpo (senão `409 balance_not_acknowledged`) e vira perda
+    registrada. Saque em andamento bloqueia (`409 withdrawal_pending`); saldo da carteira > 0 exige o
+    mesmo `acknowledgeBalanceLoss`. CPF e banimento precisam sobreviver à exclusão (regra 11): quem
+    criar a coluna declara o que guarda (por exemplo, HMAC do CPF) e a linha no inventário.
+  - **Contrato de escrita em nome de um usuário:** toda tabela nova com FK para `users` que cria
+    vínculo ativo ganha um trigger `assert_user_active('<coluna>')` na migration do plano que a escreve
+    pela primeira vez (`loads.shipper_id` no 0010; `loads.driver_id` e `load_codes.used_by` no 0011;
+    saque e carteira no 0016). O serviço responde certo antes: a transação começa por `SELECT id FROM
+    users WHERE id = $u AND deleted_at IS NULL FOR SHARE` (sem linha → `401`); o trigger é a rede de
+    segurança.
+  - **Inventário** (o que acontece com cada dado pessoal; base legal pela LGPD, art. 7 e 16; prazos
+    `[A CONFIRMAR]` na consulta jurídica e contábil):
+
+    | Dado                                                         | Na exclusão                                                                           | Base legal                            | Prazo                                                                                                                   | Dono               |
+    | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------ |
+    | `users.email`                                                | `deleted-<id>@invalid`                                                                | —                                     | apagado na hora                                                                                                         | 0008               |
+    | `users.password_hash`                                        | `'!'` (nunca confere)                                                                 | —                                     | apagado na hora                                                                                                         | 0008               |
+    | `users.email_verified_at`, `password_changed_at`             | `NULL`                                                                                | —                                     | apagado na hora                                                                                                         | 0008               |
+    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                 | art. 16 I e art. 7 VI                 | até não haver FK apontando (0017)                                                                                       | 0008 / 0017        |
+    | `sessions`, `email_tokens`                                   | apagados (`email_tokens` antes)                                                       | —                                     | apagados na hora                                                                                                        | 0008               |
+    | `terms_acceptances`                                          | mantidos                                                                              | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0017        |
+    | `auth_throttles` com e-mail na chave (5 escopos)             | `clear` depois do commit                                                              | art. 7 IX                             | apagado na hora (exceção: pedido de verificação em voo, até a janela)                                                   | 0008               |
+    | `auth_throttles` por IP e `login_email_ip` de outros IPs     | sem e-mail em claro (HMAC)                                                            | art. 7 IX                             | janela + 10 min (expurgo)                                                                                               | 0004               |
+    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                  | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0010 / 0017        |
+    | `tracking_points`                                            | mantidos                                                                              | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0013 / 0017        |
+    | Crédito, carteira, saque, CPF                                | contrato de dinheiro acima                                                            | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0011 / 0016        |
+    | Provedor de e-mail                                           | nada a apagar hoje; o plano do provedor decide apagar o contato e avisar (art. 18 §6) | art. 7 V                              | retenção do provedor                                                                                                    | plano do provedor  |
+    | PSP (pagador do Pix)                                         | definido no 0010; aviso da eliminação (art. 18 §6) se compartilhar dado da conta      | art. 16 I (do lado do PSP)            | definido no 0010                                                                                                        | 0010               |
+    | Aparelho (token, cache, filas offline)                       | apagado pelo app no `204`                                                             | —                                     | apagado na hora                                                                                                         | 0009 / 0013 / 0014 |
+    | Logs da API                                                  | nada de e-mail nem senha; fica `account deleted <uuid>`                               | art. 7 II e VI                        | retenção dos logs ≥ retenção dos backups                                                                                | 0008 / deploy      |
+    | Backups                                                      | ficam até o prazo do backup; restaurar reaplica a exclusão                            | art. 7 IX                             | prazo do backup (deploy)                                                                                                | deploy             |
+
+    **Regra:** todo plano que cria coluna com dado pessoal, FK para `users` ou envio de dado para
+    terceiro acrescenta sua linha a esta tabela **e** ao `ACCOUNT_DELETION_INVENTORY`
+    (`auth/account-deletion.inventory.ts`). O `schema.int-spec.ts` compara o mapa com o banco
+    (colunas de `users`, FKs para `users` e triggers `assert_user_active` das FKs com `guard: true`):
+    item novo falha até ser declarado. **Restauração de backup:** o roteiro lê as linhas `account
+    deleted <uuid>` do log posteriores ao ponto restaurado e, para cada uma, apaga `email_tokens` e
+    `sessions` e chama `anonymize`, **antes** de abrir a API ao público.
 - **Teto do hash por processo:** `hashLimiter` (`auth/password.ts`), semáforo de 2 hashes simultâneos
   com fila de 16 (o libuv tem 4 threads, que também servem DNS e `fs`). Fila cheia →
   `CapacityExceededError` → `503 service_unavailable` com `Retry-After: 1`, **sem log** (descarte de
-  carga esperado) e **sem gastar tentativa** (o login e o cadastro devolvem as vagas que consumiram).
+  carga esperado) e **sem gastar tentativa** (o login, o cadastro e a exclusão de conta devolvem as
+  vagas que consumiram, com `refundOnCapacity` de `auth/refund-on-capacity.ts`).
   Subir o teto depende de `UV_THREADPOOL_SIZE` no ambiente do processo (deploy).
 - **IP do cliente:** `@Ip()` = `request.ip` do Fastify, que segue o `TRUST_PROXY`: `false` (padrão; o
   IP do socket) ou lista de IPs, CIDRs e `loopback`/`linklocal`/`uniquelocal`. Número, `true` e CIDR
   mais largo que /8 (IPv4) ou /7 (IPv6), como `0.0.0.0/0`, são recusados no boot: no Fastify instalado o número ignora o `X-Forwarded-For` (todos os clientes
   cairiam no IP do proxy) e o `true` deixa o cliente escolher o próprio IP.
+- **`SUPPORT_EMAIL`** (`config/env.ts`): caixa de suporte monitorada citada no aviso de exclusão,
+  com as regras do e-mail do cadastro. Opcional fora de produção (o aviso cita "o endereço de suporte
+  publicado nos termos de uso"); o `assertDeployable` recusa produção sem ele.
 - **Env validado uma vez, a partir do valor cru:** `src/load-env.ts` (importado logo depois do
   `reflect-metadata` no `main.ts`) carrega o `.env` com `process.loadEnvFile`, sem sobrescrever o que
   já existe; `readBootEnv(process.env)` (`app-setup.ts`) valida; o `ConfigModule` usa

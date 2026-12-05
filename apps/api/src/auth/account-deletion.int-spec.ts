@@ -1,0 +1,705 @@
+import { randomInt } from "node:crypto";
+import { Logger, UnauthorizedException } from "@nestjs/common";
+import {
+  ACCOUNT_DELETION_BLOCKING_STATUSES,
+  authResponseSchema,
+  CODE_ALPHABET,
+  CURRENT_TERMS_VERSION,
+  RULES,
+  type UserRole,
+} from "@rastreio/shared";
+import { eq, sql } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
+import { CapacityExceededError } from "../common/http-errors.js";
+import { emailTokens, loadCodes, loads, sessions, termsAcceptances, users } from "../db/schema.js";
+import { assertDefaultInjectIpUnused } from "../db/test-database.js";
+import { Mailer } from "../mail/mailer.js";
+import {
+  createUserWithSession,
+  emailTokenRows,
+  expectApiError,
+  FIXTURE_PASSWORD,
+  gateNextHash,
+  inject,
+  insertLoad,
+  issueEmailToken,
+  mailsTo,
+  seedThrottle,
+  throttleRow,
+  tokenFromMail,
+  uniqueEmail,
+  uniqueIp,
+  userRow,
+} from "../test/auth-fixtures.js";
+import { createTestApp, type TestApp } from "../test/test-app.js";
+import { ACCOUNT_DELETION_INVENTORY } from "./account-deletion.inventory.js";
+import { ACCOUNT_DELETION_SUBJECT } from "./account-deletion.mail.js";
+import { AccountDeletionService } from "./account-deletion.service.js";
+import {
+  ACTIVE_LOAD_STATUSES_BY_ROLE,
+  THROTTLE_RULES,
+  type ThrottleScope,
+  VERIFY_EMAIL_PATH,
+} from "./auth.constants.js";
+import { AuthService } from "./auth.service.js";
+import { EmailTokenService } from "./email-token.service.js";
+import { hashLimiter } from "./password.js";
+import { PasswordResetService } from "./password-reset.service.js";
+import { SessionService } from "./session.service.js";
+import { ThrottleService } from "./throttle.service.js";
+
+/**
+ * Account deletion over HTTP (plan 0008). Every request to a throttled route goes through `inject`
+ * (unique client IP); every check filters by the test's own user, email or load. The races use a
+ * gate on the next password hash (`gateNextHash`) or a spy that runs the other request at a fixed
+ * point, never timing.
+ */
+
+const NEW_PASSWORD = "a brand new password";
+/** `SUPPORT_EMAIL` of vitest.integration.config.ts. */
+const SUPPORT_EMAIL = "suporte@example.com";
+/** Every throttle scope keyed by the email: all cleared after the deletion (decision 3). */
+const EMAIL_SCOPES = [
+  "login_email",
+  "login_email_ip",
+  "reset_request_email",
+  "verify_request_email",
+  "delete_account_email",
+] as const satisfies readonly ThrottleScope[];
+
+let testApp: TestApp;
+
+beforeAll(async () => {
+  testApp = await createTestApp();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+afterAll(async () => {
+  try {
+    await assertDefaultInjectIpUnused(testApp.db);
+  } finally {
+    await testApp.app.close();
+  }
+});
+
+function account(role: UserRole = "driver") {
+  return createUserWithSession(testApp.app, { role });
+}
+
+function deleteAccount(session: string, password = FIXTURE_PASSWORD, remoteAddress?: string) {
+  return inject(testApp.app, {
+    method: "POST",
+    url: "/auth/account/delete",
+    headers: { authorization: `Bearer ${session}` },
+    payload: { password },
+    remoteAddress,
+  });
+}
+
+function me(session: string) {
+  return testApp.app.inject({
+    method: "GET",
+    url: "/auth/me",
+    headers: { authorization: `Bearer ${session}` },
+  });
+}
+
+function login(email: string, password = FIXTURE_PASSWORD) {
+  return inject(testApp.app, {
+    method: "POST",
+    url: "/auth/login",
+    payload: { email, password },
+  });
+}
+
+function signup(email: string, role: UserRole) {
+  return inject(testApp.app, {
+    method: "POST",
+    url: "/auth/signup",
+    payload: { email, password: NEW_PASSWORD, role, acceptedTermsVersion: CURRENT_TERMS_VERSION },
+  });
+}
+
+function requestReset(email: string) {
+  return inject(testApp.app, {
+    method: "POST",
+    url: "/auth/password-reset/request",
+    payload: { email },
+  });
+}
+
+function confirmReset(token: string, password = NEW_PASSWORD) {
+  return inject(testApp.app, {
+    method: "POST",
+    url: "/auth/password-reset/confirm",
+    payload: { token, password },
+  });
+}
+
+function confirmVerification(token: string) {
+  return inject(testApp.app, {
+    method: "POST",
+    url: "/auth/email-verification/confirm",
+    payload: { token },
+  });
+}
+
+/** Asks for a password reset link and returns its token. */
+async function resetToken(email: string): Promise<string> {
+  expect((await requestReset(email)).statusCode).toBe(202);
+  const last = mailsTo(testApp.app, email).at(-1);
+  if (!last) throw new Error("no email sent");
+  return tokenFromMail(last);
+}
+
+/** Asks for an email verification link with the session and returns its token. */
+async function verificationToken(session: string, email: string): Promise<string> {
+  const res = await inject(testApp.app, {
+    method: "POST",
+    url: "/auth/email-verification/request",
+    headers: { authorization: `Bearer ${session}` },
+  });
+  expect(res.statusCode).toBe(202);
+  const last = mailsTo(testApp.app, email).at(-1);
+  if (!last) throw new Error("no email sent");
+  return tokenFromMail(last, VERIFY_EMAIL_PATH);
+}
+
+async function sessionCount(userId: string): Promise<number> {
+  const rows = await testApp.db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(eq(sessions.userId, userId));
+  return rows.length;
+}
+
+/** A load code in the alphabet of `load_codes_format`, random enough not to collide. */
+function randomLoadCode(): string {
+  return Array.from(
+    { length: RULES.CODE_LENGTH },
+    () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)],
+  ).join("");
+}
+
+/** The rows that point to `userId` through each FK of the inventory, keyed like the inventory. */
+async function rowsByForeignKey(userId: string): Promise<Record<string, unknown[]>> {
+  const result: Record<string, unknown[]> = {};
+  for (const fk of Object.keys(ACCOUNT_DELETION_INVENTORY.userForeignKeys)) {
+    const [table = "", column = ""] = fk.split(".");
+    const rows = await testApp.db.execute(
+      sql`select * from ${sql.identifier(table)} where ${sql.identifier(column)} = ${userId} order by 1`,
+    );
+    result[fk] = Array.from(rows);
+  }
+  return result;
+}
+
+/**
+ * A driver with everything the inventory lists: 2 sessions, a token of each purpose, verified and
+ * with a password change, an acceptance of the terms, a closed load as driver with the code it used,
+ * a closed load as shipper (so every FK has a row) and one counter in each email scope.
+ */
+async function fullAccount() {
+  const base = await account("driver");
+  const { db } = testApp;
+  const userId = base.user.id;
+  const otherSession = await testApp.app.get(SessionService).create(db, userId);
+  const passwordResetToken = await issueEmailToken(testApp.app, userId, "password_reset");
+  const emailVerificationToken = await issueEmailToken(testApp.app, userId, "email_verification");
+  await db
+    .update(users)
+    .set({ emailVerifiedAt: sql`now()`, passwordChangedAt: sql`now()` })
+    .where(eq(users.id, userId));
+  await db.insert(termsAcceptances).values({ userId, termsVersion: CURRENT_TERMS_VERSION });
+  const shipper = await account("shipper");
+  const loadId = await insertLoad(db, {
+    shipperId: shipper.user.id,
+    driverId: userId,
+    status: "closed",
+  });
+  await db.insert(loadCodes).values({
+    loadId,
+    code: randomLoadCode(),
+    status: "used",
+    expiresAt: sql`now() + interval '1 day'`,
+    usedAt: sql`now()`,
+    usedBy: userId,
+  });
+  await insertLoad(db, { shipperId: userId, status: "closed" });
+  const ip = uniqueIp();
+  for (const scope of EMAIL_SCOPES) {
+    await seedThrottle(db, scope, { email: base.email, ip }, 1);
+  }
+  return { ...base, otherSession, passwordResetToken, emailVerificationToken, ip };
+}
+
+function spyLogs(): MockInstance[] {
+  return (["log", "warn", "error"] as const).map((level) =>
+    vi.spyOn(Logger.prototype, level).mockImplementation(() => {}),
+  );
+}
+
+function loggedText(spies: MockInstance[]): string {
+  return spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join("\n");
+}
+
+describe("POST /auth/account/delete: success", () => {
+  it("answers 204, pseudonymizes the row and treats every FK as the inventory says", async () => {
+    const acc = await fullAccount();
+    const before = await userRow(testApp.db, acc.user.id);
+    const fksBefore = await rowsByForeignKey(acc.user.id);
+    for (const [fk, rows] of Object.entries(fksBefore)) {
+      expect(rows.length, `${fk} has no row to prove its fate`).toBeGreaterThan(0);
+    }
+
+    const res = await deleteAccount(acc.token, FIXTURE_PASSWORD, acc.ip);
+
+    expect(res.statusCode).toBe(204);
+    expect(res.body).toBe("");
+    expect(res.headers["cache-control"]).toBe("no-store");
+    const after = await userRow(testApp.db, acc.user.id);
+    expect(after).toMatchObject({
+      id: acc.user.id,
+      email: `deleted-${acc.user.id}@invalid`,
+      passwordHash: "!",
+      emailVerifiedAt: null,
+      passwordChangedAt: null,
+      role: "driver",
+      createdAt: before?.createdAt,
+    });
+    expect(after?.deletedAt).toBeInstanceOf(Date);
+    const fksAfter = await rowsByForeignKey(acc.user.id);
+    for (const [fk, { onDelete }] of Object.entries(ACCOUNT_DELETION_INVENTORY.userForeignKeys)) {
+      expect(fksAfter[fk], fk).toEqual(onDelete === "deleted" ? [] : fksBefore[fk]);
+    }
+    for (const scope of EMAIL_SCOPES) {
+      expect(
+        await throttleRow(testApp.db, scope, { email: acc.email, ip: acc.ip }),
+        scope,
+      ).toBeUndefined();
+    }
+  });
+
+  it("logs `account deleted <uuid>` once and never the email", async () => {
+    const spies = spyLogs();
+    const { user, email, token } = await account();
+
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+
+    const logged = loggedText(spies);
+    expect(logged.match(/account deleted /g)).toHaveLength(1);
+    expect(logged).toContain(`account deleted ${user.id}`);
+    expect(logged).not.toContain(email);
+  });
+
+  it("sends one notice to the old address, without a link, quoting SUPPORT_EMAIL", async () => {
+    const { email, token } = await account();
+
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+
+    const mails = mailsTo(testApp.app, email);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.subject).toBe(ACCOUNT_DELETION_SUBJECT);
+    expect(mails[0]?.text).toContain(`nos avise em ${SUPPORT_EMAIL}.`);
+    expect(mails[0]?.text).not.toContain("http");
+  });
+
+  it.each<UserRole>(["shipper", "driver"])("lets a %s delete the account", async (role) => {
+    const { user, token } = await account(role);
+
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+    expect((await userRow(testApp.db, user.id))?.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it("logs out every device: both sessions answer 401", async () => {
+    const acc = await fullAccount();
+
+    expect((await deleteAccount(acc.token)).statusCode).toBe(204);
+
+    expectApiError(await me(acc.token), 401, "unauthorized");
+    expectApiError(await me(acc.otherSession), 401, "unauthorized");
+  });
+
+  it("kills the pending links: new password and verification answer 400 invalid_token", async () => {
+    const acc = await fullAccount();
+
+    expect((await deleteAccount(acc.token)).statusCode).toBe(204);
+
+    expectApiError(await confirmReset(acc.passwordResetToken), 400, "invalid_token");
+    expectApiError(await confirmVerification(acc.emailVerificationToken), 400, "invalid_token");
+  });
+
+  it("never comes back: no login and no password reset, by the old or the deleted address", async () => {
+    const { user, email, token } = await account();
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+    const deletedEmail = `deleted-${user.id}@invalid`;
+
+    expectApiError(await login(email), 401, "invalid_credentials");
+    expect((await requestReset(email)).statusCode).toBe(202);
+    expect(mailsTo(testApp.app, email).map((mail) => mail.subject)).toEqual([
+      ACCOUNT_DELETION_SUBJECT,
+    ]);
+    // `.invalid` has no dot after the at sign: the pipe refuses it before the services, so the
+    // filters are proven on the services themselves.
+    expectApiError(await login(deletedEmail, "!"), 400, "invalid_body");
+    await expect(
+      testApp.app.get(AuthService).login({ email: deletedEmail, password: "!" }, uniqueIp()),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    await testApp.app.get(PasswordResetService).request({ email: deletedEmail }, uniqueIp());
+    expect(mailsTo(testApp.app, deletedEmail)).toEqual([]);
+    expect(await emailTokenRows(testApp.db, user.id, "password_reset")).toEqual([]);
+  });
+
+  it("frees the email: a new signup gets a new id, even with another role", async () => {
+    const { user, email, token } = await account("driver");
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+
+    const res = await signup(email, "shipper");
+
+    expect(res.statusCode).toBe(201);
+    const created = authResponseSchema.parse(JSON.parse(res.body)).user;
+    expect(created.id).not.toBe(user.id);
+    expect(created).toMatchObject({ email, role: "shipper", emailVerified: false });
+  });
+});
+
+describe("POST /auth/account/delete: refusals", () => {
+  it("answers 403 invalid_credentials to a wrong password, changing nothing", async () => {
+    const { user, email, token } = await account();
+    const before = await userRow(testApp.db, user.id);
+
+    const res = await deleteAccount(token, "not the password");
+
+    expectApiError(res, 403, "invalid_credentials");
+    expect(await userRow(testApp.db, user.id)).toEqual(before);
+    expect((await me(token)).statusCode).toBe(200);
+    expect((await throttleRow(testApp.db, "delete_account_email", { email }))?.attempts).toBe(1);
+  });
+
+  it("refuses the 6th attempt in an hour with 429 and Retry-After, without a hash (rule 11)", async () => {
+    const { user, token } = await account();
+    for (let i = 0; i < THROTTLE_RULES.delete_account_email.limit; i += 1) {
+      expectApiError(await deleteAccount(token, "not the password"), 403, "invalid_credentials");
+    }
+    const run = vi.spyOn(hashLimiter, "run");
+
+    const res = await deleteAccount(token);
+
+    expectApiError(res, 429, "too_many_attempts");
+    expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
+    expect(run).not.toHaveBeenCalled();
+    expect((await userRow(testApp.db, user.id))?.deletedAt).toBeNull();
+  });
+
+  it("answers 503 with Retry-After: 1 when the hash queue is full, without spending an attempt", async () => {
+    const { user, email, token } = await account();
+    vi.spyOn(hashLimiter, "run").mockRejectedValueOnce(new CapacityExceededError());
+
+    const res = await deleteAccount(token);
+
+    expectApiError(res, 503, "service_unavailable");
+    expect(res.headers["retry-after"]).toBe("1");
+    expect(await throttleRow(testApp.db, "delete_account_email", { email })).toBeUndefined();
+    expect((await userRow(testApp.db, user.id))?.deletedAt).toBeNull();
+  });
+
+  it("answers 401 without a session", async () => {
+    const res = await inject(testApp.app, {
+      method: "POST",
+      url: "/auth/account/delete",
+      payload: { password: FIXTURE_PASSWORD },
+    });
+
+    expectApiError(res, 401, "unauthorized");
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["no password", {}],
+    ["an empty password", { password: "" }],
+    ["a password of 129 characters", { password: "a".repeat(129) }],
+  ])("answers 400 invalid_body to %s, without taking an attempt", async (_label, payload) => {
+    const { email, token } = await account();
+
+    const res = await inject(testApp.app, {
+      method: "POST",
+      url: "/auth/account/delete",
+      headers: { authorization: `Bearer ${token}` },
+      payload,
+    });
+
+    expect(expectApiError(res, 400, "invalid_body")).toEqual({
+      code: "invalid_body",
+      fields: ["password"],
+    });
+    expect(await throttleRow(testApp.db, "delete_account_email", { email })).toBeUndefined();
+  });
+
+  it("answers 415 to a text/plain body", async () => {
+    const { token } = await account();
+
+    const res = await inject(testApp.app, {
+      method: "POST",
+      url: "/auth/account/delete",
+      headers: { authorization: `Bearer ${token}`, "content-type": "text/plain" },
+      payload: FIXTURE_PASSWORD,
+    });
+
+    expectApiError(res, 415, "bad_request");
+  });
+});
+
+describe("active loads (rules 5.3 and 8)", () => {
+  const blocking = [
+    ...ACTIVE_LOAD_STATUSES_BY_ROLE.shipper.map((status) => ["shipper", status] as const),
+    ...ACTIVE_LOAD_STATUSES_BY_ROLE.driver.map((status) => ["driver", status] as const),
+  ];
+
+  /** The account under test, the other side of the load, and the load itself. */
+  async function withLoad(role: UserRole, status: (typeof loads.$inferSelect)["status"]) {
+    const acc = await account(role);
+    const other = await account(role === "shipper" ? "driver" : "shipper");
+    const shipperId = role === "shipper" ? acc.user.id : other.user.id;
+    const driverId = role === "driver" ? acc.user.id : other.user.id;
+    const needsDriver = status === "linked" || status === "tracking" || role === "driver";
+    const loadId = await insertLoad(testApp.db, {
+      shipperId,
+      driverId: needsDriver ? driverId : undefined,
+      status,
+    });
+    return { ...acc, loadId };
+  }
+
+  async function loadRow(loadId: string) {
+    const [row] = await testApp.db.select().from(loads).where(eq(loads.id, loadId));
+    return row;
+  }
+
+  it.each(blocking)(
+    "refuses a %s with a %s load: 409 active_load, nothing changes",
+    async (role, status) => {
+      const { user, email, token, loadId } = await withLoad(role, status);
+      const before = await userRow(testApp.db, user.id);
+      const loadBefore = await loadRow(loadId);
+
+      const res = await deleteAccount(token);
+
+      expect(res.statusCode).toBe(409);
+      expect(JSON.parse(res.body)).toEqual({ code: "active_load", loadStatus: status });
+      expect(ACCOUNT_DELETION_BLOCKING_STATUSES).toContain(status);
+      expect(await userRow(testApp.db, user.id)).toEqual(before);
+      expect(await loadRow(loadId)).toEqual(loadBefore);
+      expect((await me(token)).statusCode).toBe(200);
+      expect(mailsTo(testApp.app, email)).toEqual([]);
+      // The password was right: the attempt is cleared.
+      expect(await throttleRow(testApp.db, "delete_account_email", { email })).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["shipper", "closed"],
+    ["shipper", "payment_expired"],
+    ["driver", "closed"],
+  ] as const)(
+    "lets a %s with a %s load leave, keeping the load as it was",
+    async (role, status) => {
+      const { user, token, loadId } = await withLoad(role, status);
+      const loadBefore = await loadRow(loadId);
+
+      expect((await deleteAccount(token)).statusCode).toBe(204);
+
+      expect((await userRow(testApp.db, user.id))?.deletedAt).toBeInstanceOf(Date);
+      expect(await loadRow(loadId)).toEqual(loadBefore);
+    },
+  );
+});
+
+describe("races (decision 4)", () => {
+  it("password change first: the deletion waiting on its hash answers 403 and the account lives", async () => {
+    const { user, email, token } = await account();
+    const reset = await resetToken(email);
+    const gate = gateNextHash();
+
+    const pending = deleteAccount(token);
+    await gate.entered;
+    expect((await confirmReset(reset)).statusCode).toBe(200);
+    gate.release();
+
+    expectApiError(await pending, 403, "invalid_credentials");
+    expect((await userRow(testApp.db, user.id))?.deletedAt).toBeNull();
+    expect((await login(email, NEW_PASSWORD)).statusCode).toBe(200);
+  });
+
+  it("deletion first: a new password whose hash ran across it answers 400 (the 500 of the trigger without the filter)", async () => {
+    const { user, email, token } = await account();
+    const reset = await resetToken(email);
+    const gate = gateNextHash();
+
+    const pending = confirmReset(reset);
+    await gate.entered;
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+    gate.release();
+
+    expectApiError(await pending, 400, "invalid_token");
+    expect(await userRow(testApp.db, user.id)).toMatchObject({
+      email: `deleted-${user.id}@invalid`,
+      passwordHash: "!",
+    });
+    expect(await sessionCount(user.id)).toBe(0);
+  });
+
+  it("verification: a confirmation whose token was read before the deletion answers 400", async () => {
+    const { user, email, token } = await account("driver");
+    const verification = await verificationToken(token, email);
+    const tokens = testApp.app.get(EmailTokenService);
+    const findValid = tokens.findValid.bind(tokens);
+    vi.spyOn(tokens, "findValid").mockImplementationOnce(async (raw, purpose) => {
+      const found = await findValid(raw, purpose);
+      expect((await deleteAccount(token)).statusCode).toBe(204);
+      return found;
+    });
+
+    expectApiError(await confirmVerification(verification), 400, "invalid_token");
+    expect(await userRow(testApp.db, user.id)).toMatchObject({
+      email: `deleted-${user.id}@invalid`,
+      passwordHash: "!",
+      emailVerifiedAt: null,
+      passwordChangedAt: null,
+    });
+  });
+
+  it("login: a login whose hash ran across the deletion answers 401 and leaves no session", async () => {
+    const { user, email, token } = await account();
+    const gate = gateNextHash();
+
+    const pending = login(email);
+    await gate.entered;
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+    gate.release();
+
+    expectApiError(await pending, 401, "invalid_credentials");
+    expect(await sessionCount(user.id)).toBe(0);
+  });
+
+  it("issue after the deletion returns null and stores no token", async () => {
+    const { user, token } = await account();
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+
+    const tokens = testApp.app.get(EmailTokenService);
+    expect(await tokens.issue(user.id, "password_reset")).toBeNull();
+    expect(await tokens.issue(user.id, "email_verification")).toBeNull();
+    const rows = await testApp.db
+      .select({ id: emailTokens.id })
+      .from(emailTokens)
+      .where(eq(emailTokens.userId, user.id));
+    expect(rows).toEqual([]);
+  });
+
+  it("two simultaneous deletions: one 204, the other 401", async () => {
+    const { user, token } = await account();
+
+    const results = await Promise.all([deleteAccount(token), deleteAccount(token)]);
+
+    expect(results.map((res) => res.statusCode).sort()).toEqual([204, 401]);
+    const refused = results.find((res) => res.statusCode === 401);
+    if (refused) expectApiError(refused, 401, "unauthorized");
+    expect((await userRow(testApp.db, user.id))?.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it("uses the email read under the lock: a change during the hash gets the notice and the clears", async () => {
+    const { user, email, token } = await account();
+    const newEmail = uniqueEmail();
+    const ip = uniqueIp();
+    for (const scope of EMAIL_SCOPES) {
+      await seedThrottle(testApp.db, scope, { email: newEmail, ip }, 1);
+    }
+    const gate = gateNextHash();
+
+    const pending = deleteAccount(token, FIXTURE_PASSWORD, ip);
+    await gate.entered;
+    await testApp.db.update(users).set({ email: newEmail }).where(eq(users.id, user.id));
+    gate.release();
+
+    expect((await pending).statusCode).toBe(204);
+    expect(mailsTo(testApp.app, newEmail).map((mail) => mail.subject)).toEqual([
+      ACCOUNT_DELETION_SUBJECT,
+    ]);
+    expect(mailsTo(testApp.app, email)).toEqual([]);
+    for (const scope of EMAIL_SCOPES) {
+      expect(await throttleRow(testApp.db, scope, { email: newEmail, ip }), scope).toBeUndefined();
+    }
+  });
+});
+
+describe("failures", () => {
+  it("undoes everything when the transaction fails in the middle", async () => {
+    vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
+    const acc = await fullAccount();
+    const before = await userRow(testApp.db, acc.user.id);
+    const fksBefore = await rowsByForeignKey(acc.user.id);
+    vi.spyOn(testApp.app.get(AccountDeletionService), "anonymize").mockRejectedValueOnce(
+      new Error("boom"),
+    );
+
+    const res = await deleteAccount(acc.token);
+
+    expectApiError(res, 500, "internal_error");
+    expect(await userRow(testApp.db, acc.user.id)).toEqual(before);
+    expect(await rowsByForeignKey(acc.user.id)).toEqual(fksBefore);
+    expect((await me(acc.token)).statusCode).toBe(200);
+  });
+
+  it("answers 204 when the notice fails, logging only the context", async () => {
+    const spies = spyLogs();
+    const { email, token } = await account();
+    vi.spyOn(testApp.app.get(Mailer), "send").mockRejectedValueOnce(
+      new Error(`smtp refused for ${email}`),
+    );
+
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+
+    const errorSpy = spies[2];
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledOnce());
+    const logged = loggedText(spies);
+    expect(logged).toContain("account deletion mail failed");
+    expect(logged).not.toContain(email);
+  });
+
+  it("answers 204 when a clear after the commit fails, logging without the email", async () => {
+    const spies = spyLogs();
+    const { user, email, token } = await account();
+    vi.spyOn(testApp.app.get(ThrottleService), "clear").mockRejectedValueOnce(
+      new Error(`clear failed for ${email}`),
+    );
+
+    expect((await deleteAccount(token)).statusCode).toBe(204);
+
+    expect((await userRow(testApp.db, user.id))?.deletedAt).toBeInstanceOf(Date);
+    expect(spies[2]).toHaveBeenCalledOnce();
+    expect(loggedText(spies)).not.toContain(email);
+    expect(mailsTo(testApp.app, email)).toHaveLength(1);
+  });
+});
+
+describe("SessionService.find (defense in depth)", () => {
+  it("refuses a session that survived an anonymization", async () => {
+    const { user, token } = await account();
+    const service = testApp.app.get(AccountDeletionService);
+
+    await testApp.db.transaction((tx) => service.anonymize(tx, user.id));
+
+    expect(await sessionCount(user.id)).toBe(1);
+    expectApiError(await me(token), 401, "unauthorized");
+  });
+});

@@ -139,4 +139,11 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
 - [ ] `NODE_ENV=production` no ambiente do processo, conferido no deploy real. Sem ele a API não exige
       `THROTTLE_KEY_SECRET` (gera um segredo aleatório por processo, e os contadores recomeçam a cada
       boot) e não recusa os termos `"draft"`.
-- [ ] Consulta jurídica e contábil (item 5 de "Decisões para o usuário").
+- [ ] Consulta jurídica e contábil (item 5 de "Decisões para o usuário"). Inclui as bases legais e os
+      prazos do inventário da exclusão de conta (`docs/STACK.md`, "Exclusão de conta").
+- [ ] `SUPPORT_EMAIL` com uma caixa **monitorada** (a API não sobe em produção sem ele): é o endereço
+      que o aviso de exclusão de conta dá a quem não pediu a exclusão (plano 0008).
+- [ ] **Backups:** prazo de retenção definido e **roteiro de restauração** escrito e testado: antes de
+      abrir a API ao público, reaplica as exclusões de conta posteriores ao ponto restaurado (linhas
+      `account deleted <uuid>` do log → apagar `email_tokens` e `sessions` e chamar
+      `AccountDeletionService.anonymize`). A retenção dos logs da API é **pelo menos** a dos backups.
