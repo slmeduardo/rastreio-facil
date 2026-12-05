@@ -117,7 +117,9 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       retenção das mensagens no provedor conferida (regra 13).
 - [ ] `APP_URL` com a origem `https://` do site (a API recusa outra coisa em produção); o link de nova
       senha aberto por um celular real chega à tela certa.
-- [ ] **HTTPS com HSTS** (regra 12: dados "criptografados em trânsito").
+- [ ] **HTTPS com HSTS** (regra 12: dados "criptografados em trânsito"). Os headers de segurança
+      (HSTS incluído) também escritos pelo `handleFrameworkError` (`apps/api/src/app-setup.ts`): as
+      respostas dos erros do roteador (`400`/`414`) não passam por nenhum hook (plano 0007).
 - [ ] `CORS_ORIGINS` só com origens `https://`.
 - [ ] `TRUST_PROXY` com os IPs/CIDRs do proxy real ou `loopback`/`linklocal`/`uniquelocal` (nunca número,
       `true` nem CIDR mais largo que /8 ou /7; a API recusa). **Verificado no deploy real:** um login
