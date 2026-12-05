@@ -4,7 +4,7 @@ import {
   Logger,
   type OnModuleInit,
 } from "@nestjs/common";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { emailTokens, users } from "../db/schema.js";
@@ -44,19 +44,21 @@ export class EmailTokenService implements OnModuleInit, BeforeApplicationShutdow
    * locks the user row (serializes requests of the same account and the password change, which
    * starts with an UPDATE of that row), deletes the user's expired tokens of this purpose and the
    * ones beyond the newest `EMAIL_TOKEN_MAX_VALID - 1` valid, then inserts the new one.
-   * Throws when the user does not exist (nothing is issued).
+   * Returns null, issuing nothing, when the account does not exist or was deleted (plan 0008): the
+   * lock conflicts with the deletion's `FOR UPDATE`, so either the token is born first and the
+   * deletion removes it, or this sees `deleted_at` and stops.
    */
-  async issue(userId: string, purpose: EmailTokenPurpose): Promise<string> {
+  async issue(userId: string, purpose: EmailTokenPurpose): Promise<string | null> {
     const { token, tokenHash } = generateSessionToken();
     const keep = EMAIL_TOKEN_MAX_VALID - 1;
     const ttl = sql`make_interval(mins => ${EMAIL_TOKEN_TTL_MINUTES[purpose]})`;
-    await this.database.db.transaction(async (tx) => {
+    const issued = await this.database.db.transaction(async (tx) => {
       const [user] = await tx
         .select({ id: users.id })
         .from(users)
-        .where(eq(users.id, userId))
+        .where(and(eq(users.id, userId), isNull(users.deletedAt)))
         .for("no key update");
-      if (!user) throw new Error("user not found");
+      if (!user) return false;
       await tx.execute(
         sql`delete from email_tokens
           where user_id = ${userId} and purpose = ${purpose}
@@ -70,8 +72,9 @@ export class EmailTokenService implements OnModuleInit, BeforeApplicationShutdow
       await tx
         .insert(emailTokens)
         .values({ userId, purpose, tokenHash, expiresAt: sql`now() + ${ttl}` });
+      return true;
     });
-    return token;
+    return issued ? token : null;
   }
 
   /**

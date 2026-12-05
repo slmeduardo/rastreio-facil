@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountDeletionRequestSchema,
   CURRENT_TERMS_VERSION,
   emailSchema,
   emailTokenSchema,
@@ -142,5 +143,28 @@ describe("emailVerificationConfirmSchema", () => {
     ["a +", `${"a".repeat(42)}+`, false],
   ])("token of %s accepted: %s", (_label, token, accepted) => {
     expect(emailVerificationConfirmSchema.safeParse({ token }).success).toBe(accepted);
+  });
+});
+
+describe("accountDeletionRequestSchema", () => {
+  it("accepts any password the login accepts, without trimming it", () => {
+    expect(accountDeletionRequestSchema.parse({ password: " x " })).toEqual({ password: " x " });
+    const longest = "a".repeat(PASSWORD_MAX_LENGTH);
+    expect(accountDeletionRequestSchema.safeParse({ password: longest }).success).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ["no password", {}],
+    ["an empty password", { password: "" }],
+    ["a password longer than the maximum", { password: "a".repeat(PASSWORD_MAX_LENGTH + 1) }],
+    ["a password that is not a string", { password: 12345678 }],
+  ])("rejects %s", (_label, body) => {
+    expect(accountDeletionRequestSchema.safeParse(body).success).toBe(false);
+  });
+
+  it("drops extra fields", () => {
+    expect(
+      accountDeletionRequestSchema.parse({ password: "secret", email: "ana@example.com" }),
+    ).toEqual({ password: "secret" });
   });
 });

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { ApiError, AuthUser, EmailVerificationConfirm } from "@rastreio/shared";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Env } from "../config/env.js";
 import { DatabaseService } from "../db/database.service.js";
 import { users } from "../db/schema.js";
@@ -61,16 +61,18 @@ export class EmailVerificationService {
    * Issues a token and sends the link, without the HTTP limits: the support panel (rule 12) may call
    * it. Whoever calls it from the panel records the audit of the action (rule 12); this method does
    * not. The email says the role and the signup date (decision 8). The send is not awaited
-   * (`sendInBackground`): its failure is logged with `describeError` only.
+   * (`sendInBackground`): its failure is logged with `describeError` only. An unknown or deleted
+   * account (plan 0008), also one deleted before `issue`, gets nothing and nothing is thrown.
    */
   async sendVerificationLink(userId: string): Promise<void> {
     const [user] = await this.database.db
       .select({ email: users.email, role: users.role, createdAt: users.createdAt })
       .from(users)
-      .where(eq(users.id, userId))
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
       .limit(1);
-    if (!user) throw new Error("user not found");
+    if (!user) return;
     const token = await this.emailTokens.issue(userId, "email_verification");
+    if (token === null) return;
     const link = buildAppLink(this.appUrl, VERIFY_EMAIL_PATH, token);
     sendInBackground(
       this.mailer,
@@ -113,8 +115,9 @@ export class EmailVerificationService {
       const [user] = await tx
         .update(users)
         .set({ emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` })
-        .where(eq(users.id, userId))
+        .where(and(eq(users.id, userId), isNull(users.deletedAt)))
         .returning({ id: users.id });
+      // Deleted meanwhile (plan 0008): `400`, never a `500` from `users_deleted_final`.
       if (!user) throw new TokenLost();
       const consumed = await this.emailTokens.consume(tx, {
         userId,

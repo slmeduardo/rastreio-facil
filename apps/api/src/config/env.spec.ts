@@ -10,6 +10,8 @@ const REQUIRED = { DATABASE_URL, MAIL_TRANSPORT: "console" };
 const TERMS_PUBLISHED = "2027-01-01";
 const MAIL_PROVIDER_REQUIRED = "a real mail provider is required in production (MAIL_TRANSPORT)";
 
+const SUPPORT_EMAIL = "suporte@example.com";
+
 function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "console"): Env {
   return {
     NODE_ENV: nodeEnv,
@@ -19,6 +21,7 @@ function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "c
     CORS_ORIGINS: [],
     APP_URL: "https://app.test",
     MAIL_TRANSPORT: mailTransport,
+    SUPPORT_EMAIL,
   };
 }
 
@@ -54,6 +57,40 @@ describe("assertDeployable", () => {
 
   it.each(["development", "test"] as const)("accepts %s with the console transport", (nodeEnv) => {
     expect(() => assertDeployable(env(nodeEnv, "console"), TERMS_PUBLISHED)).not.toThrow();
+  });
+
+  it("refuses production without SUPPORT_EMAIL (published terms)", () => {
+    expect(() =>
+      assertDeployable({ ...env("production"), SUPPORT_EMAIL: undefined }, TERMS_PUBLISHED),
+    ).toThrow("Invalid environment: SUPPORT_EMAIL is required in production");
+  });
+
+  it.each(["development", "test"] as const)("accepts %s without SUPPORT_EMAIL", (nodeEnv) => {
+    expect(() =>
+      assertDeployable({ ...env(nodeEnv), SUPPORT_EMAIL: undefined }, TERMS_PUBLISHED),
+    ).not.toThrow();
+  });
+});
+
+describe("SUPPORT_EMAIL", () => {
+  it("is optional outside production", () => {
+    expect(errorOf({})).toBeUndefined();
+    expect(validateEnv(REQUIRED).SUPPORT_EMAIL).toBeUndefined();
+  });
+
+  it("is normalized like a signup email", () => {
+    expect(validateEnv({ ...REQUIRED, SUPPORT_EMAIL: " Suporte@Example.COM " }).SUPPORT_EMAIL).toBe(
+      "suporte@example.com",
+    );
+  });
+
+  it.each([
+    ["not an email", "support"],
+    ["a non-ASCII address", "suporte@exemplo.com.bré"],
+  ])("refuses %s, without echoing the value", (_label, value) => {
+    const message = errorOf({ SUPPORT_EMAIL: value });
+    expect(message).toContain("SUPPORT_EMAIL");
+    expect(message).not.toContain(value);
   });
 });
 

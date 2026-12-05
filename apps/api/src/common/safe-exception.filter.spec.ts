@@ -162,6 +162,22 @@ describe("SafeExceptionFilter: HTTP exceptions", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
+  it("passes active_load with its loadStatus (plan 0008)", () => {
+    const sent = run(new ConflictException({ code: "active_load", loadStatus: "tracking" }));
+
+    expect(sent).toEqual({ status: 409, body: { code: "active_load", loadStatus: "tracking" } });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("never passes an active_load with an extra property", () => {
+    const sent = run(
+      new ConflictException({ code: "active_load", loadStatus: "paid", email: EMAIL }),
+    );
+
+    expect(sent).toEqual({ status: 409, body: { code: "bad_request" } });
+    expect(JSON.stringify(sent.body)).not.toContain(EMAIL);
+  });
+
   it("passes invalid_body with its fields", () => {
     const sent = run(new BadRequestException({ code: "invalid_body", fields: ["email"] }));
 
