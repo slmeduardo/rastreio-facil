@@ -18,7 +18,7 @@ import {
   type StoredSession,
 } from "./session-storage";
 
-/** Why the session ended, shown by the login screen. Plan 0012 adds "account_deleted". */
+/** Why the session ended, shown by the login screen. Plan 0013 adds "account_deleted". */
 export type SessionEndNotice = "session_expired";
 
 /** Also shown by the login: the logout could not delete the device session (plan 0010). */
@@ -55,13 +55,13 @@ export type SessionStoreOptions = {
   installMarker: InstallMarker;
 };
 
-/** A `401` keeps the account data (resumed by the same account); plan 0012 maps its notice. */
+/** A `401` keeps the account data (resumed by the same account); plan 0013 maps its notice. */
 const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
   session_expired: "credential",
 };
 
 /**
- * Owner of the session outside React: the background tasks of plan 0015 run without the tree and
+ * Owner of the session outside React: the background tasks of plan 0016 run without the tree and
  * need the same token, client and "session expired" path. React only observes it (auth-context).
  *
  * The state may go from signedIn (A) straight to signedIn (B), without signedOut in between (a
