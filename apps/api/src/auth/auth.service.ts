@@ -11,7 +11,7 @@ import {
   type LoginRequest,
   type SignupRequest,
 } from "@rastreio/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { isUniqueViolation } from "../common/db-errors.js";
 import { CapacityExceededError } from "../common/http-errors.js";
 import { DatabaseService } from "../db/database.service.js";
@@ -102,6 +102,8 @@ export class AuthService implements OnModuleInit {
    * hash, in a short transaction with `FOR SHARE`, which conflicts with the UPDATE of the change: if
    * the login locks first, the change waits and then deletes this session; if the change locks
    * first, the login re-reads the row and finds no match. No match → `401`, counted as a failure.
+   * A deleted account (plan 0008) is never found: its email falls into the dummy hash, and a deletion
+   * that commits during the hash leaves no row with that hash and `deleted_at IS NULL`.
    */
   async login(input: LoginRequest, ip: string): Promise<AuthResponse> {
     const subject: ThrottleSubject = { email: input.email, ip };
@@ -111,7 +113,7 @@ export class AuthService implements OnModuleInit {
       const [found] = await this.database.db
         .select()
         .from(users)
-        .where(eq(users.email, input.email))
+        .where(and(eq(users.email, input.email), isNull(users.deletedAt)))
         .limit(1);
       const matches = await verifyPassword(
         input.password,
@@ -125,7 +127,13 @@ export class AuthService implements OnModuleInit {
       const [current] = await tx
         .select({ id: users.id })
         .from(users)
-        .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
+        .where(
+          and(
+            eq(users.id, user.id),
+            eq(users.passwordHash, user.passwordHash),
+            isNull(users.deletedAt),
+          ),
+        )
         .for("share");
       return current ? this.sessions.create(tx, user.id) : null;
     });

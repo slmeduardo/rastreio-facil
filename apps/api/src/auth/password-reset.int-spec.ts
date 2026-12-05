@@ -8,6 +8,7 @@ import { emailTokens, sessions, users } from "../db/schema.js";
 import { assertDefaultInjectIpUnused } from "../db/test-database.js";
 import { Mailer } from "../mail/mailer.js";
 import {
+  ANONYMIZED_USER,
   ageEmailToken,
   createUserWithSession,
   emailTokenRows,
@@ -15,7 +16,9 @@ import {
   FIXTURE_PASSWORD,
   gateNextHash,
   inject,
+  issueEmailToken,
   mailsTo,
+  markAccountDeleted,
   seedThrottle,
   throttleRow,
   tokenFromMail,
@@ -24,9 +27,9 @@ import {
 } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
 import { EMAIL_TOKEN_TTL_MINUTES, THROTTLE_RULES } from "./auth.constants.js";
-import { EmailTokenService } from "./email-token.service.js";
 import { hashLimiter } from "./password.js";
 import { PASSWORD_RESET_SUBJECT } from "./password-reset.mail.js";
+import { PasswordResetService } from "./password-reset.service.js";
 import { SessionService } from "./session.service.js";
 import { hashSessionToken } from "./session-token.js";
 import { ThrottleService } from "./throttle.service.js";
@@ -265,6 +268,58 @@ describe("POST /auth/password-reset/request", () => {
   });
 });
 
+describe("deleted account (plan 0008)", () => {
+  it("answers 202 for the old email and sends nothing", async () => {
+    const { user, email } = await account();
+    await markAccountDeleted(testApp.db, user.id);
+
+    const res = await requestReset(email);
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toBe("");
+    expect(mailsTo(testApp.app, email)).toEqual([]);
+    expect(await emailTokenRows(testApp.db, user.id, "password_reset")).toEqual([]);
+  });
+
+  it("never finds the account by its deleted-<id>@invalid address", async () => {
+    const { user } = await account();
+    await markAccountDeleted(testApp.db, user.id);
+    const deletedEmail = `deleted-${user.id}@invalid`;
+
+    // `.invalid` has no dot after the at sign: the pipe refuses it before the service.
+    expectApiError(await requestReset(deletedEmail), 400, "invalid_body");
+    await testApp.app.get(PasswordResetService).request({ email: deletedEmail }, uniqueIp());
+
+    expect(mailsTo(testApp.app, deletedEmail)).toEqual([]);
+    expect(await emailTokenRows(testApp.db, user.id, "password_reset")).toEqual([]);
+  });
+
+  it("sendResetLink sends nothing for an account deleted after it was read", async () => {
+    const { user, email } = await account();
+    await markAccountDeleted(testApp.db, user.id);
+
+    await testApp.app.get(PasswordResetService).sendResetLink({ id: user.id, email });
+
+    expect(mailsTo(testApp.app, email)).toEqual([]);
+    expect(await emailTokenRows(testApp.db, user.id, "password_reset")).toEqual([]);
+  });
+
+  it("refuses with 400 (not the 500 of users_deleted_final) a link whose account is deleted during its hash", async () => {
+    const { user, email } = await account();
+    const token = await requestToken(email);
+    // Only the user row: the token stays, so only the filter of the UPDATE can refuse it.
+    const gate = gateNextHash();
+
+    const pending = confirm(token);
+    await gate.entered;
+    await testApp.db.update(users).set(ANONYMIZED_USER).where(eq(users.id, user.id));
+    gate.release();
+
+    expectApiError(await pending, 400, "invalid_token");
+    expect(await sessionHashes(user.id)).toHaveLength(1);
+  });
+});
+
 describe("POST /auth/password-reset/confirm", () => {
   it("changes the password, revokes every session and returns a new one", async () => {
     const { user, email, token: firstSession } = await account();
@@ -331,7 +386,7 @@ describe("POST /auth/password-reset/confirm", () => {
 
   it("refuses an email verification token", async () => {
     const { user } = await account();
-    const token = await testApp.app.get(EmailTokenService).issue(user.id, "email_verification");
+    const token = await issueEmailToken(testApp.app, user.id, "email_verification");
 
     expectApiError(await confirm(token), 400, "invalid_token");
   });

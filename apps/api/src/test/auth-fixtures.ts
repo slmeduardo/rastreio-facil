@@ -9,6 +9,7 @@ import {
   THROTTLE_RULES,
   type ThrottleScope,
 } from "../auth/auth.constants.js";
+import { EmailTokenService } from "../auth/email-token.service.js";
 import { hashLimiter, hashPassword } from "../auth/password.js";
 import { SessionService } from "../auth/session.service.js";
 import { hashSessionToken } from "../auth/session-token.js";
@@ -213,6 +214,38 @@ export async function ageEmailToken(
       createdAt: sql`least(${emailTokens.createdAt}, ${expiresAt} - interval '1 minute')`,
     })
     .where(eq(emailTokens.tokenHash, tokenHash));
+}
+
+/** `EmailTokenService.issue` for an account that must be active: a `null` fails the test. */
+export async function issueEmailToken(
+  app: NestFastifyApplication,
+  userId: string,
+  purpose: EmailTokenPurpose,
+): Promise<string> {
+  const token = await app.get(EmailTokenService).issue(userId, purpose);
+  if (token === null) throw new Error("issue returned null for an active account");
+  return token;
+}
+
+/** The values `users_deleted_anonymized` requires (decision 2 of plan 0008), plus `deleted_at`. */
+export const ANONYMIZED_USER = {
+  email: sql`'deleted-' || ${users.id}::text || '@invalid'`,
+  passwordHash: "!",
+  emailVerifiedAt: null,
+  passwordChangedAt: null,
+  deletedAt: sql`now()`,
+};
+
+/**
+ * Leaves an account as the deletion of plan 0008 does (tokens, then sessions, then the anonymized
+ * row), straight in the database: tests of the other flows use it to meet a deleted account.
+ */
+export async function markAccountDeleted(db: Database, userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.delete(emailTokens).where(eq(emailTokens.userId, userId));
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx.update(users).set(ANONYMIZED_USER).where(eq(users.id, userId));
+  });
 }
 
 /** The emails the app sent to one address (`MAIL_TRANSPORT=memory` in pnpm test:db). */

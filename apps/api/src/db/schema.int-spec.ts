@@ -1,8 +1,9 @@
+import { randomBytes, randomUUID } from "node:crypto";
 import { CODE_ALPHABET, RULES, userRoleSchema } from "@rastreio/shared";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { EMAIL_TOKEN_TTL_MINUTES, THROTTLE_RULES } from "../auth/auth.constants.js";
 import type { Database } from "./database.service.js";
 import * as schema from "./schema.js";
@@ -36,6 +37,15 @@ const EXPIRES_AT = new Date("2026-01-31T10:00:00Z");
 const CODE = "ABCDEFGHJKMN";
 
 class Rollback extends Error {}
+
+/** A promise with its `resolve` exposed. */
+function deferred<T = void>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 /** Runs `fn` in a transaction with the four fixed users, and always rolls it back. */
 async function inRollback(fn: (tx: Database) => Promise<void>): Promise<void> {
@@ -201,6 +211,227 @@ describe("users", () => {
           .values({ email: "new@example.com", passwordHash: "hash", role: "invalid" as never }),
       );
     });
+  });
+});
+
+type UserInsert = typeof schema.users.$inferInsert;
+/** A partial row for `update(users).set(…)`, where any value may be SQL. */
+type UserChanges = { [K in keyof UserInsert]?: UserInsert[K] | SQL };
+
+/** The values `users_deleted_anonymized` requires, plus `deleted_at` (decision 2 of plan 0008). */
+const ANONYMIZED = {
+  email: sql`'deleted-' || ${schema.users.id}::text || '@invalid'`,
+  passwordHash: "!",
+  emailVerifiedAt: null,
+  passwordChangedAt: null,
+  deletedAt: sql`now()`,
+};
+
+/** What each anonymized column holds while the account is active: forgetting it keeps that value. */
+const ACTIVE_VALUES = {
+  email: "driver@example.com",
+  passwordHash: "hash",
+  emailVerifiedAt: PAID_AT,
+  passwordChangedAt: PAID_AT,
+};
+
+/** Columns that the deletion overwrites (`ACCOUNT_DELETION_INVENTORY`: "anonymized"). */
+const ANONYMIZED_COLUMNS = [
+  "email",
+  "passwordHash",
+  "emailVerifiedAt",
+  "passwordChangedAt",
+] as const;
+
+function deleteAccount(tx: Database, id: string) {
+  return tx.update(schema.users).set(ANONYMIZED).where(eq(schema.users.id, id));
+}
+
+describe("account deletion (plan 0008)", () => {
+  it("accepts a fully anonymized deleted row", async () => {
+    await inRollback(async (tx) => {
+      await deleteAccount(tx, DRIVER);
+      const [row] = await tx.select().from(schema.users).where(eq(schema.users.id, DRIVER));
+      expect(row).toMatchObject({
+        email: `deleted-${DRIVER}@invalid`,
+        passwordHash: "!",
+        emailVerifiedAt: null,
+        passwordChangedAt: null,
+        role: "driver",
+      });
+      expect(row?.deletedAt).toBeInstanceOf(Date);
+    });
+  });
+
+  it("rejects deleted_at without anonymizing (users_deleted_anonymized)", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "users_deleted_anonymized", (sp) =>
+        sp.update(schema.users).set({ deletedAt: sql`now()` }).where(eq(schema.users.id, DRIVER)),
+      );
+    });
+  });
+
+  it.each(ANONYMIZED_COLUMNS)(
+    "rejects a deletion that forgets %s (users_deleted_anonymized)",
+    async (column) => {
+      await inRollback(async (tx) => {
+        await tx
+          .update(schema.users)
+          .set({ emailVerifiedAt: PAID_AT, passwordChangedAt: PAID_AT })
+          .where(eq(schema.users.id, DRIVER));
+        await expectViolation(tx, "users_deleted_anonymized", (sp) =>
+          sp
+            .update(schema.users)
+            .set({ ...ANONYMIZED, [column]: ACTIVE_VALUES[column] })
+            .where(eq(schema.users.id, DRIVER)),
+        );
+      });
+    },
+  );
+
+  it.each<[string, UserChanges]>([
+    ["deleted_at = NULL (reactivation)", { deletedAt: null }],
+    ["a new email", { email: "back@example.com" }],
+    ["a new password hash", { passwordHash: "hash" }],
+    ["updated_at only", { updatedAt: sql`now()` }],
+  ])("rejects any UPDATE of a deleted row: %s (users_deleted_final)", async (_label, changes) => {
+    await inRollback(async (tx) => {
+      await deleteAccount(tx, DRIVER);
+      await expectViolation(tx, "users_deleted_final", (sp) =>
+        sp.update(schema.users).set(changes).where(eq(schema.users.id, DRIVER)),
+      );
+    });
+  });
+
+  it("still allows a DELETE of a deleted row nothing points to (purge of plan 0017)", async () => {
+    await inRollback(async (tx) => {
+      await deleteAccount(tx, DRIVER);
+      const deleted = await tx
+        .delete(schema.users)
+        .where(eq(schema.users.id, DRIVER))
+        .returning({ id: schema.users.id });
+      expect(deleted).toEqual([{ id: DRIVER }]);
+    });
+  });
+
+  it("rejects a session for a deleted account (sessions_user_active)", async () => {
+    await inRollback(async (tx) => {
+      await deleteAccount(tx, DRIVER);
+      await expectViolation(tx, "sessions_user_active", (sp) =>
+        sp.insert(schema.sessions).values({
+          userId: DRIVER,
+          tokenHash: "a".repeat(64),
+          expiresAt: sql`now() + interval '30 days'`,
+        }),
+      );
+    });
+  });
+
+  it("rejects an email token for a deleted account (email_tokens_user_active)", async () => {
+    await inRollback(async (tx) => {
+      await deleteAccount(tx, DRIVER);
+      await expectViolation(tx, "email_tokens_user_active", (sp) =>
+        sp.insert(schema.emailTokens).values({
+          userId: DRIVER,
+          purpose: "password_reset",
+          tokenHash: "a".repeat(64),
+          expiresAt: sql`now() + interval '1 hour'`,
+        }),
+      );
+    });
+  });
+
+  it.each(["sessions", "email_tokens"] as const)(
+    "leaves an unknown user id in %s to the FK (23503)",
+    async (table) => {
+      const unknown = "00000000-0000-4000-8000-0000000000ff";
+      await inRollback(async (tx) => {
+        const insert =
+          table === "sessions"
+            ? (sp: Database) =>
+                sp.insert(schema.sessions).values({
+                  userId: unknown,
+                  tokenHash: "a".repeat(64),
+                  expiresAt: sql`now() + interval '30 days'`,
+                })
+            : (sp: Database) =>
+                sp.insert(schema.emailTokens).values({
+                  userId: unknown,
+                  purpose: "password_reset",
+                  tokenHash: "a".repeat(64),
+                  expiresAt: sql`now() + interval '1 hour'`,
+                });
+        await expect(
+          tx.transaction(async (sp) => {
+            await insert(sp);
+          }),
+        ).rejects.toMatchObject({ cause: { code: "23503" } });
+      });
+    },
+  );
+
+  it("a session INSERT that waits for a deletion in progress is rejected after its commit", async () => {
+    // Two real connections: the deletion holds FOR UPDATE, the INSERT waits on the FOR SHARE of
+    // assert_user_active and then re-reads the committed row. Committed rows are synthetic and
+    // unique to this test.
+    const race = postgres(resolveTestDatabaseUrl(), { max: 2, onnotice: () => {} });
+    const raceDb: Database = drizzle(race, { schema, casing: "snake_case" });
+    try {
+      const [user] = await raceDb
+        .insert(schema.users)
+        .values({ email: `race-${randomUUID()}@example.com`, passwordHash: "hash", role: "driver" })
+        .returning({ id: schema.users.id });
+      if (!user) throw new Error("insert returned no row");
+      const locked = deferred();
+      const finish = deferred();
+      const deletion = raceDb.transaction(async (tx) => {
+        await tx.execute(sql`select id from users where id = ${user.id} for update`);
+        await deleteAccount(tx, user.id);
+        locked.resolve();
+        await finish.promise;
+      });
+      await locked.promise;
+
+      const pid = deferred<number>();
+      const insert = raceDb.transaction(async (tx) => {
+        const [row] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+        pid.resolve(Number(row?.pid));
+        await tx.insert(schema.sessions).values({
+          userId: user.id,
+          tokenHash: randomBytes(32).toString("hex"),
+          expiresAt: sql`now() + interval '30 days'`,
+        });
+      });
+      // Settled into a value at once: the rejection arrives while the deletion commits.
+      const insertOutcome = insert.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      const insertPid = await pid.promise;
+      // Deterministic: the INSERT is really waiting on the row lock before the deletion commits.
+      await vi.waitFor(
+        async () => {
+          const [row] = await db.execute<{ waiting: string | null }>(
+            sql`select wait_event_type as waiting from pg_stat_activity where pid = ${insertPid}`,
+          );
+          expect(row?.waiting).toBe("Lock");
+        },
+        { timeout: 5000, interval: 20 },
+      );
+      finish.resolve();
+      await deletion;
+
+      expect(await insertOutcome).toMatchObject({
+        cause: { constraint_name: "sessions_user_active" },
+      });
+      const rows = await raceDb
+        .select()
+        .from(schema.sessions)
+        .where(eq(schema.sessions.userId, user.id));
+      expect(rows).toEqual([]);
+    } finally {
+      await race.end();
+    }
   });
 });
 
@@ -927,6 +1158,7 @@ describe("auth_throttles", () => {
         "verify_request_email",
         "reset_confirm_ip",
         "verify_confirm_ip",
+        "delete_account_email",
         "login",
       ]) {
         const values = throttle({ scope });

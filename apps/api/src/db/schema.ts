@@ -21,7 +21,9 @@ import {
  * (checks and partial unique indexes), not only by application code.
  *
  * Triggers on `loads` live in drizzle/0001_loads_update_guards.sql; the ones on `users` and
- * `terms_acceptances` in drizzle/0003_accounts_guards.sql.
+ * `terms_acceptances` in drizzle/0003_accounts_guards.sql; the account deletion guards
+ * (`users_deleted_final` and `assert_user_active` on `sessions` and `email_tokens`) in
+ * drizzle/0008_account_deletion_guards.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -56,10 +58,18 @@ export const users = pgTable(
     passwordChangedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    /** Set once by the account deletion (plan 0008); the row stays for the FKs, with no personal data. */
+    deletedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
     check("users_role_valid", sql`${t.role} in ${USER_ROLES}`.inlineParams()),
     check("users_email_lowercase", sql`${t.email} = lower(${t.email})`),
+    // Rule 3: a deleted account keeps no account data (`deleted-<id>@invalid`, a hash that never
+    // matches, no verification or password change dates).
+    check(
+      "users_deleted_anonymized",
+      sql`${t.deletedAt} is null or (${t.email} = 'deleted-' || ${t.id}::text || '@invalid' and ${t.passwordHash} = '!' and ${t.emailVerifiedAt} is null and ${t.passwordChangedAt} is null)`,
+    ),
     uniqueIndex("users_email_unique").on(t.email),
   ],
 );
@@ -124,6 +134,7 @@ const THROTTLE_SCOPES = [
   "verify_request_email",
   "reset_confirm_ip",
   "verify_confirm_ip",
+  "delete_account_email",
 ] as const;
 
 /**

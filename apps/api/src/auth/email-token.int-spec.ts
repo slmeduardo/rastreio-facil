@@ -1,8 +1,14 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ageEmailToken, createUserWithSession, emailTokenRows } from "../test/auth-fixtures.js";
+import {
+  ageEmailToken,
+  createUserWithSession,
+  emailTokenRows,
+  issueEmailToken,
+  markAccountDeleted,
+} from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
-import { EMAIL_TOKEN_TTL_MINUTES } from "./auth.constants.js";
+import { EMAIL_TOKEN_TTL_MINUTES, type EmailTokenPurpose } from "./auth.constants.js";
 import { EmailTokenService } from "./email-token.service.js";
 import { hashSessionToken } from "./session-token.js";
 
@@ -28,11 +34,16 @@ async function newUserId(): Promise<string> {
   return user.id;
 }
 
+/** `issue` for an active account (a `null` fails the test). */
+function issue(userId: string, purpose: EmailTokenPurpose = "password_reset"): Promise<string> {
+  return issueEmailToken(testApp.app, userId, purpose);
+}
+
 /** `issue` `times` times in sequence, oldest first. */
 async function issueTimes(userId: string, times: number): Promise<string[]> {
   const issued: string[] = [];
   for (let i = 0; i < times; i += 1) {
-    issued.push(await tokens.issue(userId, "password_reset"));
+    issued.push(await issue(userId));
   }
   return issued;
 }
@@ -45,7 +56,7 @@ describe("issue", () => {
   it("stores only sha256(token), with the deadline from the database clock", async () => {
     const userId = await newUserId();
 
-    const token = await tokens.issue(userId, "password_reset");
+    const token = await issue(userId);
 
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const rows = await emailTokenRows(testApp.db, userId, "password_reset");
@@ -85,7 +96,7 @@ describe("issue", () => {
     const [expired = "", valid = ""] = await issueTimes(userId, 2);
     await ageEmailToken(testApp.db, hashSessionToken(expired), { expiresInMinutes: -1 });
 
-    const fresh = await tokens.issue(userId, "password_reset");
+    const fresh = await issue(userId);
 
     const rows = await emailTokenRows(testApp.db, userId, "password_reset");
     expect(rows.map((row) => row.tokenHash)).toEqual([
@@ -94,18 +105,29 @@ describe("issue", () => {
     ]);
   });
 
-  it("throws for an unknown user and issues nothing", async () => {
+  it("returns null for an unknown user and issues nothing", async () => {
     const unknown = "00000000-0000-4000-8000-0000000000ff";
 
-    await expect(tokens.issue(unknown, "password_reset")).rejects.toThrow("user not found");
+    expect(await tokens.issue(unknown, "password_reset")).toBeNull();
     expect(await emailTokenRows(testApp.db, unknown, "password_reset")).toEqual([]);
   });
+
+  it.each(["password_reset", "email_verification"] as const)(
+    "returns null for a deleted account and issues no %s token (plan 0008)",
+    async (purpose) => {
+      const userId = await newUserId();
+      await markAccountDeleted(testApp.db, userId);
+
+      expect(await tokens.issue(userId, purpose)).toBeNull();
+      expect(await emailTokenRows(testApp.db, userId, purpose)).toEqual([]);
+    },
+  );
 });
 
 describe("deadline", () => {
   it("an expired token is neither found nor consumed", async () => {
     const userId = await newUserId();
-    const token = await tokens.issue(userId, "password_reset");
+    const token = await issue(userId);
     await ageEmailToken(testApp.db, hashSessionToken(token), { expiresInMinutes: -1 });
 
     expect(await tokens.findValid(token, "password_reset")).toBeNull();
@@ -116,8 +138,8 @@ describe("deadline", () => {
 describe("purpose", () => {
   it("keeps the purposes apart", async () => {
     const userId = await newUserId();
-    const reset = await tokens.issue(userId, "password_reset");
-    const verification = await tokens.issue(userId, "email_verification");
+    const reset = await issue(userId);
+    const verification = await issue(userId, "email_verification");
 
     expect(await tokens.findValid(reset, "email_verification")).toBeNull();
     expect(
@@ -144,7 +166,7 @@ describe("single use", () => {
 
   it("lets exactly one of two simultaneous uses of the same token through", async () => {
     const userId = await newUserId();
-    const token = await tokens.issue(userId, "password_reset");
+    const token = await issue(userId);
 
     const results = await Promise.all([consume(userId, token), consume(userId, token)]);
 
@@ -154,8 +176,8 @@ describe("single use", () => {
   it("refuses the user id of another account and deletes nothing", async () => {
     const userId = await newUserId();
     const otherId = await newUserId();
-    const token = await tokens.issue(userId, "password_reset");
-    const otherToken = await tokens.issue(otherId, "password_reset");
+    const token = await issue(userId);
+    const otherToken = await issue(otherId);
 
     expect(await consume(otherId, token)).toBe(false);
 

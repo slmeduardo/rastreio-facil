@@ -15,12 +15,15 @@ import {
 import { sessions, users } from "../db/schema.js";
 import { assertDefaultInjectIpUnused } from "../db/test-database.js";
 import {
+  ANONYMIZED_USER,
   ageEmailToken,
   createUserWithSession,
   emailTokenRows,
   expectApiError,
   inject,
+  issueEmailToken,
   mailsTo,
+  markAccountDeleted,
   seedThrottle,
   throttleRow,
   tokenFromMail,
@@ -223,7 +226,7 @@ describe("POST /auth/email-verification/request", () => {
 describe("POST /auth/email-verification/confirm", () => {
   it("answers 204 and verifies the account, leaving sessions and reset tokens alone", async () => {
     const { user, email, token: session } = await driver();
-    const resetToken = await testApp.app.get(EmailTokenService).issue(user.id, "password_reset");
+    const resetToken = await issueEmailToken(testApp.app, user.id, "password_reset");
     const token = await requestToken(session, email);
     const sessionsBefore = await sessionHashes(user.id);
     expect((await me(session)).emailVerified).toBe(false);
@@ -251,7 +254,7 @@ describe("POST /auth/email-verification/confirm", () => {
       .set({ emailVerifiedAt: sql`now() - interval '1 day'` })
       .where(eq(users.id, user.id));
     const before = await verifiedAt(user.id);
-    const token = await testApp.app.get(EmailTokenService).issue(user.id, "email_verification");
+    const token = await issueEmailToken(testApp.app, user.id, "email_verification");
 
     expect((await confirm(token)).statusCode).toBe(204);
 
@@ -281,9 +284,7 @@ describe("POST /auth/email-verification/confirm", () => {
     const expiredToken = await requestToken(expired.token, expired.email);
     await ageEmailToken(testApp.db, hashSessionToken(expiredToken), { expiresInMinutes: -1 });
     const reset = await driver();
-    const resetToken = await testApp.app
-      .get(EmailTokenService)
-      .issue(reset.user.id, "password_reset");
+    const resetToken = await issueEmailToken(testApp.app, reset.user.id, "password_reset");
     const ip = uniqueIp();
 
     const refused = [usedToken, expiredToken, wellFormedUnknownToken(), resetToken];
@@ -331,6 +332,51 @@ describe("POST /auth/email-verification/confirm", () => {
 
     expect((await me(owner.token)).emailVerified).toBe(true);
     expect((await me(other.token)).emailVerified).toBe(false);
+  });
+});
+
+describe("deleted account (plan 0008)", () => {
+  it("sendVerificationLink returns without throwing or sending for a deleted account", async () => {
+    const { user, email } = await driver();
+    await markAccountDeleted(testApp.db, user.id);
+
+    await expect(
+      testApp.app.get(EmailVerificationService).sendVerificationLink(user.id),
+    ).resolves.toBeUndefined();
+
+    expect(mailsTo(testApp.app, email)).toEqual([]);
+    expect(await emailTokenRows(testApp.db, user.id, "email_verification")).toEqual([]);
+  });
+
+  it("sendVerificationLink sends nothing when the account is deleted before issue", async () => {
+    const { user, email } = await driver();
+    const tokens = testApp.app.get(EmailTokenService);
+    const original = tokens.issue.bind(tokens);
+    vi.spyOn(tokens, "issue").mockImplementationOnce(async (userId, purpose) => {
+      await markAccountDeleted(testApp.db, user.id);
+      return original(userId, purpose);
+    });
+
+    await testApp.app.get(EmailVerificationService).sendVerificationLink(user.id);
+
+    expect(mailsTo(testApp.app, email)).toEqual([]);
+    expect(await emailTokenRows(testApp.db, user.id, "email_verification")).toEqual([]);
+  });
+
+  it("refuses with 400 (not the 500 of users_deleted_final) a link whose account is deleted meanwhile", async () => {
+    const { user, email, token: session } = await driver();
+    const token = await requestToken(session, email);
+    const tokens = testApp.app.get(EmailTokenService);
+    const original = tokens.findValid.bind(tokens);
+    // Only the user row: the token stays, so only the filter of the UPDATE can refuse it.
+    vi.spyOn(tokens, "findValid").mockImplementationOnce(async (raw, purpose) => {
+      const found = await original(raw, purpose);
+      await testApp.db.update(users).set(ANONYMIZED_USER).where(eq(users.id, user.id));
+      return found;
+    });
+
+    expectApiError(await confirm(token), 400, "invalid_token");
+    expect(await verifiedAt(user.id)).toBeNull();
   });
 });
 
