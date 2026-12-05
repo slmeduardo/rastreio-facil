@@ -18,3 +18,11 @@ export const ARGON2_SALT_BYTES = 16;
 export const ARGON2_LIMITS = { memory: 65536, passes: 10, parallelism: 4 } as const;
 
 export const USERS_EMAIL_UNIQUE = "users_email_unique";
+
+/**
+ * Password hashes computed at once per process, and how many may wait (decision 5 of plan 0004):
+ * libuv has 4 threads (also used by DNS and fs) and each hash takes ~19 MiB. A full queue answers
+ * `503` at once. Raising these depends on `UV_THREADPOOL_SIZE`, set by the deploy.
+ */
+export const HASH_MAX_CONCURRENCY = 2;
+export const HASH_MAX_QUEUE = 16;

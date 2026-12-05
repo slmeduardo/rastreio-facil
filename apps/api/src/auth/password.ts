@@ -1,5 +1,12 @@
 import { argon2, randomBytes, timingSafeEqual } from "node:crypto";
-import { ARGON2_LIMITS, ARGON2_PARAMS, ARGON2_SALT_BYTES } from "./auth.constants.js";
+import { ConcurrencyLimiter } from "../common/concurrency-limiter.js";
+import {
+  ARGON2_LIMITS,
+  ARGON2_PARAMS,
+  ARGON2_SALT_BYTES,
+  HASH_MAX_CONCURRENCY,
+  HASH_MAX_QUEUE,
+} from "./auth.constants.js";
 
 /**
  * Password hashing with the Argon2id built into node:crypto (section 12: only the hash exists).
@@ -17,7 +24,18 @@ interface Argon2Cost {
   parallelism: number;
 }
 
+/**
+ * Caps the hashes computed at once in this process (signup, login, the dummy hash and later plans):
+ * memory and libuv threads stay bounded, and a full queue throws `CapacityExceededError` (503).
+ */
+export const hashLimiter = new ConcurrencyLimiter(HASH_MAX_CONCURRENCY, HASH_MAX_QUEUE);
+
 function derive(password: string, salt: Buffer, cost: Argon2Cost, tagLength: number) {
+  // Called through the exported object (never destructured or bound), so tests can spy on it.
+  return hashLimiter.run(() => computeArgon2(password, salt, cost, tagLength));
+}
+
+function computeArgon2(password: string, salt: Buffer, cost: Argon2Cost, tagLength: number) {
   return new Promise<Buffer>((resolve, reject) => {
     argon2(
       "argon2id",

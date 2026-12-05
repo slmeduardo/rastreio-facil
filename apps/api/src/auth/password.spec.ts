@@ -1,6 +1,8 @@
 import * as crypto from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getDummyHash, hashPassword, verifyPassword } from "./password.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CapacityExceededError } from "../common/http-errors.js";
+import { HASH_MAX_CONCURRENCY, HASH_MAX_QUEUE } from "./auth.constants.js";
+import { getDummyHash, hashLimiter, hashPassword, verifyPassword } from "./password.js";
 
 vi.mock("node:crypto", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:crypto")>();
@@ -11,6 +13,10 @@ const argon2Spy = vi.mocked(crypto.argon2);
 
 beforeEach(() => {
   argon2Spy.mockClear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 const PHC = /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$/;
@@ -74,9 +80,12 @@ describe("hashPassword / verifyPassword", () => {
     ["4 GiB of memory", `$argon2id$v=19$m=4194304,t=2,p=1$${salt}$${tag}`],
     ["too many passes", `$argon2id$v=19$m=19456,t=11,p=1$${salt}$${tag}`],
     ["too much parallelism", `$argon2id$v=19$m=19456,t=2,p=5$${salt}$${tag}`],
-  ])("returns false for %s without computing", async (_label, stored) => {
+  ])("returns false for %s without computing or taking a hash slot", async (_label, stored) => {
+    const runSpy = vi.spyOn(hashLimiter, "run");
+
     await expect(verifyPassword("password", stored)).resolves.toBe(false);
     expect(argon2Spy).not.toHaveBeenCalled();
+    expect(runSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -87,5 +96,34 @@ describe("getDummyHash", () => {
 
     expect(first).toMatch(PHC);
     expect(second).toBe(first);
+  });
+});
+
+describe("hashLimiter", () => {
+  it("runs 2 hashes, queues 16 and refuses the 19th with CapacityExceededError", async () => {
+    expect([HASH_MAX_CONCURRENCY, HASH_MAX_QUEUE]).toEqual([2, 16]);
+    const releases: Array<() => void> = [];
+    const started: number[] = [];
+    const tasks = Array.from({ length: 18 }, (_, index) =>
+      hashLimiter.run(
+        () =>
+          new Promise<number>((resolve) => {
+            started.push(index);
+            releases.push(() => resolve(index));
+          }),
+      ),
+    );
+
+    await expect(hashLimiter.run(async () => "never")).rejects.toBeInstanceOf(
+      CapacityExceededError,
+    );
+    expect(started).toEqual([0, 1]);
+
+    // Drain: each release hands the slot to the next task in the queue.
+    for (let done = 0; done < 18; done += 1) {
+      await vi.waitFor(() => expect(releases.length).toBeGreaterThan(done));
+      releases[done]?.();
+    }
+    await expect(Promise.all(tasks)).resolves.toEqual(Array.from({ length: 18 }, (_, i) => i));
   });
 });

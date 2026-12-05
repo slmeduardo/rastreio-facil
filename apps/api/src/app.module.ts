@@ -11,12 +11,9 @@ import { HealthModule } from "./health/health.module.js";
 /** Root module: infrastructure first, then one module per business domain. */
 @Module({
   imports: [
-    ConfigModule.forRoot({
-      isGlobal: true,
-      validate: validateEnv,
-      // Tests never read the developer's apps/api/.env (vitest.integration.config.ts sets the env).
-      ignoreEnvFile: process.env.NODE_ENV === "test",
-    }),
+    // The .env file is loaded by load-env.ts (main.ts only); tests never read the developer's
+    // apps/api/.env (vitest.integration.config.ts sets the env). Same raw env as `readBootEnv`.
+    ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, validate: validateEnv }),
     DatabaseModule,
     HealthModule,
     AuthModule,
