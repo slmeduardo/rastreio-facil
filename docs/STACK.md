@@ -111,12 +111,20 @@ recusam a rodar.
   linha do usuário (`FOR NO KEY UPDATE`), apaga os vencidos e os que passariam do teto, e insere. O uso
   é um `DELETE … RETURNING` (numa corrida, só um pedido recebe a linha) que em seguida apaga **todos**
   os tokens do usuário e propósito; não há `used_at`, então "link já usado" e "link inválido" dão a
-  mesma resposta (`400 invalid_token`). Testes movem o prazo pelo banco (`ageEmailToken`).
+  mesma resposta (`400 invalid_token`). Testes movem o prazo pelo banco (`ageEmailToken`). O
+  **expurgo** dos vencidos (`purgeExpired`, índice `email_tokens_expires_idx`) roda no boot e a cada
+  hora (`EMAIL_TOKEN_PURGE_EVERY_MS`), no mesmo `PeriodicTask` do `auth_throttles` (regra 13: nenhuma
+  linha morta guardada). **Contrato de exclusão (plano 0008):** apagar os `email_tokens` do usuário
+  **antes** de `sessions`, e as confirmações por link (`UPDATE users` da nova senha e da verificação)
+  e o `issue` passam a filtrar `deleted_at IS NULL`. **Contrato de troca de e-mail** (não existe no
+  MVP): o token de verificação não guarda o endereço, então quem implementar a troca apaga os
+  `email_tokens` de `email_verification` do usuário e zera `email_verified_at` **na mesma transação**
+  que muda o e-mail; senão um link mandado ao endereço antigo verificaria o novo.
 - **Link com o token no fragmento:** `<APP_URL><caminho>#token=<token>` (`mail/app-link.ts`). O
   fragmento não vai ao servidor que serve a página, nem ao log dele, nem ao `Referer`. `APP_URL` é uma
   origem canônica (`new URL(v).origin === v`), com `https://` obrigatório em produção; fora dela o
-  padrão é `http://localhost:8081` (`pnpm web`). **Contrato das telas com token** (`/reset-password` do
-  0009 e `/verify-email` do 0006):
+  padrão é `http://localhost:8081` (`pnpm web`). **Contrato das telas com token** (`/reset-password` e
+  `/verify-email`, ambas do 0009):
   1. ler o `location.hash` uma vez, guardar o token em memória e logo em seguida
      `history.replaceState(null, "", "<caminho>")`, para a URL com o token não ficar no histórico;
   2. nenhum script de terceiros na rota (analytics, SDK de erro, chat); um SDK de erro global precisa
@@ -124,17 +132,34 @@ recusam a rodar.
   3. `Referrer-Policy: no-referrer` (meta tag e header do servidor estático);
   4. o `POST` de confirmação só acontece num clique da pessoa (enviar a senha nova, "confirmar
      e-mail"), **nunca** ao carregar a página: um scanner de links que executa JS não gasta o token;
-  5. depois do `200`, guardar a sessão devolvida (quando houver) e sair da rota.
+  5. depois do `200`/`204`, guardar a sessão devolvida (quando houver) e sair da rota;
+  6. `/verify-email`: antes do botão "confirmar e-mail", mostrar "Só confirme se foi você quem criou
+     uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta página." (a tela não tem o
+     papel nem a data do cadastro: a confirmação é pública e o token só é lido no `POST`).
 - **Recuperação de senha** (`auth/password-reset.service.ts`): `POST /auth/password-reset/request`
   responde sempre `202` sem corpo, exista a conta ou não (só quem tem conta recebe o e-mail), e o envio
   não é aguardado. `POST /auth/password-reset/confirm` faz, nesta ordem: `findValid` (token inválido →
-  `400 invalid_token` sem calcular hash); hash fora da transação (`503` mantém o token); transação que
+  `hit("reset_confirm_ip")` e `400 invalid_token`, ou `429`, sem calcular hash); hash fora da
+  transação (`503` mantém o token e não conta); transação que
   **começa pelo `UPDATE users`** (senha nova, `email_verified_at = coalesce(…, now())`,
-  `password_changed_at = now()`), que trava a linha; `consume` (sem linha → `400` e rollback); `DELETE`
+  `password_changed_at = now()`), que trava a linha; `consume` (sem linha → rollback, `hit` e `400`); `DELETE`
   de **todas** as sessões, **depois** do `UPDATE`; sessão nova. Depois do commit, `clear` de
   `login_email` e `login_email_ip` como melhor esforço (falha só é logada). A resposta é um
   `AuthResponse`: quem troca a senha entra na hora, mesmo com o login trancado. `sendResetLink` (sem
-  limites HTTP) fica para o painel de suporte (regra 12).
+  limites HTTP) fica para o painel de suporte (regra 12); quem chama pelo painel grava a auditoria.
+- **Verificação de e-mail** (`auth/email-verification.service.ts`, plano 0006): login, cargas e
+  rastreio são livres sem ela; só o saque a exige (regras 3 e 4.5, plano 0016). `POST
+  /auth/email-verification/request` é `@Roles("driver")` (só motorista saca), sem corpo, e responde
+  `202` sem corpo: conta já verificada não conta tentativa nem recebe e-mail; senão
+  `verify_request_email` (chave = e-mail da sessão) → `issue` → e-mail com papel, data do cadastro
+  (fuso `America/Sao_Paulo`) e "se não foi você, **não confirme**". `POST
+  /auth/email-verification/confirm` é `@Public()` (o link abre em qualquer navegador; o token é a
+  credencial) e responde `204`: `findValid` (inválido → `hit("verify_confirm_ip")` e `400
+  invalid_token`, ou `429`); transação com `UPDATE users SET email_verified_at = coalesce(…, now())`
+  (trava a linha; confirmar de novo é idempotente) e `consume` (sem linha → rollback, `hit` e `400`).
+  Não mexe em sessões nem em tokens de `password_reset`. A confirmação não devolve sessão: o app relê
+  `/auth/me`. `sendVerificationLink(userId)` (sem limites HTTP) fica para o painel de suporte; quem
+  chama pelo painel grava a auditoria (regra 12).
 - **Login só cria a sessão se a senha verificada ainda é a atual:** depois do `verifyPassword`, numa
   transação curta, `SELECT … WHERE id = $u AND password_hash = $hashLido FOR SHARE` e só então a
   sessão; sem linha → `401 invalid_credentials` (conta como falha). O `FOR SHARE` conflita com o
@@ -144,7 +169,10 @@ recusam a rodar.
   `MAIL_TRANSPORT`, **sem valor padrão** (sem ele a API não sobe): `console` (`ConsoleMailer`, loga a
   mensagem com o destinatário mascarado e avisa no boot) só em máquina local; `memory`
   (`MemoryMailer`, grava de forma síncrona) nos testes. Produção recusa os dois no
-  `assertDeployable`, até o plano do provedor real. Falha no envio é logada só com `describeError`.
+  `assertDeployable`, até o plano do provedor real. Todo envio passa por `sendInBackground`
+  (`mail/send-in-background.ts`): não é aguardado, e uma rejeição ou um `throw` síncrono vira um
+  `logger.error` com o contexto (`"password reset mail failed"`, `"email verification mail failed"`)
+  e só o `describeError`, nunca um `500`.
 - **Limite de tentativas (regra 11)** no Postgres (`auth_throttles`, sem Redis), em
   `auth/throttle.service.ts`. Janela fixa por (escopo, chave), aberta na primeira tentativa. Cada
   tentativa **consome a vaga antes do hash**, num `UPSERT` atômico só (`INSERT … ON CONFLICT DO
@@ -152,21 +180,31 @@ recusam a rodar.
   `Retry-After` em segundos, sem calcular hash; a tentativa bloqueada não estende a janela. Escopos e
   números (`THROTTLE_RULES` em `auth/auth.constants.ts`, `[A CONFIRMAR]`):
 
-  | Escopo                | Chave             | Limite | Janela | No login certo                      |
-  | --------------------- | ----------------- | ------ | ------ | ----------------------------------- |
-  | `login_ip`            | IP (/64 no IPv6)  | 50     | 15 min | devolve a vaga (só falhas contam)   |
-  | `login_email_ip`      | e-mail + IP (/64) | 10     | 15 min | zera                                |
-  | `login_email`         | e-mail            | 100    | 60 min | zera                                |
-  | `signup_ip`           | IP (/64 no IPv6)  | 30     | 60 min | — (todo cadastro conta)             |
-  | `reset_request_ip`    | IP (/64 no IPv6)  | 30     | 60 min | — (todo pedido de nova senha conta) |
-  | `reset_request_email` | e-mail            | 3      | 60 min | — (conta exista a conta ou não)     |
+  | Escopo                 | Chave             | Limite | Janela | No login certo                          |
+  | ---------------------- | ----------------- | ------ | ------ | --------------------------------------- |
+  | `login_ip`             | IP (/64 no IPv6)  | 50     | 15 min | devolve a vaga (só falhas contam)       |
+  | `login_email_ip`       | e-mail + IP (/64) | 10     | 15 min | zera                                    |
+  | `login_email`          | e-mail            | 100    | 60 min | zera                                    |
+  | `signup_ip`            | IP (/64 no IPv6)  | 30     | 60 min | — (todo cadastro conta)                 |
+  | `reset_request_ip`     | IP (/64 no IPv6)  | 30     | 60 min | — (todo pedido de nova senha conta)     |
+  | `reset_request_email`  | e-mail            | 3      | 60 min | — (conta exista a conta ou não)         |
+  | `verify_request_email` | e-mail            | 3      | 60 min | — (todo pedido de conta não verificada) |
+  | `reset_confirm_ip`     | IP (/64 no IPv6)  | 30     | 60 min | — (só token inválido conta)             |
+  | `verify_confirm_ip`    | IP (/64 no IPv6)  | 30     | 60 min | — (só token inválido conta)             |
 
   Ordem no login: corpo válido (pipe) → `login_ip` → `login_email_ip` → `login_email` → hash; um `429`
   não consome os escopos seguintes e devolve os anteriores (insistir num e-mail bloqueado não tranca
   o IP). Tentativas em andamento contam no `login_ip` até o resultado: numa rajada simultânea perto do
   limite, um login certo pode levar `429` e o `Retry-After` exagerar a espera. No cadastro: `signup_ip` → termos → hash. No pedido de
   nova senha: `reset_request_ip` → `reset_request_email` (chave com o e-mail já normalizado pelo pipe).
-  A ordem com devolução fica em `ThrottleService.hitAll(escopos, sujeito)`. A chave é
+  A ordem com devolução fica em `ThrottleService.hitAll(escopos, sujeito)`. Os escopos de pedido são
+  independentes: a mesma caixa recebe até 3 e-mails de nova senha **e** 3 de verificação por hora.
+  **Nas confirmações por link só token inválido conta:** o `findValid` vem primeiro e só um `null` (ou
+  a perda da corrida no `consume`) chama `hit`; um token válido nunca leva `429`, então quem divide o
+  IP (CGNAT) com alguém insistindo ainda troca a senha e confirma o e-mail. O token tem 256 bits: o
+  limite não reduz carga (cada token inválido ainda faz o `SELECT` e o `UPSERT` do `hit`); só sinaliza
+  o abuso com `429` e `Retry-After`. Um escopo por rota, para reabrir um link de verificação
+  usado não gastar a vaga da nova senha. Token fora do formato é `400 invalid_body` no pipe e não conta. A chave é
   `HMAC-SHA256(THROTTLE_KEY_SECRET, escopo + "\0" + valor)` em hex (`auth/throttle-key.ts`): o banco
   não guarda e-mail nem IP, e sem o segredo nada se reverte (um `sha256` puro do IPv4 se reverte em
   segundos). IPv6 conta pelo /64; `::ffff:a.b.c.d` vira o IPv4; o que não é IP cai num balde fixo
@@ -174,8 +212,10 @@ recusam a rodar.
   `THROTTLE_KEY_SECRET` fora de produção, a API usa um segredo aleatório por processo e avisa uma vez
   no log; em produção ele é obrigatório. `refund` devolve uma vaga (sucesso no `login_ip`, `503` e escopos anteriores a um `429`);
   `clear` apaga a linha. O **expurgo** das linhas vencidas roda no boot (`onModuleInit`) e a cada 10
-  min (`setInterval(...).unref()`, parado no `beforeApplicationShutdown`): o relógio do Node só
-  **agenda**; todo prazo continua no relógio do banco.
+  min, com `PeriodicTask` (`common/periodic-task.ts`: `setInterval(...).unref()`, pula um ciclo se o
+  anterior ainda roda, loga falha só com `describeError`, parado e aguardado no
+  `beforeApplicationShutdown`): o relógio do Node só **agenda**; todo prazo continua no relógio do
+  banco.
 - **Teto do hash por processo:** `hashLimiter` (`auth/password.ts`), semáforo de 2 hashes simultâneos
   com fila de 16 (o libuv tem 4 threads, que também servem DNS e `fs`). Fila cheia →
   `CapacityExceededError` → `503 service_unavailable` com `Retry-After: 1`, **sem log** (descarte de
@@ -194,8 +234,9 @@ recusam a rodar.
 - **Testes com limite de tentativas:** toda chamada a rota limitada usa `inject` de
   `test/auth-fixtures.ts`, que dá a cada requisição um IP único (`uniqueIp()`, /64 aleatório em
   `2001:db8::/32`): os arquivos de integração rodam em paralelo e dividem os contadores. O `afterAll`
-  do `app.routes.int-spec.ts`, do `auth.int-spec.ts` e do `password-reset.int-spec.ts` falha se existir
-  linha de `login_ip`/`signup_ip`/`reset_request_ip` do IP padrão do `inject` (`127.0.0.1`). Todo teste HTTP com mais de 18 logins ou cadastros roda **em
+  do `app.routes.int-spec.ts`, do `auth.int-spec.ts`, do `password-reset.int-spec.ts` e do
+  `email-verification.int-spec.ts` falha se existir linha de `login_ip`/`signup_ip`/`reset_request_ip`/
+  `reset_confirm_ip`/`verify_confirm_ip` do IP padrão do `inject` (`127.0.0.1`). Todo teste HTTP com mais de 18 logins ou cadastros roda **em
   sequência** (`for … await`): em paralelo, o `hashLimiter` (2 + 16 por worker) responderia `503`. A
   concorrência do limite é provada no `ThrottleService`, que não calcula hash. Prazos de
   `auth_throttles` são lidos e movidos pelo banco (`throttleRow`, `ageThrottle`, `seedThrottle`).
@@ -211,9 +252,10 @@ Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
   o valor repetido. Erros `4xx` e o `503` de capacidade do hash não são logados. A forma do erro do driver é lida só em
   `common/db-errors.ts`.
 - **Única exceção consciente: `MAIL_TRANSPORT=console`.** O `ConsoleMailer` escreve no log o texto do
-  e-mail, e **o dado sensível dele é o token**: o link de redefinição vale 60 min e equivale a uma
-  credencial. Por isso só em máquina local, escolhido explicitamente (o boot avisa); o destinatário vai
-  mascarado (`t***@example.com`). Produção recusa esse transporte.
+  e-mail, e **o dado sensível dele é o token**: o link de redefinição (60 min) e o de verificação
+  (48 h) equivalem a uma credencial. Por isso só em máquina local, escolhido explicitamente (o boot
+  avisa); o destinatário vai mascarado (`t***@example.com`; com até 2 letras antes do `@`,
+  `***@example.com`). Produção recusa esse transporte.
 - **Requisições:** quem ligar log de requisição (`pino`/`logger: true`) usa
   `redact: ['req.headers.authorization', 'req.body']` e nunca loga corpo de `/auth/*`.
 
