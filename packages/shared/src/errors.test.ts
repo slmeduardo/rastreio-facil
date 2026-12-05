@@ -12,6 +12,13 @@ describe("apiErrorSchema", () => {
     expect(apiErrorSchema.safeParse({ code: "too_many_attempts" }).success).toBe(true);
   });
 
+  it("accepts invalid_token without fields and refuses it with fields", () => {
+    expect(apiErrorSchema.safeParse({ code: "invalid_token" }).success).toBe(true);
+    expect(apiErrorSchema.safeParse({ code: "invalid_token", fields: ["token"] }).success).toBe(
+      false,
+    );
+  });
+
   it.each(API_ERROR_CODES.filter((code) => code !== "invalid_body"))(
     "accepts %s without fields",
     (code) => {

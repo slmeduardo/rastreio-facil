@@ -12,6 +12,23 @@ const TRUST_PROXY_FORMAT =
 const TRUST_PROXY_TOO_BROAD =
   "TRUST_PROXY must not trust ranges broader than /8 (IPv4) or /7 (IPv6): with a range that wide almost any client could choose its own IP, as with true";
 const THROTTLE_KEY_SECRET_HINT = "generate one with `openssl rand -base64 32`";
+const APP_URL_CANONICAL =
+  "must be an origin only (scheme, host and optional port), without path, query, fragment or trailing slash";
+const APP_URL_SCHEME = "must use http:// or https://";
+const APP_URL_PRODUCTION = "required in production, with https://";
+const MAIL_TRANSPORT_REQUIRED = "required: use `console` on a local machine (see .env.example)";
+const MAIL_TRANSPORT_UNKNOWN = "must be console or memory (see .env.example)";
+const MAIL_PROVIDER_REQUIRED =
+  "Invalid environment: a real mail provider is required in production (MAIL_TRANSPORT)";
+
+/** Outside production, links in emails point to the Expo web app of `pnpm web`. */
+export const DEFAULT_APP_URL = "http://localhost:8081";
+
+/**
+ * Mail transports for a local machine and the tests only: `assertDeployable` refuses them in
+ * production. The plan of the real provider adds its value to `MAIL_TRANSPORT`.
+ */
+export const DEV_MAIL_TRANSPORTS = ["console", "memory"] as const;
 
 /**
  * Shortest CIDR prefix accepted per IP family. A broader range (down to `/0`) would trust almost any
@@ -82,6 +99,29 @@ export const envSchema = z
         message: `must not be only whitespace (${THROTTLE_KEY_SECRET_HINT})`,
       })
       .optional(),
+    /**
+     * Origin of the app that opens the links sent by email (`<APP_URL>/reset-password#token=…`).
+     * Canonical (`new URL(v).origin === v`), http or https only; https and required in production.
+     */
+    APP_URL: z
+      .url({ message: APP_URL_CANONICAL, abort: true })
+      .refine((value) => URL.parse(value)?.origin === value, { message: APP_URL_CANONICAL })
+      .refine(
+        (value) => {
+          const protocol = URL.parse(value)?.protocol;
+          return protocol === "http:" || protocol === "https:";
+        },
+        { message: APP_URL_SCHEME },
+      )
+      .optional(),
+    /**
+     * No default (decision 10 of plan 0005): `console` writes valid password reset links to the log,
+     * so only whoever chose it explicitly gets it.
+     */
+    MAIL_TRANSPORT: z.enum(DEV_MAIL_TRANSPORTS, {
+      error: (issue) =>
+        issue.input === undefined ? MAIL_TRANSPORT_REQUIRED : MAIL_TRANSPORT_UNKNOWN,
+    }),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === "production" && env.THROTTLE_KEY_SECRET === undefined) {
@@ -91,7 +131,14 @@ export const envSchema = z
         message: `required in production (${THROTTLE_KEY_SECRET_HINT})`,
       });
     }
-  });
+    if (
+      env.NODE_ENV === "production" &&
+      (env.APP_URL === undefined || !env.APP_URL.startsWith("https://"))
+    ) {
+      ctx.addIssue({ code: "custom", path: ["APP_URL"], message: APP_URL_PRODUCTION });
+    }
+  })
+  .transform((env) => ({ ...env, APP_URL: env.APP_URL ?? DEFAULT_APP_URL }));
 
 export type Env = z.infer<typeof envSchema>;
 
@@ -105,12 +152,19 @@ export function validateEnv(config: Record<string, unknown>): Env {
 }
 
 /**
- * Nobody in production may accept terms that do not exist yet (section 13): with the `"draft"`
- * version, the API refuses to boot until plan 0016 publishes the text.
- * `termsVersion` is a parameter only so tests can cover both sides.
+ * "Ready to deploy" locks, checked after the schema:
+ * - nobody in production may accept terms that do not exist yet (section 13): with the `"draft"`
+ *   version, the API refuses to boot until plan 0018 publishes the text;
+ * - production needs a real mail provider: `console` writes tokens to the log and `memory` sends
+ *   nothing (decision 10 of plan 0005).
+ * `termsVersion` is a parameter only so tests can cover each lock on its own.
  */
 export function assertDeployable(env: Env, termsVersion: string = CURRENT_TERMS_VERSION): void {
-  if (env.NODE_ENV === "production" && termsVersion === "draft") {
+  if (env.NODE_ENV !== "production") return;
+  if (termsVersion === "draft") {
     throw new Error('Invalid environment: terms version "draft" cannot run in production');
+  }
+  if ((DEV_MAIL_TRANSPORTS as readonly string[]).includes(env.MAIL_TRANSPORT)) {
+    throw new Error(MAIL_PROVIDER_REQUIRED);
   }
 }

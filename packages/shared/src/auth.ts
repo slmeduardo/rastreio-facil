@@ -9,7 +9,7 @@ export const TERMS_VERSION_MAX_LENGTH = 32;
 
 /**
  * Version of the terms of use and privacy policy shown at signup (section 13). Both documents share
- * one version. `"draft"` until plan 0016 publishes the text: the API refuses to run in production
+ * one version. `"draft"` until plan 0018 publishes the text: the API refuses to run in production
  * with it.
  */
 export const CURRENT_TERMS_VERSION = "draft";
@@ -53,6 +53,23 @@ export const signupRequestSchema = z.object({
   acceptedTermsVersion: z.string().min(1).max(TERMS_VERSION_MAX_LENGTH),
 });
 export type SignupRequest = z.infer<typeof signupRequestSchema>;
+
+/**
+ * Token of a link sent by email (`#token=` of the link): 32 random bytes in base64url, always 43
+ * characters. A link cut by the email client gives `400 invalid_body` with `fields: ["token"]`.
+ */
+export const EMAIL_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+export const emailTokenSchema = z.string().regex(EMAIL_TOKEN_PATTERN);
+
+export const passwordResetRequestSchema = z.object({ email: emailSchema });
+export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
+
+/** The new password follows the signup rules, not the login ones. Answered with `AuthResponse`. */
+export const passwordResetConfirmSchema = z.object({
+  token: emailTokenSchema,
+  password: passwordSchema,
+});
+export type PasswordResetConfirm = z.infer<typeof passwordResetConfirmSchema>;
 
 export const authUserSchema = z.object({
   id: z.uuid(),

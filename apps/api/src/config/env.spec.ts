@@ -1,19 +1,30 @@
 import { CURRENT_TERMS_VERSION } from "@rastreio/shared";
 import { describe, expect, it } from "vitest";
 import { readBootEnv } from "../app-setup.js";
-import { assertDeployable, type Env, validateEnv } from "./env.js";
+import { assertDeployable, type Env, envSchema, validateEnv } from "./env.js";
 
 const DATABASE_URL = "postgres://localhost:5432/rastreio";
 const SECRET_32 = "s".repeat(32);
+/** The raw values every valid env needs. */
+const REQUIRED = { DATABASE_URL, MAIL_TRANSPORT: "console" };
+const TERMS_PUBLISHED = "2027-01-01";
+const MAIL_PROVIDER_REQUIRED = "a real mail provider is required in production (MAIL_TRANSPORT)";
 
-function env(nodeEnv: Env["NODE_ENV"]): Env {
-  return { NODE_ENV: nodeEnv, PORT: 3000, DATABASE_URL, TRUST_PROXY: false };
+function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "console"): Env {
+  return {
+    NODE_ENV: nodeEnv,
+    PORT: 3000,
+    DATABASE_URL,
+    TRUST_PROXY: false,
+    APP_URL: "https://app.test",
+    MAIL_TRANSPORT: mailTransport,
+  };
 }
 
 /** The error message of `validateEnv`, or undefined when the env is valid. */
 function errorOf(raw: Record<string, string | undefined>): string | undefined {
   try {
-    validateEnv({ DATABASE_URL, ...raw });
+    validateEnv({ ...REQUIRED, ...raw });
     return undefined;
   } catch (error: unknown) {
     return error instanceof Error ? error.message : String(error);
@@ -31,8 +42,84 @@ describe("assertDeployable", () => {
     expect(() => assertDeployable(env(nodeEnv), "draft")).not.toThrow();
   });
 
-  it("accepts production with a published version", () => {
-    expect(() => assertDeployable(env("production"), "2027-01-01")).not.toThrow();
+  it.each(["console", "memory"] as const)(
+    "refuses production with the %s mail transport (published terms)",
+    (transport) => {
+      expect(() => assertDeployable(env("production", transport), TERMS_PUBLISHED)).toThrow(
+        MAIL_PROVIDER_REQUIRED,
+      );
+    },
+  );
+
+  it.each(["development", "test"] as const)("accepts %s with the console transport", (nodeEnv) => {
+    expect(() => assertDeployable(env(nodeEnv, "console"), TERMS_PUBLISHED)).not.toThrow();
+  });
+});
+
+describe("APP_URL", () => {
+  const SAFE = { ...REQUIRED, NODE_ENV: "development" };
+  const PRODUCTION = { ...REQUIRED, NODE_ENV: "production", THROTTLE_KEY_SECRET: SECRET_32 };
+
+  /** The messages of the APP_URL issues of `envSchema`, without the boot locks. */
+  function appUrlIssues(raw: Record<string, string | undefined>): string[] {
+    const result = envSchema.safeParse(raw);
+    if (result.success) return [];
+    return result.error.issues
+      .filter((issue) => issue.path.join(".") === "APP_URL")
+      .map((issue) => issue.message);
+  }
+
+  it("defaults to the local Expo web app outside production", () => {
+    expect(validateEnv(SAFE).APP_URL).toBe("http://localhost:8081");
+  });
+
+  it("accepts https://app.test in production (schema only)", () => {
+    const result = envSchema.safeParse({ ...PRODUCTION, APP_URL: "https://app.test" });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.APP_URL).toBe("https://app.test");
+  });
+
+  it.each([
+    ["a trailing slash", "http://x.test/", "must be an origin only"],
+    ["a path", "http://x.test/path", "must be an origin only"],
+    ["a query", "http://x.test?q", "must be an origin only"],
+    ["a value that is not a URL", "not a url", "must be an origin only"],
+    ["an ftp: URL", "ftp://x.test", "must use http:// or https://"],
+    ["a ws: URL", "ws://x.test", "must use http:// or https://"],
+  ])("refuses %s without echoing the value", (_label, value, message) => {
+    const issues = appUrlIssues({ ...SAFE, APP_URL: value });
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain(message);
+    expect(issues.join()).not.toContain(value);
+  });
+
+  it.each([
+    ["http in production", "http://app.test"],
+    ["absent in production", undefined],
+  ])("refuses %s", (_label, value) => {
+    const issues = appUrlIssues({ ...PRODUCTION, APP_URL: value });
+
+    expect(issues).toEqual(["required in production, with https://"]);
+  });
+});
+
+describe("MAIL_TRANSPORT", () => {
+  it("is required, pointing to .env.example", () => {
+    expect(() => validateEnv({ DATABASE_URL })).toThrow(
+      "required: use `console` on a local machine (see .env.example)",
+    );
+  });
+
+  it("refuses an unknown transport", () => {
+    expect(() => validateEnv({ DATABASE_URL, MAIL_TRANSPORT: "smtp" })).toThrow(
+      "must be console or memory",
+    );
+  });
+
+  it.each(["console", "memory"])("accepts %s in the schema", (transport) => {
+    expect(validateEnv({ DATABASE_URL, MAIL_TRANSPORT: transport }).MAIL_TRANSPORT).toBe(transport);
   });
 });
 
@@ -48,7 +135,7 @@ describe("TRUST_PROXY", () => {
     ],
     ["an IPv6 CIDR and linklocal", "2001:db8::/32,linklocal", ["2001:db8::/32", "linklocal"]],
   ])("accepts %s", (_label, value, expected) => {
-    expect(validateEnv({ DATABASE_URL, TRUST_PROXY: value }).TRUST_PROXY).toEqual(expected);
+    expect(validateEnv({ ...REQUIRED, TRUST_PROXY: value }).TRUST_PROXY).toEqual(expected);
   });
 
   it.each(["true", "1", "0", "-1"])("refuses %s explaining hop counts and true", (value) => {
@@ -84,7 +171,7 @@ describe("TRUST_PROXY", () => {
     ["10.0.0.0/8", ["10.0.0.0/8"]],
     ["fc00::/7", ["fc00::/7"]],
   ])("accepts the shortest allowed prefix %s", (value, expected) => {
-    expect(validateEnv({ DATABASE_URL, TRUST_PROXY: value }).TRUST_PROXY).toEqual(expected);
+    expect(validateEnv({ ...REQUIRED, TRUST_PROXY: value }).TRUST_PROXY).toEqual(expected);
   });
 });
 
@@ -97,7 +184,7 @@ describe("THROTTLE_KEY_SECRET", () => {
   });
 
   it.each(["development", "test"])("may be absent in %s", (nodeEnv) => {
-    expect(validateEnv({ DATABASE_URL, NODE_ENV: nodeEnv }).THROTTLE_KEY_SECRET).toBeUndefined();
+    expect(validateEnv({ ...REQUIRED, NODE_ENV: nodeEnv }).THROTTLE_KEY_SECRET).toBeUndefined();
   });
 
   it.each(["development", "production"])(
@@ -120,7 +207,7 @@ describe("THROTTLE_KEY_SECRET", () => {
   });
 
   it("accepts 32 characters", () => {
-    expect(validateEnv({ DATABASE_URL, THROTTLE_KEY_SECRET: SECRET_32 }).THROTTLE_KEY_SECRET).toBe(
+    expect(validateEnv({ ...REQUIRED, THROTTLE_KEY_SECRET: SECRET_32 }).THROTTLE_KEY_SECRET).toBe(
       SECRET_32,
     );
   });
@@ -128,22 +215,29 @@ describe("THROTTLE_KEY_SECRET", () => {
 
 describe("readBootEnv", () => {
   it("validates the raw strings: defaults included", () => {
-    const booted = readBootEnv({ DATABASE_URL, PORT: "4000" });
+    const booted = readBootEnv({ ...REQUIRED, PORT: "4000" });
 
     expect(booted).toEqual({
       NODE_ENV: "development",
       PORT: 4000,
       DATABASE_URL,
       TRUST_PROXY: false,
+      APP_URL: "http://localhost:8081",
+      MAIL_TRANSPORT: "console",
     });
   });
 
-  // The boot failure path, without Nest. Changes when plan 0016 publishes the terms.
+  // The boot failure path, without Nest. Changes when plan 0018 publishes the terms.
   it.skipIf(CURRENT_TERMS_VERSION !== "draft")(
     "throws the assertDeployable message in production with the draft terms",
     () => {
       expect(() =>
-        readBootEnv({ NODE_ENV: "production", DATABASE_URL, THROTTLE_KEY_SECRET: SECRET_32 }),
+        readBootEnv({
+          ...REQUIRED,
+          NODE_ENV: "production",
+          THROTTLE_KEY_SECRET: SECRET_32,
+          APP_URL: "https://app.test",
+        }),
       ).toThrow('terms version "draft" cannot run in production');
     },
   );

@@ -89,6 +89,26 @@ export class ThrottleService implements OnModuleInit, BeforeApplicationShutdown 
   }
 
   /**
+   * Takes one attempt in each scope, in order, each one stopping the next: a `429` in a scope gives
+   * back the scopes already taken (so insisting on one locked key does not lock the earlier ones)
+   * and never touches the following ones.
+   */
+  async hitAll(scopes: readonly ThrottleScope[], subject: ThrottleSubject): Promise<void> {
+    const taken: ThrottleScope[] = [];
+    for (const scope of scopes) {
+      try {
+        await this.hit(scope, subject);
+      } catch (error: unknown) {
+        if (error instanceof TooManyAttemptsException) {
+          for (const done of taken) await this.refund(done, subject);
+        }
+        throw error;
+      }
+      taken.push(scope);
+    }
+  }
+
+  /**
    * Gives back one attempt of the current window, in a single statement (both branches see the same
    * snapshot and exclude each other). An expired row with more than one attempt is left alone.
    */

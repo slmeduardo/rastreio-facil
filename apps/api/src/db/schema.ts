@@ -49,6 +49,11 @@ export const users = pgTable(
     role: text({ enum: USER_ROLES }).notNull(),
     /** Login is free; verification is only required to withdraw (section 3). */
     emailVerifiedAt: timestamp({ withTimezone: true }),
+    /**
+     * Last password change by email link (`now()` in the same UPDATE). The wallet (plans 0010/0016)
+     * reads it for the anti-fraud grace period after a change (rule 11).
+     */
+    passwordChangedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -109,7 +114,14 @@ export const termsAcceptances = pgTable(
  * apps/api/src/auth/auth.constants.ts (not imported: db:generate stays independent of the app code);
  * the int-spec compares both. New scopes change the check with a migration.
  */
-const THROTTLE_SCOPES = ["login_ip", "login_email_ip", "login_email", "signup_ip"] as const;
+const THROTTLE_SCOPES = [
+  "login_ip",
+  "login_email_ip",
+  "login_email",
+  "signup_ip",
+  "reset_request_ip",
+  "reset_request_email",
+] as const;
 
 /**
  * Attempt counters, one fixed window per (scope, key). `key_hash` is the lowercase hex
@@ -132,6 +144,42 @@ export const authThrottles = pgTable(
     check("auth_throttles_key_hash_format", sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
     check("auth_throttles_attempts_valid", sql`${t.attempts} >= 1`),
     index("auth_throttles_expires_idx").on(t.expiresAt),
+  ],
+);
+
+/**
+ * What an email token is for. Same list as the keys of `EMAIL_TOKEN_TTL_MINUTES` in
+ * apps/api/src/auth/auth.constants.ts (the int-spec compares both).
+ */
+const EMAIL_TOKEN_PURPOSES = ["password_reset", "email_verification"] as const;
+
+/**
+ * Single-use tokens sent by email (section 3): at most 3 valid per user and purpose, and using one
+ * deletes them all (auth/email-token.service.ts). Only `sha256(token)` is stored, as in `sessions`.
+ * No email column: the recipient is `users.email` at send time. Deleted with the account (plan 0008).
+ */
+export const emailTokens = pgTable(
+  "email_tokens",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id),
+    purpose: text({ enum: EMAIL_TOKEN_PURPOSES }).notNull(),
+    /** Lowercase hex `sha256(token)`. The raw token (base64url, 43 chars) can never match. */
+    tokenHash: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "email_tokens_purpose_valid",
+      sql`${t.purpose} in ${EMAIL_TOKEN_PURPOSES}`.inlineParams(),
+    ),
+    check("email_tokens_token_hash_format", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check("email_tokens_expires_after_created", sql`${t.expiresAt} > ${t.createdAt}`),
+    uniqueIndex("email_tokens_token_hash_unique").on(t.tokenHash),
+    index("email_tokens_user_purpose_idx").on(t.userId, t.purpose),
   ],
 );
 
