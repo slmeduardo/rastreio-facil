@@ -60,6 +60,11 @@ const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
 /**
  * Owner of the session outside React: the background tasks of plan 0015 run without the tree and
  * need the same token, client and "session expired" path. React only observes it (auth-context).
+ *
+ * The state may go from signedIn (A) straight to signedIn (B), without signedOut in between (a
+ * sign-in over another account's session). The signed-in screens are mounted again by the
+ * AccountStack key; any in-memory cache per account (from plan 0014 on) must also be reset when
+ * `user.id` changes, not only on signedOut.
  */
 export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const { storage, cleaners } = options;
