@@ -11,12 +11,11 @@ import {
   fieldErrorsFromApi,
   withoutField,
 } from "@/api/field-errors";
-import { formatRetryAfter } from "@/api/retry-after";
 import { FormAlert } from "@/components/form-alert";
 import { FormScreen } from "@/components/form-screen";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
-import { RESEND_COOLDOWN_SECONDS, useResendCooldown } from "@/hooks/use-resend-cooldown";
+import { resendAgainText, useResendCooldown } from "@/hooks/use-resend-cooldown";
 import { useSubmit } from "@/hooks/use-submit";
 import { colors, type } from "@/theme";
 import { useAuth } from "./auth-context";
@@ -36,10 +35,7 @@ export const forgotPasswordFieldMessages: FieldMessages<ForgotPasswordField> = {
  * sentence changes when the wait ends, so a second send is announced again.
  */
 export function sentMessage(email: string, coolingDown: boolean): string {
-  const again = coolingDown
-    ? `Você pode pedir de novo ${formatRetryAfter(RESEND_COOLDOWN_SECONDS)}.`
-    : "Não chegou? Você pode pedir de novo.";
-  return `Se houver uma conta com ${email}, enviamos um link para criar uma nova senha. Confira também a caixa de spam. ${again}`;
+  return `Se houver uma conta com ${email}, enviamos um link para criar uma nova senha. Confira também a caixa de spam. ${resendAgainText(coolingDown)}`;
 }
 
 /** The email as the API compares it (trim + lowercase), or `null` when it is not an email. */

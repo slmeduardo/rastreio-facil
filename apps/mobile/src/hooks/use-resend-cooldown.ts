@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatRetryAfter } from "@/api/retry-after";
 
 /** The wait after a request that went out (`202`), before the same email can be asked again. */
 export const RESEND_COOLDOWN_SECONDS = 60;
+
+/**
+ * The last sentence of a "sent" notice (plan 0017): it changes when the wait ends, so a second send
+ * is announced again.
+ */
+export function resendAgainText(coolingDown: boolean): string {
+  return coolingDown
+    ? `Você pode pedir de novo ${formatRetryAfter(RESEND_COOLDOWN_SECONDS)}.`
+    : "Não chegou? Você pode pedir de novo.";
+}
 
 export type ResendCooldown = {
   /** For the render (button off, the notice text). */

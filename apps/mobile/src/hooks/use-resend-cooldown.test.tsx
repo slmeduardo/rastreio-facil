@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react-native";
-import { RESEND_COOLDOWN_SECONDS, useResendCooldown } from "./use-resend-cooldown";
+import { RESEND_COOLDOWN_SECONDS, resendAgainText, useResendCooldown } from "./use-resend-cooldown";
 
 // Fake timers of this file only: the hook is tested without the router (`render-with-auth`).
 beforeEach(() => {
@@ -85,5 +85,14 @@ describe("useResendCooldown", () => {
     const before = await settledTimerCount();
     start();
     expect(await settledTimerCount()).toBe(before);
+  });
+});
+
+describe("resendAgainText", () => {
+  it.each([
+    [true, "Você pode pedir de novo em 1 minuto."],
+    [false, "Não chegou? Você pode pedir de novo."],
+  ])("cooling down %p", (coolingDown, expected) => {
+    expect(resendAgainText(coolingDown)).toBe(expected);
   });
 });

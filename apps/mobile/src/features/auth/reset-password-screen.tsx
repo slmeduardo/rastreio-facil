@@ -5,8 +5,8 @@ import {
   RESET_PASSWORD_PATH,
 } from "@rastreio/shared";
 import { Link, Stack, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { ScrollView, Text, type TextInputInstance } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Text, type TextInputInstance } from "react-native";
 import * as authApi from "@/api/auth-api";
 import type { ClientError } from "@/api/client";
 import { messageForError } from "@/api/error-messages";
@@ -17,19 +17,21 @@ import {
   fieldErrorsFromApi,
   withoutField,
 } from "@/api/field-errors";
+import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
 import { FormScreen } from "@/components/form-screen";
 import { PasswordField } from "@/components/password-field";
 import { SubmitButton } from "@/components/submit-button";
-import { LINK_REPLACED_MESSAGE, LINK_TOO_MANY_ATTEMPTS } from "@/links/link-messages";
-import { LinkProblem } from "@/links/link-problem";
-import { linkTokens } from "@/links/link-token";
-import { forgetIfCurrent, useLinkToken } from "@/links/use-link-token";
+import { LINK_TEXTS } from "@/links/link-messages";
+import { type LinkNext, LinkProblem } from "@/links/link-problem";
+import { type LinkOutcome, linkOutcomeFor } from "@/links/link-view";
+import { useLinkOutcome } from "@/links/use-link-outcome";
+import { useLinkToken } from "@/links/use-link-token";
 import { ExitToStart } from "@/navigation/exit-to-start";
-import { colors, FORM_MAX_WIDTH, spacing, type } from "@/theme";
+import { colors, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { newPasswordMessage } from "./password-messages";
-import { type ResetOutcome, resetPasswordView } from "./reset-password-view";
+import { isResetFinal, type ResetFinal, resetPasswordView } from "./reset-password-view";
 import { useAuthSubmit } from "./use-auth-submit";
 
 /** Header title; on the web, the tab title. */
@@ -65,22 +67,17 @@ export function ResetPasswordContent({ platform }: { platform: string | undefine
   const router = useRouter();
   const { link, replaced } = useLinkToken(RESET_PASSWORD_PATH);
   // Above the form's `key`: a new token remounts the form, never this.
-  const [outcome, setOutcome] = useState<ResetOutcome | null>(null);
-  // A changed password is final: a later answer (an older form still running) never replaces it.
-  const keepOutcome = useCallback((next: ResetOutcome) => {
-    setOutcome((current) =>
-      current?.kind === "signedIn" || current?.kind === "storeFailed" ? current : next,
-    );
-  }, []);
+  const { outcome, report } = useLinkOutcome(RESET_PASSWORD_PATH, isResetFinal);
   const view = resetPasswordView({
     link,
     replaced,
     outcome,
     signedInEmail: state.status === "signedIn" ? state.user.email : null,
   });
-  const done = view.kind === "done";
+  const done = view.kind === "signedIn";
   // Signed in, the guard of (auth) would send "/forgot-password" to "/": no link to ask for one.
-  const canRequestNew = state.status !== "signedIn";
+  const next: LinkNext =
+    state.status === "signedIn" ? null : { kind: "request", href: "/forgot-password" };
 
   useEffect(() => {
     if (done) {
@@ -90,88 +87,36 @@ export function ResetPasswordContent({ platform }: { platform: string | undefine
   }, [done, router]);
 
   switch (view.kind) {
-    case "done":
+    case "signedIn":
       return null;
-    case "form":
+    case "ready":
       return (
         <ResetPasswordForm
           key={view.token}
           token={view.token}
           signedInAs={view.signedInAs}
           replaced={view.replaced}
-          onOutcome={keepOutcome}
+          onOutcome={report}
         />
-      );
-    case "noLink":
-      return (
-        <Page>
-          <LinkProblem
-            kind="none"
-            platform={platform}
-            requestHref="/forgot-password"
-            canRequestNew={canRequestNew}
-          />
-        </Page>
-      );
-    case "incomplete":
-      return (
-        <Page>
-          <LinkProblem
-            kind="malformed"
-            platform={platform}
-            requestHref="/forgot-password"
-            canRequestNew={canRequestNew}
-          />
-        </Page>
-      );
-    case "invalid":
-      return (
-        <Page>
-          <LinkProblem
-            kind="invalid"
-            platform={platform}
-            message={view.message ?? undefined}
-            requestHref="/forgot-password"
-            canRequestNew={canRequestNew}
-          />
-        </Page>
       );
     case "storeFailed":
       return (
-        <Page>
+        <ContentPage title={TITLE}>
           <FormAlert message={STORE_FAILED_AFTER_RESET} />
           {/* Signed in in another tab meanwhile: the guard sends to "/". */}
           <Link href="/login" replace style={linkStyle}>
             <Text>Ir para o login</Text>
           </Link>
           <ExitToStart />
-        </Page>
+        </ContentPage>
       );
-    default: {
-      const _exhaustive: never = view;
-      return _exhaustive;
-    }
+    default:
+      return (
+        <ContentPage title={TITLE}>
+          <LinkProblem problem={view} path={RESET_PASSWORD_PATH} platform={platform} next={next} />
+        </ContentPage>
+      );
   }
-}
-
-/** The states without a form: the title and the text, laid out like the form. */
-function Page({ children }: { children: ReactNode }) {
-  return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{
-        padding: spacing.lg,
-        gap: spacing.md,
-        width: "100%",
-        maxWidth: FORM_MAX_WIDTH,
-        alignSelf: "center",
-      }}
-    >
-      <Stack.Title>{TITLE}</Stack.Title>
-      {children}
-    </ScrollView>
-  );
 }
 
 /** The field text of a `400 invalid_body` about the password: the general text is not needed. */
@@ -196,7 +141,7 @@ function ResetPasswordForm({
   token: string;
   signedInAs: string | null;
   replaced: boolean;
-  onOutcome: (outcome: ResetOutcome) => void;
+  onOutcome: (outcome: LinkOutcome | ResetFinal, token: string) => void;
 }) {
   const { api } = useAuth();
   const [password, setPassword] = useState("");
@@ -206,8 +151,8 @@ function ResetPasswordForm({
 
   /**
    * Keeps running after this form unmounts (a new link or "Ir para o início" during the request):
-   * a link outcome of the old token is stale for the precedence, `forgetIfCurrent` never drops a
-   * newer link, and a changed password ends the flow on purpose.
+   * a link outcome of the old token is stale for the precedence, `onOutcome` (`useLinkOutcome`)
+   * never drops a newer link, and a changed password ends the flow on purpose.
    */
   async function send(): Promise<void> {
     const parsed = passwordResetConfirmSchema.safeParse({ token, password });
@@ -226,9 +171,7 @@ function ResetPasswordForm({
         return; // already sending or cooling down
       case "signedIn":
       case "storeFailed":
-        // The outcome first: the view never shows "no link" in between.
-        onOutcome({ kind: outcome.kind });
-        forgetIfCurrent(linkTokens, RESET_PASSWORD_PATH, token);
+        onOutcome({ kind: outcome.kind }, token);
         return;
       case "failed":
         break;
@@ -238,32 +181,15 @@ function ResetPasswordForm({
       }
     }
     const failure = outcome.error;
-    if (failure.kind !== "api") {
-      return; // network or unexpected: the default text, the token and the password stay
+    const linkOutcome = linkOutcomeFor(failure, token);
+    if (linkOutcome !== null) {
+      onOutcome(linkOutcome, token);
+      return;
     }
-    switch (failure.error.code) {
-      case "invalid_token":
-        onOutcome({ kind: "invalid", token });
-        forgetIfCurrent(linkTokens, RESET_PASSWORD_PATH, token);
-        return;
-      case "too_many_attempts":
-        // Only unknown, expired or lost tokens are counted: this one never passes again.
-        onOutcome({
-          kind: "tooManyAttempts",
-          token,
-          message: messageForError(failure, { too_many_attempts: LINK_TOO_MANY_ATTEMPTS }),
-        });
-        forgetIfCurrent(linkTokens, RESET_PASSWORD_PATH, token);
-        return;
-      case "invalid_body":
-        if (failure.error.fields.includes("token")) {
-          onOutcome({ kind: "incomplete", token }); // the same cut text: the token stays
-          return;
-        }
-        setFieldErrors(fieldErrorsFromApi(failure.error.fields, resetPasswordFieldMessages));
-        return;
-      default:
-        return; // `503` and the rest: the default text; the token stays
+    // Not about the link: a `400` about the password gets its field text; `503`, network and the
+    // rest keep the default text, the token and the password.
+    if (failure.kind === "api" && failure.error.code === "invalid_body") {
+      setFieldErrors(fieldErrorsFromApi(failure.error.fields, resetPasswordFieldMessages));
     }
   }
 
@@ -272,7 +198,7 @@ function ResetPasswordForm({
   return (
     <FormScreen onSubmit={() => void send()}>
       <Stack.Title>{TITLE}</Stack.Title>
-      {replaced ? <FormAlert message={LINK_REPLACED_MESSAGE} /> : null}
+      {replaced ? <FormAlert message={LINK_TEXTS[RESET_PASSWORD_PATH].replaced} /> : null}
       <Text style={[type.body, { color: colors.secondaryLabel }]}>
         Crie uma nova senha para a sua conta.
       </Text>

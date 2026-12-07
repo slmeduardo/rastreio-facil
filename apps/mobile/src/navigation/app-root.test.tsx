@@ -382,7 +382,7 @@ describe("/reset-password (plan 0015)", () => {
     await renderWithAuth(store, { initialUrl: RESET_PASSWORD_PATH });
     expect(screen).toHavePathname(RESET_PASSWORD_PATH);
     // The native jest project is iOS: the phone text of "no link".
-    expect(screen.getByText(noLinkMessage("ios"))).toBeOnTheScreen();
+    expect(screen.getByText(noLinkMessage("ios", RESET_PASSWORD_PATH))).toBeOnTheScreen();
     await captureLink(RESET_PASSWORD_PATH, LINK);
     expect(screen.getByLabelText("Nova senha")).toBeOnTheScreen();
   });

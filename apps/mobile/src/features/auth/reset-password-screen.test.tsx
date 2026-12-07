@@ -7,7 +7,7 @@ import type { StoredSession } from "@/features/auth/session-format";
 import {
   LINK_INVALID_MESSAGE,
   LINK_MALFORMED_MESSAGE,
-  LINK_REPLACED_MESSAGE,
+  LINK_TEXTS,
   noLinkMessage,
 } from "@/links/link-messages";
 import { linkTokens } from "@/links/link-token";
@@ -104,7 +104,7 @@ describe("ResetPasswordScreen: no request without a tap (contract, item 4)", () 
 describe("ResetPasswordScreen: the link", () => {
   it.each(["web", "ios"])("no link on %s: its text and the exit, no form", async (platform) => {
     const { http } = await openReset({ platform });
-    expect(screen.getByText(noLinkMessage(platform))).toBeOnTheScreen();
+    expect(screen.getByText(noLinkMessage(platform, RESET_PASSWORD_PATH))).toBeOnTheScreen();
     expect(screen.getByText("Ir para o início")).toBeOnTheScreen();
     expect(screen.queryByLabelText("Nova senha")).toBeNull();
     expect(http.calls).toHaveLength(0);
@@ -112,11 +112,11 @@ describe("ResetPasswordScreen: the link", () => {
 
   it("opened without the link, then the link arrives: the form, no notice, no request", async () => {
     const { http } = await openReset();
-    expect(screen.getByText(noLinkMessage("web"))).toBeOnTheScreen();
+    expect(screen.getByText(noLinkMessage("web", RESET_PASSWORD_PATH))).toBeOnTheScreen();
     await captureLink(RESET_PASSWORD_PATH, TOKEN);
     expect(field()).toHaveDisplayValue("");
     expect(screen.getByText("Crie uma nova senha para a sua conta.")).toBeOnTheScreen();
-    expect(screen.queryByText(LINK_REPLACED_MESSAGE)).toBeNull();
+    expect(screen.queryByText(LINK_TEXTS[RESET_PASSWORD_PATH].replaced)).toBeNull();
     expect(http.calls).toHaveLength(0);
   });
 
@@ -133,7 +133,7 @@ describe("ResetPasswordScreen: the link", () => {
     await fireEvent.changeText(field(), PASSWORD);
     await captureLink(RESET_PASSWORD_PATH, NEW_TOKEN);
     expect(field()).toHaveDisplayValue("");
-    expect(screen.getByRole("alert")).toHaveTextContent(LINK_REPLACED_MESSAGE);
+    expect(screen.getByRole("alert")).toHaveTextContent(LINK_TEXTS[RESET_PASSWORD_PATH].replaced);
     expect(http.calls).toHaveLength(0);
     expectNoTokenInRoutes(result);
     http.script(CONFIRM, "hold");

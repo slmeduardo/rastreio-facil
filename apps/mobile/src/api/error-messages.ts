@@ -1,5 +1,4 @@
 import type { ApiErrorCode } from "@rastreio/shared";
-import { LINK_INVALID_MESSAGE } from "@/links/link-messages";
 import type { ClientError } from "./client";
 import { formatRetryAfter } from "./retry-after";
 
@@ -7,6 +6,13 @@ import { formatRetryAfter } from "./retry-after";
 export type MessageOverrides = Partial<Record<ApiErrorCode, string>>;
 
 const SOMETHING_WRONG = "Algo deu errado do nosso lado. Tente de novo.";
+
+/**
+ * `400 invalid_token`, owned here so `api/` imports nothing of `links/` (plan 0017: `links → api`);
+ * the link screens read it as `LINK_INVALID_MESSAGE`.
+ */
+export const INVALID_TOKEN_MESSAGE =
+  "Este link não vale mais: já foi usado, venceu ou veio incompleto. Peça um novo.";
 
 /**
  * The pt-BR text of an error (plan 0009, decision 5). Never includes what the user typed nor data
@@ -49,7 +55,7 @@ function defaultMessage(code: ApiErrorCode): string {
     case "too_many_attempts":
       return "Muitas tentativas. Tente de novo {wait}.";
     case "invalid_token":
-      return LINK_INVALID_MESSAGE; // one source with the link screens
+      return INVALID_TOKEN_MESSAGE; // one source with the link screens
     case "service_unavailable":
       return "O serviço está ocupado. Tente de novo em alguns segundos.";
     case "active_load":
