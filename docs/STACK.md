@@ -362,8 +362,8 @@ Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
 
 Base das telas de conta (plano 0009); login, sair e rotas protegidas (0010); cadastro, termos e
 navegação zerada na troca de conta (0011); base da sincronização entre abas (escopo da conta, porta
-`TabSync`, projeto jest web: 0012); sincronização entre abas (0013), links do e-mail (0014) e minha
-conta (0015) vêm depois.
+`TabSync`, projeto jest web: 0012); sincronização da sessão entre abas no web (0013); links do
+e-mail (0014) e minha conta (0015) vêm depois.
 
 - **URL da API:** `EXPO_PUBLIC_API_URL` (`apps/mobile/.env.example`; copiar para `.env.local`), lida
   estaticamente em `src/config/api-url.ts`. Só uma origem (sem caminho nem `/` no fim), `https://`
@@ -403,8 +403,8 @@ conta (0015) vêm depois.
   (importar sem página não quebra). Separada do `SessionStorage` (que só lê, grava e apaga), como o
   marcador de instalação. Com ela, `createCoalescedRunner(run, canRun)`
   (`coalesced-runner.ts`): rajadas viram no máximo uma releitura em andamento e uma na fila, nenhum
-  pedido se perde, `canRun` falso adia até `resume()`. **Ainda não ligadas ao store:** o 0013 faz a
-  sincronização.
+  pedido se perde, `canRun` falso (ou que lança) adia até `resume()`. **Ligadas ao store** (0013):
+  o `sessionStore` do app recebe o `tabSync` da plataforma (abaixo).
 - **`session-store`** (`src/features/auth/session-store.ts`): dono do token e do cliente, fora do
   React (as tarefas em segundo plano do 0018 usam o mesmo). `hydrate()` antes da primeira tela (a
   splash fica até lá); com sessão guardada abre entrado na hora e relê `/auth/me` em segundo plano:
@@ -424,7 +424,24 @@ conta (0015) vêm depois.
   `auth: { token: scope.token }` e `signal: scope.signal`, e confere `scope.signal.aborted` antes de
   cada etapa que não é pedido (navegar, gravar estado local). Depois de uma troca de conta a etapa
   seguinte não sai; se já saiu, vai com o token de A, e um `401` dela não encerra B. Primeiros
-  consumidores: 0015 e 0016. O `AuthProvider`
+  consumidores: 0015 e 0016. **Sincronização entre abas** (web, 0013; no nativo `tabSync` é
+  `null`): `signIn`, `logout`, `endSession` e o `hydrate` inteiro são **transições**
+  (`transitionsInFlight`); o `refreshUser` não é. O `hydrate()` assina o `tabSync` uma vez (um
+  `subscribe` que lança só deixa a aba sem sincronização), e cada aviso pede ao executor uma
+  releitura (`applyStoredSession`), que só roda sem transição em andamento. A releitura espera a
+  limpeza pendente, lê sem engolir erro (leitura que rejeita: nada muda, o próximo aviso tenta de
+  novo) e se descarta se a `generation` mudou ou uma transição começou no meio (pede outra para
+  depois). Depois: chave vazia com `signedIn` → `signedOut` **sem aviso e sem limpeza** (a outra aba
+  saiu, por "Sair" ou `401`; com `signedOut` o aviso atual fica); token diferente → adota com
+  `enter` **sem perguntar** e chama `refreshUser` em **toda** adoção (o valor relido pode ser
+  antigo, como na volta do bfcache; sem rede continua entrado); mesmo token e `user` diferente →
+  só o `user` (sem trocar o token: o escopo não aborta); mesmo `user` → nada (comparado pelo
+  `serializeSession`, sem lista de campos). **`endedToken`**: o token que esta aba encerrou, por
+  "Sair" ou por `401` (só quando não nulo; nunca limpo), nunca é adotado de novo, nem se a limpeza
+  do aparelho falhar. O `refreshUser` relê a sessão antes de gravar: se a leitura falha não grava,
+  e se o token guardado mudou pede a releitura em vez de sobrescrever outra aba. Duas abas entrando
+  ao mesmo tempo: vence a última escrita. `dispose()` desfaz a assinatura e a releitura na fila; só
+  os testes chamam. O `AuthProvider`
   (`auth-context.tsx`) só expõe o estado por `useSyncExternalStore`. O papel guardado escolhe a
   tela, nunca uma permissão: autorização é sempre da API.
 - **Limpeza local** (`src/features/auth/local-data.ts`): `clearLocalUserData({ scope })` roda todos
@@ -438,7 +455,10 @@ conta (0015) vêm depois.
   `expo-secure-store`, `expo-sqlite`, `expo-file-system`, `expo-task-manager` ou
   `@react-native-async-storage/async-storage` (por `import`, `require()` ou `import()`),
   `localStorage`, `sessionStorage`, `indexedDB` ou `document.cookie` sem estar ligado a um cleaner
-  ou à lista de exceções. A regex tem um teste com exemplos positivos e negativos.
+  ou à lista de exceções. A regex tem um teste com exemplos positivos e negativos. A adoção da
+  sessão de outra aba (0013) não roda **nenhum** cleaner: o mesmo teste exige que todo cleaner de
+  `LOCAL_DATA_CLEANERS`, de qualquer escopo, esteja em `ADOPTION_REVIEWED_CLEANERS` com o motivo
+  (um cleaner novo obriga a rever a adoção).
 - **Rotas** (`src/app/`, arquivos finos que apontam para `src/features/*`): `_layout.tsx` só desenha
   o `AppRoot` (`src/navigation/app-root.tsx`: `AuthProvider` > `SplashGate` > `StatusBar` +
   `RootNavigator`). O `RootNavigator` usa `Stack.Protected` por estado: `(app)` com
@@ -451,8 +471,13 @@ conta (0015) vêm depois.
   (`useNavigation("/")`, com o estado raiz completo: o roteador ignora `RESET` parcial) para
   `(app)` em `index` e desenha `null` até lá; depois, `<Stack key={user.id} />`. Resultado: caminho
   `/`, nada para "voltar", nenhum componente nem rota de A desenhado para B. A mesma conta (`signIn`
-  de novo, `refreshUser`) mantém rota e estado. O contrato vale para a pilha do app, não para o
-  histórico do navegador (o "avançar" do web fica para o 0013). Nomes de rota usados em ações ficam
+  de novo, `refreshUser`, o mesmo token relido de outra aba) mantém rota e estado. A adoção de
+  outra aba passa pelo mesmo reset. O contrato vale para a pilha do app, não para o histórico do
+  navegador: "voltar"/"avançar" restaura o snapshot de navegação guardado de A (rota, `params`,
+  pilha), mas com os componentes montados do zero para B; nenhum estado de componente de A pode
+  aparecer com B (critério do item E do 0012, conferido no roteiro manual 2 do 0013, em "Testes
+  manuais" do plano). Contrato para as rotas de recurso por id (0016 em diante; nenhuma existe hoje): a API responde
+  `404` à conta errada e a tela trata. Nomes de rota usados em ações ficam
   em `src/navigation/route-names.ts` (o `typedRoutes` não os confere). `(auth)/_layout.tsx` usa
   `unstable_settings.anchor = "login"` (o `initialRouteName` está obsoleto na SDK 58): `/signup`
   aberto direto fica com o login embaixo. Fora dos dois grupos, abertas com ou sem sessão: `/terms`
@@ -507,14 +532,26 @@ conta (0015) vêm depois.
   `web`; `pnpm test:web` só o `web`; 8 GB de RAM): `native` (preset `jest-expo`, iOS) com tudo menos
   `*.web.test.ts(x)`, e `web` (preset `jest-expo/web`, jsdom com `StorageEvent`,
   `PageTransitionEvent`, `window` e armazenamento do navegador de verdade) só com
-  `src/**/*.web.test.ts(x)`. No `web` só entram testes **sem** a Testing Library de React Native
-  (ela não desenha sobre o `react-native-web` no jsdom: "Text strings must be rendered within a
-  `<Text>`"). No `native`, os arquivos `.web.ts(x)` são importados pelo caminho explícito: o
+  `src/**/*.web.test.ts(x)` e `src/**/*.test.web.ts(x)` (os dois nomes; o `native` não casa com o
+  segundo). Nos testes `web` o relógio é real (`jest.useRealTimers()` no `beforeEach`: o jsdom
+  dispara o `storage` num timer do próprio Node, fora do relógio falso) e a espera é por
+  **condição** (`waitFor` ou um `waitForState(store, predicado)` com limite de 1 s); uma espera fixa
+  curta só antes de afirmar uma **ausência**, e depois de uma presença esperada. A **outra aba** é
+  um `iframe` sem `src`: outra janela da mesma origem, com o mesmo armazenamento e o `storage` das
+  escritas da principal (e vice-versa); criado por caso e removido no `afterEach`. No `web` a
+  Testing Library de React Native **não desenha nada** (ela não desenha sobre o `react-native-web`
+  no jsdom: "Text strings must be rendered within a `<Text>`"); o `waitFor` dela entra só como
+  espera. No `native`, os arquivos `.web.ts(x)` são importados pelo caminho explícito: o
   `form-screen.web.tsx` tem `form-screen-web.test.tsx` (sem DOM, o caso do Safari sem
   `requestSubmit`); o `<form>` de verdade só tem teste manual. Fakes de sessão em memória
-  (`memorySession` com falhas, escrita e leitura seguradas e contadores de leituras; `memoryOwner`)
-  num arquivo só: `src/test/memory-session.ts`. Telas pelas rotas de verdade:
-  `src/test/render-with-auth.tsx` (`createTestStore` em memória com `fetch` roteirizado;
+  (`memorySession` com falhas, escrita segurada, `holdNextRead()` que segura só a próxima leitura e
+  responde com o valor de quando ela começou, e contadores de leituras; `memoryOwner`) num arquivo
+  só: `src/test/memory-session.ts`. Com `{ tabs: true }` ganha a **outra aba** em memória:
+  `tabSync`, `listenerCount()` e `otherTab.write/clear/notify` (muda a memória sem passar pelo
+  `storage` desta aba e avisa, como o navegador; mesmo valor não avisa; `{ notify: false }` adia
+  até `notify()`, que também faz o papel do `pageshow`). Telas pelas rotas de verdade:
+  `src/test/render-with-auth.tsx` (`createTestStore` em memória com `fetch` roteirizado, e
+  `{ tabs: true }` para ouvir a outra aba; o `afterEach` faz `dispose` de todos os stores criados;
   `renderWithAuth` com `<AppRoot store>` como `_layout` no `renderRouter`). O `renderRouter` liga
   timers falsos: os testes esperam com `flush()`/`advance(ms)`, chamam o store de fora da tela com
   `fromOutside()`, e o `afterEach` volta aos timers reais.
