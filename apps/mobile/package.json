@@ -2,7 +2,7 @@
   "name": "@rastreio/mobile",
   "version": "1.0.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "./src/entry.ts",
   "scripts": {
     "start": "expo start --dev-client",
     "go": "expo start --go",
