@@ -11,6 +11,7 @@ import { noticeMessage } from "./login-screen";
 
 const HOME = /Conclua a carga e receba/;
 const LOGIN = "POST /auth/login";
+const STORE_FAILED_TEXT = "Não foi possível guardar a sessão neste aparelho. Tente de novo.";
 
 async function openLogin() {
   const t = createTestStore();
@@ -171,6 +172,19 @@ describe("LoginScreen: sending", () => {
     );
     expect(screen).toHavePathname("/login");
     expect(session.current()).toBeNull();
+  });
+
+  it("the store text goes away when the next submit starts (edge 16 of plan 0010)", async () => {
+    const { http, session } = await openLogin();
+    http.script(LOGIN, { status: 200, body: DRIVER_SESSION }, "hold");
+    session.storage.failWrite = true;
+    await fill("ana@example.com", "segredo-123");
+    await pressEnter();
+    expect(screen.getByRole("alert")).toHaveTextContent(STORE_FAILED_TEXT);
+    await pressEnter();
+    expect(button()).toHaveTextContent("Entrando…");
+    expect(screen.queryByText(STORE_FAILED_TEXT)).toBeNull();
+    expect(http.calls).toHaveLength(2);
   });
 });
 

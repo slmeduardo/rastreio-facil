@@ -48,3 +48,10 @@ export function fieldErrorsFromApi<F extends string>(
   }
   return errors;
 }
+
+/** The errors without `field`: editing a field clears only its own error. */
+export function withoutField<F extends string>(errors: FieldErrors<F>, field: F): FieldErrors<F> {
+  const rest = { ...errors };
+  delete rest[field];
+  return rest;
+}

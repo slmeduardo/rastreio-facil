@@ -5,6 +5,7 @@ import {
   type FieldMessages,
   fieldErrorsFrom,
   fieldErrorsFromApi,
+  withoutField,
 } from "./field-errors";
 
 const testMessages: FieldMessages<"a" | "b"> = {
@@ -39,6 +40,15 @@ describe("fieldErrorsFromApi", () => {
       email: "Digite um e-mail válido.",
       password: "Confira a senha.",
     });
+  });
+});
+
+describe("withoutField", () => {
+  it("removes only the field asked and keeps the input as it was", () => {
+    const errors = { a: "a text", b: "b text" };
+    expect(withoutField(errors, "a")).toEqual({ b: "b text" });
+    expect(withoutField(errors, "b")).toEqual({ a: "a text" });
+    expect(errors).toEqual({ a: "a text", b: "b text" });
   });
 });
 
