@@ -1,6 +1,6 @@
 # 0012 — Contas (app): base da sincronização entre abas (escopo da conta, porta `TabSync`, testes no jsdom)
 
-- **Status:** aprovado
+- **Status:** commitado
 - **Branch:** feat/web-tab-sync (empilhada sobre `feat/signup-screen`; o PR aponta para ela até o
   0011 entrar na `main`)
 - **Regras:** 3 (contas: uma sessão por conta, um papel; sair é sair), 2.6 (só o embarcador da carga
@@ -704,11 +704,175 @@ bfcache com "Sair" (security-privacy 2).
 
 ## Implementação
 
-(Preenchido pelo feature-implementer.)
+Implementado em 2026-12-06, só o escopo do 0012 (o "Contrato para o 0013" não foi implementado).
+Sem commits; os sete commits do plano ficam separáveis (estado intermediário de cada arquivo
+guardado fora do repositório pelo implementador).
+
+**Arquivos por commit**
+
+1. `docs: renumber plans after splitting the tab sync base`: renumeração +1 de `0013`–`0023` em
+   comentários e nomes de teste de 25 arquivos (`apps/api`, `apps/mobile`, `packages/shared`; fora
+   migrations) e em `docs/STACK.md`, onde as três menções ao 0012 como sincronização viraram 0013.
+   Uma passada só (regex com `+1`), então nada foi renumerado duas vezes. O `#d70015` de
+   `src/theme.ts` (cor) não é número de plano e ficou de fora. Também `docs/MVP.md` (já alterado com
+   o plano) e este plano.
+2. `test(mobile): share the in-memory session fakes`: `src/test/memory-session.ts` (novo:
+   `memorySession` com `failRead`, `failWrite`, `failClear`, `hold`/`openGates`,
+   `holdRead`/`openReads`, `readsInFlight()`, `maxReadsInFlight()`, `current()`; `memoryOwner`);
+   `src/test/render-with-auth.tsx` e `session-store.test.ts` importam daqui.
+3. `test(mobile): add a jsdom jest project for the web files`: `apps/mobile/package.json`
+   (`jest.projects` `native`/`web`, `test` um projeto por vez, `test:web`);
+   `src/components/form-screen.web.test.tsx` → `form-screen-web.test.tsx` (conteúdo igual; `mv`,
+   não `git mv`); `session-storage.web.test.ts` (novo, projeto `web`: os quatro casos movidos sobre o
+   armazenamento real do jsdom + "escrita desta aba não dispara `storage` no próprio `window`");
+   `session-storage.test.ts` (sai o `describe("web session storage")`).
+4. `refactor(mobile): route every token change through one helper`: `session-store.ts`
+   (`replaceToken`, `enter`, `leave`; `replaceToken` é o único que atribui `currentToken`);
+   `session-store.test.ts` (caso do `/auth/me` em voo antes de uma troca que falha).
+5. `feat(mobile): scope multi-step actions to the account that started them`: `session-store.ts`
+   (`AccountScope`, `accountScope()`, `AbortController` abortado e trocado pelo `replaceToken`, o
+   contrato no JSDoc do tipo); `api/client.ts` (`signal?` no `RequestBase`); `client.test.ts` e
+   `session-store.test.ts` (casos do escopo); `auth-context.test.tsx` (o store falso ganha
+   `accountScope: () => null`).
+6. `feat(mobile): add the tab sync port and the coalesced runner`: `tab-sync.ts`, `tab-sync.web.ts`,
+   `tab-sync.web.test.ts` (projeto `web`), `coalesced-runner.ts`, `coalesced-runner.test.ts`.
+7. `docs: describe the account scope, the tab sync port and the web test project`:
+   `docs/STACK.md` (cliente, `session-store`, "Sessão no aparelho", "Testes", linha de abertura do
+   "App") e este plano (esta seção e o `Status`).
+
+Tamanho: ~880 linhas acrescentadas e ~200 removidas em `apps/mobile` (inclui ~50 linhas mecânicas
+da renumeração e as 28 do teste renomeado), abaixo do teto.
+
+**Comandos e resultado**
+
+- `pnpm format`: "No fixes applied".
+- `pnpm check`: lint, typecheck e testes passaram (shared 5 arquivos, API 16 arquivos; mobile
+  `native` 20 suítes / 232 testes, depois `web` 2 suítes / 21 testes, um projeto por vez).
+- Banco não tocado (só comentários em `schema.ts` e o nome de um teste em `schema.int-spec.ts`):
+  nenhuma migration gerada; `pnpm test:db` não rodado. Nenhum servidor nem Postgres iniciado.
+
+**Desvios do plano**
+
+- `auth-context.test.tsx` (não listado em "Arquivos"): o store falso tipado como `SessionStore`
+  precisou do `accountScope` novo para o typecheck passar (uma linha).
+- `client.ts`: além de abortar o pedido em voo, uma resposta que chega **depois** do abort (um
+  `fetch` que ignora o `signal`) também devolve `network`, para o "abortado durante → `network`"
+  valer sempre; um `401` dela não chama `onSessionExpired`. Teste próprio em `client.test.ts`.
+- `pageEvents` estreita com um type guard (`candidate is PageEvents`), sem `as`, para devolver o
+  próprio objeto (o plano pede `toBe` no teste).
+- `memorySession`: `readsInFlight` e `maxReadsInFlight` são funções (`readsInFlight()`), como o
+  `current()`; uma leitura segurada responde com o valor do momento em que o portão abre.
+- Casos de teste a mais, dentro das decisões: `coalesced-runner.test.ts` cobre também `canRun`
+  virando falso durante uma execução e um `run` que lança de forma síncrona; `tab-sync.web.test.ts`
+  confere que `getEvents` só é lido na assinatura.
+
+**Itens "agora" da auditoria (aplicados em 2026-12-06, no commit 5):** o parâmetro de `failSignIn`
+virou `cleanupScope` (não sombreia mais o `AbortController` `scope`); `session-store.test.ts` ganhou
+"`accountScope()` é `null` no meio de um `signIn` (escrita segurada)" e "no meio de um `logout`
+(limpeza segurada)". Depois disso: `pnpm format` sem mudanças e `pnpm check` verde (mobile `native`
+20 suítes / 234 testes, depois `web` 2 suítes / 21 testes).
 
 ## Auditoria
 
-(Preenchido pelo implementation-auditor.)
+Auditado em 2026-12-06 sobre o working tree de `feat/web-tab-sync` (diff contra `HEAD`, sem
+commits), só o escopo do 0012. Rodado: `pnpm lint` (limpo), `pnpm --filter @rastreio/mobile
+typecheck` (limpo) e `pnpm --filter @rastreio/mobile test` (`native` 20 suítes / 232 testes, depois
+`web` 2 suítes / 21 testes). Banco não tocado; nenhum servidor iniciado.
+
+### Completude
+
+Item a item contra "Solução", "Arquivos" e "Plano de testes":
+
+- **Decisão 1 (porta `TabSync`):** feito como planejado. `tab-sync.ts` (`null`), `tab-sync.web.ts`
+  com `pageEvents` (type guard, sem `as`), `createTabSync` com `getEvents` lido na assinatura, um
+  listener só em `storage` e `pageshow`, filtro privado com `instanceof`. O texto não cita os
+  identificadores da guarda de armazenamento ("browser storage"). `SessionStorage` não mudou.
+- **Decisão 2 (gatilhos):** `storage` com `key === SESSION_KEY || key === null` e `pageshow` com
+  `persisted`; `newValue`/`oldValue` ignorados. Feito.
+- **Decisão 3 (executor):** `coalesced-runner.ts` igual ao desenho (guarda em `resume`, laço com
+  `try/catch` por execução e `running` em `try/finally`). Testes cobrem todos os casos da tabela e
+  dois a mais (`canRun` virando falso no meio; `run` que lança de forma síncrona).
+- **Decisão 4 (`replaceToken`/`enter`/`leave`):** `replaceToken` é de fato o único que atribui
+  `currentToken` (conferido no arquivo: as outras atribuições sumiram); usos em `hydrateOnce`,
+  `catch` do `hydrate`, `signIn` (começo e fim), `failSignIn`, `endSession` e `logout` batem com o
+  plano. Os testes antigos de `session-store.test.ts` só mudaram nos imports/fakes; o caso novo do
+  `/auth/me` antes de uma troca que falha existe.
+- **Decisão 5 (`accountScope()` + `signal`):** feito, com um acréscimo declarado nos desvios (a
+  resposta que chega **depois** do abort também vira `network`). O contrato está no JSDoc de
+  `AccountScope` e no STACK.md. Nenhuma tela usa ainda (conferido: `git grep "auth: "` em `src/`
+  só acha `auth-api.ts`).
+- **Decisão 6 (projetos jest):** `projects` `native`/`web`, `test` em sequência com `&&`,
+  `test:web`. O preset `jest-expo` nativo não define `testPathIgnorePatterns` (conferido no
+  `jest-preset.js`), então `["/node_modules/", "\\.web\\.test\\.tsx?$"]` mantém o padrão e
+  acrescenta o novo. O teste renomeado é byte a byte igual ao antigo (`diff` vazio). Os quatro casos
+  web saíram de `session-storage.test.ts` e foram para `session-storage.web.test.ts` sobre o
+  `window.localStorage` real, mais o caso "a própria aba não ouve".
+- **Decisão 7 (fakes):** `src/test/memory-session.ts` com tudo o que o plano lista; os dois
+  consumidores importam daqui.
+- **Decisão 8 (STACK.md):** cliente (`signal?`), `session-store` (`replaceToken`, escopo e
+  contrato), "Sessão no aparelho" (`TabSync`, executor, "ainda não ligadas"), "Testes" (dois
+  projetos, um por vez, o que vai para o `web`, `memory-session.ts`) e o nome novo do teste do
+  `FormScreen`. Feito.
+- **Commit 1 (renumeração):** 25 arquivos (o plano estimou 26), só comentários e nomes de teste
+  (conferido no diff de `apps/api`, `local-data.ts`, `session-storage.ts`); nenhuma menção velha
+  ao 0012 como sincronização sobrou em `apps`, `packages` e `docs/STACK.md`.
+- **CI:** o job `check` roda `pnpm check` → `turbo run test` → o script `test` do pacote, que roda
+  os dois projetos; um `native` vermelho para no `&&` e o comando sai com erro. Os dois projetos
+  rodam no CI.
+
+**Feito fora do plano:** a linha do `accountScope` no store falso de `auth-context.test.tsx`
+(necessária para o typecheck) e o descarte da resposta pós-abort no cliente. Ambos declarados e
+coerentes com a decisão 5.
+
+**Planejado e não feito:** nada do escopo do 0012. Observação de processo: o teste renomeado e os
+oito arquivos novos estão **não rastreados** (`mv`, não `git mv`); ao montar os sete commits, o
+`git add` precisa pegar a remoção e o arquivo novo juntos no commit 3 para o git registrar o rename.
+
+### Edge cases
+
+| Caso                                                                                                         | Resultado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Evidência                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Escopo capturado no meio de um `signIn` (depois do `replaceToken(null)`, antes do `enter`) ou de um `logout` | **Falha segura**: `accountScope()` devolve `null` (o `currentToken` já é `null`), a ação não faz nada                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `session-store.ts`, `accountScope: () => currentToken === null ? null : …`. **Sem teste** dessa janela (ver Notas) |
+| `401` de um pedido com escopo abortado: pode engolir uma expiração de verdade?                               | **Trata** no 0012. O `signal` só aborta no `replaceToken`; depois dele o token enviado (`scope.token`) nunca é o `currentToken`, porque toda troca do 0012 é para `null` ou para um token novo do servidor; o `onSessionExpired` já descartaria pelo `sentToken !== currentToken`. O único jeito de engolir seria um `replaceToken` com o **mesmo** token, que o 0012 não faz; o passo 5 do contrato do 0013 (mesmo token → só `setState` do `user`) mantém isso. Mesmo se acontecer, falha segura: o próximo pedido com o token expirado recebe outro `401` e encerra | `client.ts` (checagem pós-`finally` antes do bloco do `401`); `session-store.ts:133-138`                           |
+| `signal` junto com `auth: true` (token lido no envio, não `scope.token`)                                     | **Trata**: entre o `getToken()` e o pré-teste não há `await`; se o token mudou, o `signal` já está abortado e o pedido não sai                                                                                                                                                                                                                                                                                                                                                                                                                                         | `client.ts`, pré-teste e `sentToken` na mesma volta síncrona                                                       |
+| Abort durante o `response.text()`                                                                            | **Trata**: o `controller` interno aborta o corpo, o `catch` devolve `network`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `client.ts`                                                                                                        |
+| Pedido de **escrita** que o servidor já gravou e cuja resposta chega depois do abort                         | **Falha segura, mas ambígua**: volta `network`, embora a escrita de A tenha acontecido (na conta de A, correta). Hoje sem consumidor; no 0016 (carga, Pix) um `network` não pode ser lido como "não aconteceu"                                                                                                                                                                                                                                                                                                                                                         | `client.ts`; não está no contrato do `AccountScope`                                                                |
+| Vazamento de listeners                                                                                       | **Trata**: o listener `abort` sai no `finally` (teste "keeps no listener"); o pré-teste volta antes de registrar; o `AbortController` antigo do escopo é largado a cada troca e só fica vivo enquanto alguma ação guarda o `signal`                                                                                                                                                                                                                                                                                                                                    | `client.ts`, `client.test.ts`, `replaceToken`                                                                      |
+| `failSignIn(scope: CleanupScope)` com o mesmo nome do `scope` do `AbortController`                           | **Trata** (o `replaceToken` fecha sobre o `scope` de fora; teste "a failed sign-in aborts the previous scope" passa), mas é sombreamento: quem editar o `failSignIn` lê `scope` como outra coisa. O TS pegaria um `scope.abort()` ali (é uma união de strings)                                                                                                                                                                                                                                                                                                         | `session-store.ts`, `failSignIn`                                                                                   |
+| Duas chamadas síncronas de `request()` no executor                                                           | **Trata**: `running = true` acontece antes do primeiro `await` do `loop`, a segunda só marca `pending`                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `coalesced-runner.ts`                                                                                              |
+| `run` que chama `request()` de dentro                                                                        | **Trata**: só marca `pending`; o laço roda de novo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `coalesced-runner.ts`                                                                                              |
+| `canRun()` que lança                                                                                         | **Quebra levemente**: dentro do `loop` vira rejeição não tratada (`void loop()`), dentro de `resume` sobe para quem chamou `request()`. O `canRun` do 0013 é `transitionsInFlight === 0`, não lança                                                                                                                                                                                                                                                                                                                                                                    | `coalesced-runner.ts`                                                                                              |
+| `cancel()` com execução em andamento e depois `request()`                                                    | **Trata**: o laço em andamento pega o novo `pending`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `coalesced-runner.ts`                                                                                              |
+| Importar `tab-sync.web.ts` sem `window` (renderização estática)                                              | **Trata**: `getEvents` só na assinatura; `pageEvents(undefined)` → `null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | teste "getEvents só é lido na assinatura"                                                                          |
+| Armazenamento desativado / Safari privado antigo                                                             | **Falha segura**: nenhum evento chega, a aba só fica sem sincronizar                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | decisão 2                                                                                                          |
+| `localStorage.clear()` noutra aba (`key: null`)                                                              | **Trata**: relê                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `tab-sync.web.test.ts`                                                                                             |
+| "A própria aba não ouve a própria escrita"                                                                   | **Prova só o jsdom**: o jsdom filtra a própria janela (`Storage-impl.js:23-24`, `.filter(target => target !== this._associatedWindow)`), então o teste passaria também se o jsdom nunca disparasse `storage`. Não há controle positivo (uma segunda janela que ouve)                                                                                                                                                                                                                                                                                                   | `session-storage.web.test.ts`                                                                                      |
+| Teste web com o nome no padrão do `jest-expo` (`x.test.web.ts`) ou em `__tests__`                            | **Quebra silenciosa**: o `testMatch` do projeto `web` substitui o do preset (que aceita `*.test.web.ts`), e o `testMatch` padrão do `native` não casa com `.web.ts` no fim: o arquivo não roda em nenhum dos dois, sem erro                                                                                                                                                                                                                                                                                                                                            | `package.json`; `jest-expo/web/jest-preset` lista `**/?(*.)+(spec                                                  | test).web.[jt]s?(x)` |
+| `jest <arquivo>` direto (fora do script)                                                                     | Roda os dois projetos juntos (mais memória), mas só os que casam; sem efeito no CI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `package.json`                                                                                                     |
+| Regra `[A CONFIRMAR]` (recarregar na troca)                                                                  | Não se aplica ao 0012 (decide o 0013)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Em aberto 1                                                                                                        |
+| Fuso, limites numéricos, offline                                                                             | Nada aqui depende de rede nem de hora; o pré-teste do `signal` não toca a rede                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | —                                                                                                                  |
+
+### Notas
+
+| Aspecto                         | Nota | O que falta para 10                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Agora ou depois                                                                                                                                                                                            |
+| ------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Corretude das regras de negócio | 9    | Dizer no contrato do `AccountScope` (JSDoc e STACK.md) que `network` de um pedido abortado **não** quer dizer "não gravou": uma escrita pode ter sido aceita pela API antes do abort (na conta certa, a de A). Quem usar o escopo para escrita com efeito de cobrança precisa de chave de idempotência ou de reconsulta                                                                                                                                                                   | Depois (0016, primeiro consumidor de escrita com escopo; hoje nenhuma tela usa)                                                                                                                            |
+| Modelagem / design              | 9    | Renomear o parâmetro `scope` de `failSignIn` (ex.: `cleanupScope`) para não sombrear o `AbortController` `scope` introduzido neste PR                                                                                                                                                                                                                                                                                                                                                     | Agora (uma linha, no commit 4/5 que criou o conflito de nomes; barato e evita leitura errada no 0013, que mexe nesse trecho)                                                                               |
+| Legibilidade                    | 9    | O mesmo sombreamento acima; o resto (comentários curtos e no lugar do "porquê", `replaceToken` documentado) está bom                                                                                                                                                                                                                                                                                                                                                                      | Agora (mesmo item)                                                                                                                                                                                         |
+| Testes                          | 8    | (a) Teste de que `accountScope()` é `null` durante um `signIn` em andamento (com `hold`/`pendingCleanup`) e durante um `logout` em andamento: é a garantia "`null` → não faz nada" no meio da troca, hoje só por leitura do código. (b) Controle positivo do "a própria aba não ouve": uma segunda janela jsdom da mesma origem ouve a escrita, para o teste não passar no vazio. (c) `holdRead`, `readsInFlight` e `maxReadsInFlight` do fake ainda não são exercitados por nenhum teste | (a) Agora (barato, protege a regra 2.6/4 que motiva o PR). (b) Depois (premissa do 0013; o 0013 tem o roteiro manual entre abas). (c) Depois (o 0013 é o consumidor e vai exercitá-los)                    |
+| Escalabilidade                  | 10   | — Um listener por pedido, removido no `finally`; executor limita rajadas a uma execução em andamento e uma na fila; nada em laço ou por tempo                                                                                                                                                                                                                                                                                                                                             | —                                                                                                                                                                                                          |
+| Segurança / privacidade         | 9    | (a) O item de idempotência da linha de corretude. (b) No 0013, teste explícito de que reler a **mesma** sessão (mesmo token) não chama `replaceToken` (senão o escopo aborta à toa e um `401` real fica para o pedido seguinte); já previsto no passo 5 do contrato, falta só nomear esse efeito                                                                                                                                                                                          | Depois (0016 e 0013, respectivamente)                                                                                                                                                                      |
+| Manutenibilidade                | 8    | (a) `testMatch` do `web` aceitar também `*.test.web.ts(x)` (ou o `native` ignorar esse padrão e um teste de guarda falhar se existir arquivo nesse formato), para nenhum teste ficar fora dos dois projetos em silêncio. (b) `canRun` que lança no executor: envolver no `try` do laço ou documentar que não pode lançar. (c) Registrar o rename com `git add` da remoção e do arquivo novo no mesmo commit                                                                               | (a) Depois (barato, mas só morde quando alguém criar um teste web com outro padrão; o 0013 é o próximo a criar). (b) Depois (o único `canRun` previsto não lança). (c) Agora (processo de commit deste PR) |
+| Documentação                    | 9    | O ponto do `network` ambíguo para escrita (corretude); o resto do STACK.md cobre a decisão 8 inteira                                                                                                                                                                                                                                                                                                                                                                                      | Depois (junto com o 0016)                                                                                                                                                                                  |
+
+**Itens "agora":**
+
+1. Renomear o parâmetro `scope` de `failSignIn` em `session-store.ts` (sombreia o
+   `AbortController` `scope`).
+2. Teste de `accountScope() === null` no meio de um `signIn` e de um `logout` em andamento, em
+   `session-store.test.ts`.
+3. Ao commitar, adicionar a remoção de `form-screen.web.test.tsx` e o `form-screen-web.test.tsx`
+   no mesmo commit (3), e os oito arquivos não rastreados nos commits certos.
 
 ## Testes manuais
 
