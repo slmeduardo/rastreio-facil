@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
 import {
@@ -197,6 +198,26 @@ describe("LoginScreen: signup link", () => {
     await flush();
     expect(screen).toHavePathname("/signup");
     expect(router.canGoBack()).toBe(true);
+  });
+});
+
+describe("LoginScreen: forgot password link (plan 0016)", () => {
+  it("opens /forgot-password empty and without params; back returns the login as typed", async () => {
+    const { result } = await openLogin();
+    await fireEvent.changeText(screen.getByLabelText("E-mail"), DRIVER.email);
+    await fireEvent.press(screen.getByText("Esqueci a senha"));
+    await flush();
+    expect(screen).toHavePathname("/forgot-password");
+    expect(screen).toHaveSearchParams({});
+    expect(JSON.stringify(result.getRouterState())).not.toContain(DRIVER.email);
+    expect(screen.getByLabelText("E-mail")).toHaveDisplayValue("");
+    expect(router.canGoBack()).toBe(true);
+    await act(async () => {
+      router.back();
+    });
+    await flush();
+    expect(screen).toHavePathname("/login");
+    expect(screen.getByLabelText("E-mail")).toHaveDisplayValue(DRIVER.email);
   });
 });
 

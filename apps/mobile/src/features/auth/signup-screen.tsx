@@ -183,9 +183,14 @@ export function SignupScreen() {
       </View>
       <FormAlert message={general} />
       {emailTaken ? (
-        <Link href="/login" dismissTo style={linkStyle}>
-          <Text>Ir para o login</Text>
-        </Link>
+        <>
+          <Link href="/login" dismissTo style={linkStyle}>
+            <Text>Ir para o login</Text>
+          </Link>
+          <Link href="/forgot-password" style={linkStyle}>
+            <Text>Esqueci a senha</Text>
+          </Link>
+        </>
       ) : null}
       <SubmitButton
         label="Criar conta"
