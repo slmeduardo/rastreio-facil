@@ -10,6 +10,7 @@ const REQUIRED = {
   DATABASE_URL,
   MAIL_TRANSPORT: "console",
   PIX_PROVIDER: "fake",
+  GEOCODER: "fake",
   NODE_ENV: "development",
 };
 const TERMS_PUBLISHED = "2027-01-01";
@@ -27,6 +28,7 @@ function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "c
     APP_URL: "https://app.test",
     MAIL_TRANSPORT: mailTransport,
     PIX_PROVIDER: "fake",
+    GEOCODER: "fake",
     SUPPORT_EMAIL,
   };
 }
@@ -394,6 +396,7 @@ describe("readBootEnv", () => {
       APP_URL: "http://localhost:8081",
       MAIL_TRANSPORT: "console",
       PIX_PROVIDER: "fake",
+      GEOCODER: "fake",
     });
   });
 

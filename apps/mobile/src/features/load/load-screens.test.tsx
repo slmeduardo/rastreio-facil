@@ -1,0 +1,101 @@
+import type { Load, LoadQuote } from "@rastreio/shared";
+import { fireEvent, screen } from "expo-router/testing-library";
+import {
+  advance,
+  createTestStore,
+  flush,
+  renderWithAuth,
+  SHIPPER_SESSION,
+} from "@/test/render-with-auth";
+import { LOAD_POLL_MS } from "./load-screen";
+import { CREATION_UNCONFIRMED } from "./new-load-screen";
+
+const PICKUP = { label: "Avenida Paulista, 1000", lat: -23.5, lng: -46.6 };
+const DROPOFF = { label: "Porto de Santos", lat: -23.9, lng: -46.3 };
+const QUOTE: LoadQuote = {
+  priceCents: 1500,
+  creditBalanceCents: 0,
+  creditAppliedCents: 0,
+  pixBaseCents: 1500,
+  pixFeeCents: 15,
+  pixTotalCents: 1515,
+};
+const LOAD: Load = {
+  id: "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+  status: "awaiting_payment",
+  outcome: null,
+  priceCents: 1500,
+  creditAppliedCents: 0,
+  pickup: { address: PICKUP.label, lat: PICKUP.lat, lng: PICKUP.lng },
+  dropoff: { address: DROPOFF.label, lat: DROPOFF.lat, lng: DROPOFF.lng },
+  createdAt: "2026-12-07T12:00:00.000Z",
+  paidAt: null,
+  pix: {
+    status: "pending",
+    baseCents: 1500,
+    feeCents: 15,
+    totalCents: 1515,
+    copyPasteCode: "000201-fake-code",
+    expiresAt: "2026-12-07T12:30:00.000Z",
+  },
+};
+
+async function press(name: string): Promise<void> {
+  await fireEvent.press(screen.getByRole("button", { name }));
+  await flush();
+}
+
+async function pick(label: "Coleta" | "Entrega", place: string): Promise<void> {
+  await fireEvent.changeText(screen.getByLabelText(label), place);
+  await press(`Buscar ${label.toLowerCase()}`);
+  await press(place);
+}
+
+describe("new load", () => {
+  it("shows the price before paying and repeats the requestId on an unknown outcome", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    for (const place of [PICKUP, DROPOFF]) {
+      http.script(`GET /places/search?q=${encodeURIComponent(place.label)}`, {
+        status: 200,
+        body: { places: [place] },
+      });
+    }
+    http.script("GET /loads/quote", { status: 200, body: QUOTE });
+    http.script("POST /loads", "network", { status: 201, body: LOAD });
+    http.script(`GET /loads/${LOAD.id}`, { status: 200, body: LOAD });
+    await renderWithAuth(store, { initialUrl: "/loads/new" });
+
+    await pick("Coleta", PICKUP.label);
+    await pick("Entrega", DROPOFF.label);
+    expect(screen.getByText(/Total no Pix: R\$\s15,15/)).toBeOnTheScreen();
+    expect(http.callsTo("POST /loads")).toHaveLength(0);
+
+    await press("Gerar Pix");
+    expect(screen.getByRole("alert")).toHaveTextContent(CREATION_UNCONFIRMED);
+    await press("Gerar Pix");
+
+    const bodies = http.callsTo("POST /loads").map((call) => JSON.parse(call.init.body ?? ""));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].requestId).toBe(bodies[0].requestId);
+    expect(bodies[0].expectedPixTotalCents).toBe(1515);
+    expect(screen).toHavePathname(`/loads/${LOAD.id}`);
+  });
+});
+
+describe("load screen", () => {
+  it("shows the Pix and updates the situation by itself", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    const paid: Load = { ...LOAD, status: "paid", paidAt: "2026-12-07T12:05:00.000Z" };
+    http.script(`GET /loads/${LOAD.id}`, { status: 200, body: LOAD }, { status: 200, body: paid });
+    await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
+    expect(screen.getByText("Aguardando pagamento")).toBeOnTheScreen();
+    expect(screen.getByText("000201-fake-code")).toBeOnTheScreen();
+    expect(screen.getByText(/^Pague até /)).toBeOnTheScreen();
+
+    await advance(LOAD_POLL_MS);
+    expect(screen.getByText("Paga")).toBeOnTheScreen();
+    expect(screen.queryByText("000201-fake-code")).toBeNull();
+    await advance(LOAD_POLL_MS);
+    expect(http.callsTo(`GET /loads/${LOAD.id}`)).toHaveLength(2);
+  });
+});
