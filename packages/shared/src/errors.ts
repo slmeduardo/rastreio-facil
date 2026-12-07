@@ -3,7 +3,7 @@ import { ACCOUNT_DELETION_BLOCKING_STATUSES, type AccountDeletionBlockingStatus 
 
 /**
  * Stable error codes returned by every API error response. The app translates them to pt-BR.
- * Later plans append codes here (0006 and 0016 append theirs).
+ * Later plans append codes here (0006 and 0017 append theirs).
  */
 export const API_ERROR_CODES = [
   "invalid_body",

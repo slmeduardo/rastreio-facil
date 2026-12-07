@@ -70,18 +70,19 @@ e do rastreio; tarefas grandes ainda podem ser divididas.
 | 0009  | Contas (app): base das telas (URL da API, cliente tipado, sessão no aparelho)                               | 0007, 0008                                 |
 | 0010  | Contas (app): mensagens de erro, rotas protegidas, login e sair                                             | 0009                                       |
 | 0011  | Contas (app): cadastro (papel e aceite dos termos) e navegação zerada na troca de conta                     | 0010                                       |
-| 0012  | Contas (app): sincronização da sessão entre abas no web                                                     | 0011                                       |
-| 0013  | Contas (app): links do e-mail (esqueci a senha, nova senha, confirmar e-mail)                               | 0012                                       |
-| 0014  | Contas (app): minha conta (pedido de verificação) e excluir conta                                           | 0013                                       |
-| 0015  | Criar carga e pagar por Pix (inclui a escolha do provedor)                                                  | 0014                                       |
-| 0016  | Código, vínculo e cancelamento (com crédito)                                                                | 0015                                       |
-| 0017  | Rastreio no app: consentimento, início, segundo plano, fila offline                                         | 0016 e a escolha da biblioteca de rastreio |
-| 0018  | Recebimento dos pontos na API e mapa do embarcador                                                          | 0017                                       |
-| 0019  | Canhoto e "Encerrar carga"                                                                                  | 0018                                       |
-| 0020  | Fechamento: cobertura e desfecho                                                                            | 0019                                       |
-| 0021  | Carteira e saque                                                                                            | 0020                                       |
-| 0022  | Rotinas de expiração e expurgo                                                                              | 0016, 0020                                 |
-| 0023  | Termos, privacidade e lojas (EAS); Associated Domains e asset links ("salvar senha") `[A CONFIRMAR na doc]` | todos                                      |
+| 0012  | Contas (app): base da sincronização entre abas (escopo da conta, porta `TabSync`, projeto jest web)         | 0011                                       |
+| 0013  | Contas (app): sincronização da sessão entre abas no web                                                     | 0012                                       |
+| 0014  | Contas (app): links do e-mail (esqueci a senha, nova senha, confirmar e-mail)                               | 0013                                       |
+| 0015  | Contas (app): minha conta (pedido de verificação) e excluir conta                                           | 0014                                       |
+| 0016  | Criar carga e pagar por Pix (inclui a escolha do provedor)                                                  | 0015                                       |
+| 0017  | Código, vínculo e cancelamento (com crédito)                                                                | 0016                                       |
+| 0018  | Rastreio no app: consentimento, início, segundo plano, fila offline                                         | 0017 e a escolha da biblioteca de rastreio |
+| 0019  | Recebimento dos pontos na API e mapa do embarcador                                                          | 0018                                       |
+| 0020  | Canhoto e "Encerrar carga"                                                                                  | 0019                                       |
+| 0021  | Fechamento: cobertura e desfecho                                                                            | 0020                                       |
+| 0022  | Carteira e saque                                                                                            | 0021                                       |
+| 0023  | Rotinas de expiração e expurgo                                                                              | 0017, 0021                                 |
+| 0024  | Termos, privacidade e lojas (EAS); Associated Domains e asset links ("salvar senha") `[A CONFIRMAR na doc]` | todos                                      |
 
 O bloco 1 (Contas) foi dividido em 0003–0008: o plano 0003 separou as partes (ver "Divisão" lá), o
 0004 separou recuperação de senha e verificação de e-mail num plano próprio, e o 0005 dividiu esse
@@ -102,23 +103,28 @@ lojas 0021 → **0022**. O 0011 separou a sincronização entre abas num plano p
 0011), empurrando mais uma posição a partir do 0012: abas **0012**; links do e-mail 0012 → **0013**;
 minha conta 0013 → **0014**; Pix 0014 → **0015**; código 0015 → **0016**; rastreio no app 0016 →
 **0017**; pontos e mapa 0017 → **0018**; canhoto 0018 → **0019**; fechamento 0019 → **0020**;
-carteira 0020 → **0021**; rotinas 0021 → **0022**; termos e lojas 0022 → **0023**. Os planos 0001 a
-0010 citam a numeração anterior; vale a tabela acima.
+carteira 0020 → **0021**; rotinas 0021 → **0022**; termos e lojas 0022 → **0023**. O 0012 separou a
+base (escopo da conta, porta `TabSync`, projeto jest web) da sincronização em si (ver "Divisão" do
+0012), empurrando mais uma posição a partir do 0013: sincronização **0013**; links do e-mail 0013 →
+**0014**; minha conta 0014 → **0015**; Pix 0015 → **0016**; código 0016 → **0017**; rastreio no app
+0017 → **0018**; pontos e mapa 0018 → **0019**; canhoto 0019 → **0020**; fechamento 0020 → **0021**;
+carteira 0021 → **0022**; rotinas 0022 → **0023**; termos e lojas 0023 → **0024**. Os planos 0001 a
+0011 citam a numeração anterior; vale a tabela acima.
 
 ## Decisões para o usuário
 
-Antes de começar o 0015, precisamos destas respostas (padrão proposto entre parênteses):
+Antes de começar o 0016, precisamos destas respostas (padrão proposto entre parênteses):
 
-1. **Provedor de Pix** (decidir no 0015, comparando taxa de entrada, de saque e webhook).
-2. **Biblioteca de rastreio em segundo plano** (decidir no 0017; `expo-location` + `expo-task-manager`
+1. **Provedor de Pix** (decidir no 0016, comparando taxa de entrada, de saque e webhook).
+2. **Biblioteca de rastreio em segundo plano** (decidir no 0018; `expo-location` + `expo-task-manager`
    até que um teste em aparelho real mostre que não basta).
 3. **Itens [A CONFIRMAR] da seção 15** (usar os padrões propostos lá: mínimo de saque R$ 14,
    carência de 7 dias, 96 h para entrega não comprovada, CPF no primeiro saque).
 4. **Telas do embarcador no Expo web** em vez de Next.js (sim).
 5. **Consulta jurídica e contábil** dos riscos 1, 3 e 4 da seção 14 antes de receber dinheiro real
-   (sim, antes do 0015 ir para produção).
-6. **Carência antifraude depois de uma troca de senha por link** (regra 11; decidir no 0015, aplicar no
-   0015 e no 0021): cadastrar ou alterar a chave Pix e sacar ficam bloqueados por um tempo depois de
+   (sim, antes do 0016 ir para produção).
+6. **Carência antifraude depois de uma troca de senha por link** (regra 11; decidir no 0016, aplicar no
+   0016 e no 0022): cadastrar ou alterar a chave Pix e sacar ficam bloqueados por um tempo depois de
    `users.password_changed_at`, gravada pelo 0005 (24 h, `[A CONFIRMAR]`).
 
 ## Pré-requisitos do primeiro deploy
@@ -153,7 +159,7 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       dos logs do provedor. Se o provedor gerenciado não permitir algum ajuste, retenção curta.
 - [ ] `UV_THREADPOOL_SIZE` decidido medindo no servidor (padrão 4; se subir o teto do hash, definir no
       ambiente do processo, no script `start` ou Dockerfile, e não no código).
-- [ ] Termos e política de privacidade publicados (plano **0023**) e `CURRENT_TERMS_VERSION` diferente
+- [ ] Termos e política de privacidade publicados (plano **0024**) e `CURRENT_TERMS_VERSION` diferente
       de `"draft"` (a API se recusa a subir em produção sem isso).
 - [ ] `NODE_ENV=production` no ambiente do processo, conferido no deploy real. Sem ele a API não exige
       `THROTTLE_KEY_SECRET` (gera um segredo aleatório por processo, e os contadores recomeçam a cada
@@ -165,7 +171,7 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
     'self'; script-src 'self'; connect-src 'self' <API_ORIGIN>; img-src 'self' data:; style-src 'self'
     'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
       (`'unsafe-inline'` em estilos porque o `react-native-web` injeta `<style>`) e `Referrer-Policy:
-    no-referrer`, validados com `npx expo export -p web` (plano 0013). Nenhum script de terceiros no
+    no-referrer`, validados com `npx expo export -p web` (plano 0014). Nenhum script de terceiros no
       site; o primeiro que entrar reabre a decisão do cookie `HttpOnly`.
 - [ ] `SUPPORT_EMAIL` com uma caixa **monitorada** (a API não sobe em produção sem ele): é o endereço
       que o aviso de exclusão de conta dá a quem não pediu a exclusão (plano 0008).
