@@ -1,4 +1,4 @@
-import { RESET_PASSWORD_PATH } from "@rastreio/shared";
+import { RESET_PASSWORD_PATH, VERIFY_EMAIL_PATH } from "@rastreio/shared";
 import { type Href, router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
 import { useState } from "react";
@@ -17,7 +17,7 @@ import {
   SHIPPER,
   SHIPPER_SESSION,
 } from "@/test/render-with-auth";
-import { RESET_PASSWORD_ROUTE } from "./route-names";
+import { RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE } from "./route-names";
 
 const HOME = /Conclua a carga e receba/;
 const SHIPPER_HOME = "As telas do embarcador ficam no site.";
@@ -371,6 +371,23 @@ describe("another tab (plan 0013)", () => {
         recorded.unsubscribe();
       }
     });
+  });
+});
+
+describe("/verify-email (plan 0017)", () => {
+  it("the route name is the shared path without the slash", () => {
+    expect(`/${VERIFY_EMAIL_ROUTE}`).toBe(VERIFY_EMAIL_PATH);
+  });
+
+  // The header is not drawn by `renderRouter` (see /reset-password below): the route opens the
+  // real screen, and its title is checked by hand.
+  it("opens the screen, not the not-found one", async () => {
+    const { store } = createTestStore();
+    await renderWithAuth(store, { initialUrl: VERIFY_EMAIL_PATH });
+    expect(screen).toHavePathname(VERIFY_EMAIL_PATH);
+    expect(screen.getByText(noLinkMessage("ios", VERIFY_EMAIL_PATH))).toBeOnTheScreen();
+    await captureLink(VERIFY_EMAIL_PATH, "l".repeat(43));
+    expect(screen.getByRole("button", { name: "Confirmar e-mail" })).toBeOnTheScreen();
   });
 });
 

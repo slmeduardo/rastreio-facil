@@ -1,6 +1,7 @@
 import {
   type AuthResponse,
   authResponseSchema,
+  type EmailVerificationConfirm,
   type LoginRequest,
   type MeResponse,
   meResponseSchema,
@@ -75,6 +76,23 @@ export function requestEmailVerification(
     response: null,
     auth: { token: scope.token },
     signal: scope.signal,
+  });
+}
+
+/**
+ * Confirms the email of a link (plan 0017): a `204`. Public: the link's token is the credential, so
+ * it never goes with `Authorization`, also signed in.
+ */
+export function confirmEmailVerification(
+  api: ApiClient,
+  body: EmailVerificationConfirm,
+): Promise<ApiResult<undefined>> {
+  return api.request({
+    method: "POST",
+    path: "/auth/email-verification/confirm",
+    body,
+    response: null,
+    auth: false,
   });
 }
 
