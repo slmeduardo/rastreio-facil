@@ -38,6 +38,7 @@ function fakeStore() {
     getToken: () => null,
     accountScope: () => null,
     api: { request: jest.fn() },
+    dispose: () => {},
   };
   const set = (next: AuthState) => {
     state = next;

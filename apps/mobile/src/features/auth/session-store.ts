@@ -3,6 +3,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import * as authApi from "@/api/auth-api";
 import { type ApiClient, createApiClient, type FetchLike } from "@/api/client";
 import { API_BASE_URL } from "@/config/api-url";
+import { createCoalescedRunner } from "./coalesced-runner";
 import { type InstallMarker, installMarker } from "./install-marker";
 import {
   type CleanupScope,
@@ -10,6 +11,7 @@ import {
   LOCAL_DATA_CLEANERS,
   type LocalDataCleaner,
 } from "./local-data";
+import { serializeSession } from "./session-format";
 import {
   type AccountOwnerStorage,
   accountOwner,
@@ -17,6 +19,7 @@ import {
   type SessionStorage,
   type StoredSession,
 } from "./session-storage";
+import { type TabSync, tabSync } from "./tab-sync";
 
 /** Why the session ended, shown by the login screen. Plan 0015 adds "account_deleted". */
 export type SessionEndNotice = "session_expired";
@@ -55,6 +58,8 @@ export type SessionStore = {
   accountScope(): AccountScope | null;
   /** The single API client: same token and same "session expired" path for screens and tasks. */
   api: ApiClient;
+  /** Stops hearing other tabs and drops a queued re-read. Only tests call it. */
+  dispose(): void;
 };
 
 export type SessionStoreOptions = {
@@ -64,12 +69,20 @@ export type SessionStoreOptions = {
   fetch: FetchLike;
   baseUrl: string;
   installMarker: InstallMarker;
+  /** Web: hears other tabs (plan 0013). Native and most tests: absent or `null`. */
+  tabSync?: TabSync | null;
 };
 
 /** A `401` keeps the account data (resumed by the same account); plan 0015 maps its notice. */
 const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
   session_expired: "credential",
 };
+
+/** Same user for the stored format: no hand-written field list (smells 6 of plan 0012). */
+function sameUser(a: AuthUser, b: AuthUser): boolean {
+  const token = "x".repeat(43); // any valid token: only the user part differs
+  return serializeSession({ token, user: a }) === serializeSession({ token, user: b });
+}
 
 /**
  * Owner of the session outside React: the background tasks of plan 0018 run without the tree and
@@ -79,6 +92,10 @@ const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
  * sign-in over another account's session). AccountStack then starts the signed-in area over:
  * its components (mounted again) and its navigation (back to "/"). Any in-memory cache per account
  * (from plan 0016 on) must also be reset when `user.id` changes, not only on signedOut.
+ *
+ * On the web another tab may sign in or out (plan 0013): `tabSync` asks for a re-read of the stored
+ * session, which runs only between local transitions (sign-in, logout, session end, hydrate) and
+ * adopts what it finds, without asking and without a notice. The last write wins.
  */
 export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const { storage, cleaners } = options;
@@ -94,6 +111,24 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   // A sign-in waits for a cleanup still running, so it never wipes the session it just wrote.
   let pendingCleanup: Promise<unknown> = Promise.resolve();
   const listeners = new Set<() => void>();
+  // Sign-ins, logouts, session ends and the hydrate running now: a re-read waits for them.
+  let transitionsInFlight = 0;
+  // The token this tab ended (logout or 401): a re-read never adopts it again (contract G).
+  let endedToken: string | null = null;
+  let unsubscribeTabs: () => void = () => {};
+  const runner = createCoalescedRunner(applyStoredSession, () => transitionsInFlight === 0);
+
+  async function inTransition<T>(run: () => Promise<T>): Promise<T> {
+    transitionsInFlight += 1;
+    try {
+      return await run();
+    } finally {
+      transitionsInFlight -= 1;
+      if (transitionsInFlight === 0) {
+        runner.resume(); // a re-read asked for meanwhile runs after the final state
+      }
+    }
+  }
 
   function setState(next: AuthState): void {
     state = next;
@@ -162,11 +197,58 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   }
 
   function hydrate(): Promise<void> {
-    hydration ??= hydrateOnce().catch(() => {
-      // Never stay in "loading".
-      leave(null);
-    });
+    if (hydration === null) {
+      try {
+        unsubscribeTabs = options.tabSync?.subscribe(() => runner.request()) ?? (() => {});
+      } catch {
+        // No sync in this tab; the session itself still opens.
+      }
+      hydration = inTransition(() =>
+        hydrateOnce().catch(() => {
+          // Never stay in "loading".
+          leave(null);
+        }),
+      );
+    }
     return hydration;
+  }
+
+  /**
+   * Another tab may have changed the stored session (or this page is back from the bfcache): adopt
+   * what is stored now. Runs through the runner, never during a local transition.
+   */
+  async function applyStoredSession(): Promise<void> {
+    const startedAt = generation;
+    await pendingCleanup;
+    const stored = await storage.read(); // rejects → the runner swallows it: nothing changes
+    if (generation !== startedAt || transitionsInFlight > 0) {
+      runner.request(); // a local transition won the race; read again after it
+      return;
+    }
+    if (stored === null) {
+      if (state.status === "signedIn") {
+        // Signed out in another tab: no cleanup (that tab cleared its own) and no notice.
+        leave(null);
+      }
+      return; // signedOut keeps its notice (session_expired)
+    }
+    if (stored.token !== currentToken && stored.token !== endedToken) {
+      // No local cleanup: every device cleaner was reviewed for the adoption
+      // (`ADOPTION_REVIEWED_CLEANERS` in local-data-coverage.test.ts). Plan 0016 hooks
+      // `onAccountChange` here and in `signIn`.
+      enter(stored.token, stored.user);
+      // The stored value may be old (a page back from the bfcache): the API confirms the account.
+      void refreshUser();
+      return;
+    }
+    if (
+      stored.token === currentToken &&
+      state.status === "signedIn" &&
+      !sameUser(state.user, stored.user)
+    ) {
+      // Same token, newer user (a refresh in another tab): no token change, the scope stays live.
+      setState({ status: "signedIn", user: stored.user });
+    }
   }
 
   async function refreshUser(): Promise<void> {
@@ -179,6 +261,19 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     // Network, 5xx or an unexpected body: stay signed in (offline). A 401 already went through
     // onSessionExpired. A sign-in, logout or session end that started meanwhile wins.
     if (!result.ok || generation !== startedAt || currentToken !== token) {
+      return;
+    }
+    let stored: StoredSession | null;
+    try {
+      stored = await storage.read();
+    } catch {
+      return; // unknown storage: never write over it
+    }
+    if (generation !== startedAt || currentToken !== token) {
+      return;
+    }
+    if (stored?.token !== token) {
+      runner.request(); // another tab changed the session: adopt it instead of writing over it
       return;
     }
     // State first, then the write, both in this same tick: a sign-in starting later writes after it.
@@ -216,7 +311,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     return { ids, unknown };
   }
 
-  async function signIn(response: AuthResponse): Promise<SignInResult> {
+  async function signInOnce(response: AuthResponse): Promise<SignInResult> {
     // The previous token stops being current right away: a late 401 or 200 of a request it sent
     // neither ends nor overwrites the session being written. The state stays the previous one
     // until the write.
@@ -258,9 +353,13 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     return { ok: false };
   }
 
-  async function endSession(notice: SessionEndNotice): Promise<void> {
+  async function endSessionOnce(notice: SessionEndNotice): Promise<void> {
     if (state.status !== "signedIn") {
       return; // Idempotent: several 401 at once clear once.
+    }
+    if (currentToken !== null) {
+      // Even if the cleanup below fails, a re-read never signs in with this token again.
+      endedToken = currentToken;
     }
     leave(notice);
     const cleanup = clearLocalUserData({ scope: END_SESSION_SCOPE[notice], cleaners });
@@ -268,9 +367,13 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     await cleanup;
   }
 
-  async function logout(): Promise<LogoutResult> {
+  async function logoutOnce(): Promise<LogoutResult> {
     await pendingCleanup;
     const token = currentToken;
+    if (token !== null) {
+      // Never adopted again by a re-read, even if the session stays on the device (contract G).
+      endedToken = token;
+    }
     // signedOut only at the end: its notice depends on the cleanup.
     replaceToken(null);
     // The device is cleared before any network wait: closing the app right after leaves nobody in.
@@ -288,6 +391,10 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     }
     return failed.includes("session") ? { ok: false, failed: ["session"] } : { ok: true };
   }
+
+  const signIn = (response: AuthResponse) => inTransition(() => signInOnce(response));
+  const logout = () => inTransition(logoutOnce);
+  const endSession = (notice: SessionEndNotice) => inTransition(() => endSessionOnce(notice));
 
   /** Clears everything; the session cleaner gets one more try. Returns what still failed. */
   async function clearDeviceForLogout(): Promise<string[]> {
@@ -319,6 +426,10 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     accountScope: () =>
       currentToken === null ? null : { token: currentToken, signal: scope.signal },
     api,
+    dispose() {
+      unsubscribeTabs();
+      runner.cancel();
+    },
   };
 }
 
@@ -330,4 +441,5 @@ export const sessionStore: SessionStore = createSessionStore({
   fetch: expoFetch,
   baseUrl: API_BASE_URL,
   installMarker,
+  tabSync,
 });
