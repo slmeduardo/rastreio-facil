@@ -1,4 +1,5 @@
 import { type AuthUser, formatCents, RULES } from "@rastreio/shared";
+import { Link } from "expo-router";
 import { Text } from "react-native";
 import { ContentPage } from "@/components/content-page";
 import { useAuth } from "@/features/auth/auth-context";
@@ -22,6 +23,9 @@ export function HomeContent({ user, platform }: { user: AuthUser; platform: stri
   return (
     <ContentPage title={TITLE}>
       <RoleContent role={user.role} web={web} />
+      <Link href="/account" style={[type.body, { color: colors.tint }]}>
+        <Text>Minha conta</Text>
+      </Link>
       <Text selectable style={[type.footnote, { color: colors.secondaryLabel }]}>
         Você entrou como {user.email}
       </Text>

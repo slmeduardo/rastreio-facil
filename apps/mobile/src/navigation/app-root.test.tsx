@@ -166,6 +166,16 @@ describe("one mount and one navigation state per account (edge 1 of plan 0010)",
     expect(draftRenders).not.toContain(SHIPPER.id);
   });
 
+  it("/account opened directly (anchor), then signIn(B) → B's / with nothing to go back to", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/account" });
+    expect(router.canGoBack()).toBe(true);
+    await fromOutside(() => store.signIn(SHIPPER_SESSION));
+    expect(screen).toHavePathname("/");
+    expect(router.canGoBack()).toBe(false);
+    expect(screen.getByText(SHIPPER_HOME)).toBeOnTheScreen();
+  });
+
   it("signing in again with the same account keeps the route and the state", async () => {
     const { store } = await withDraft();
     await fromOutside(() => store.signIn({ token: "C".repeat(43), user: DRIVER }));

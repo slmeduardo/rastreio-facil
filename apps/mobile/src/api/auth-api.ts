@@ -8,7 +8,7 @@ import {
   type PasswordResetRequest,
   type SignupRequest,
 } from "@rastreio/shared";
-import type { ApiClient, ApiResult } from "./client";
+import type { ApiClient, ApiResult, RequestScope } from "./client";
 
 // One function per route, typed by the shared schemas. Plans 0010-0017 append theirs.
 
@@ -57,6 +57,24 @@ export function requestPasswordReset(
     body,
     response: null,
     auth: false,
+  });
+}
+
+/**
+ * Asks for an email verification link (plan 0017; driver only): a `202` without a body, also when
+ * the account is already verified. In the account scope; a `401` goes through the store's
+ * "session expired" path, which adopts a newer session of another tab or ends this one.
+ */
+export function requestEmailVerification(
+  api: ApiClient,
+  scope: RequestScope,
+): Promise<ApiResult<undefined>> {
+  return api.request({
+    method: "POST",
+    path: "/auth/email-verification/request",
+    response: null,
+    auth: { token: scope.token },
+    signal: scope.signal,
   });
 }
 

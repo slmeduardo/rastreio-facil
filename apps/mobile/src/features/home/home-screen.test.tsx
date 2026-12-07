@@ -1,4 +1,6 @@
 import type { AuthResponse } from "@rastreio/shared";
+import { act } from "@testing-library/react-native";
+import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
 import {
   createTestStore,
@@ -30,6 +32,26 @@ describe("HomeContent by role and device (rule 1)", () => {
     const { store } = createTestStore({ session: DRIVER_SESSION });
     await renderWithAuth(store, { initialUrl: "/" });
     expect(screen.getByText("Em breve: colar o código da carga.")).toBeOnTheScreen();
+  });
+});
+
+describe("Minha conta (plan 0017)", () => {
+  it.each<[string, AuthResponse]>([
+    ["driver", DRIVER_SESSION],
+    ["shipper", SHIPPER_SESSION],
+  ])("%s: the link opens /account, and back returns to the home", async (_label, session) => {
+    const { store } = createTestStore({ session });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByText("Minha conta"));
+    await flush();
+    expect(screen).toHavePathname("/account");
+    expect(screen.getByText("Tipo de conta")).toBeOnTheScreen();
+    await act(async () => {
+      router.back();
+    });
+    await flush();
+    expect(screen).toHavePathname("/");
+    expect(screen.getByText(`Você entrou como ${session.user.email}`)).toBeOnTheScreen();
   });
 });
 
