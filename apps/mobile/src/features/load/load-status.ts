@@ -16,7 +16,14 @@ const OUTCOME: Record<NonNullable<Load["outcome"]>, string> = {
   unproven_delivery: "Entrega não comprovada",
 };
 
-export function loadStatusLabel({ status, outcome }: Pick<Load, "status" | "outcome">): string {
+export function loadStatusLabel({
+  status,
+  outcome,
+  shipperClosedAt,
+}: Pick<Load, "status" | "outcome" | "shipperClosedAt">): string {
+  if (status === "tracking" && shipperClosedAt !== undefined) {
+    return "Resultado em análise";
+  }
   if (status !== "closed") {
     return STATUS[status];
   }

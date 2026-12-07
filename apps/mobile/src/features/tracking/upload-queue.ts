@@ -37,6 +37,9 @@ async function send(api: ApiClient, scope: AccountScope): Promise<UploadResult> 
       }
       return "kept";
     }
+    if (result.data.shipperClosedAt !== undefined) {
+      await markClosed(active.loadId, result.data.shipperClosedAt);
+    }
     await trackingStore.remove(batch.map((point) => point.recordedAt));
   }
 }
@@ -49,8 +52,9 @@ const REFUSED = ["receipt_too_far", "invalid_receipt", "invalid_body", "payload_
 let delivering: Promise<PendingResult> | null = null;
 
 /**
- * Sends what waits on the device: the points and then, if there is one, the receipt photo, which
- * closes the load (section 6.4). One run at a time.
+ * Sends what waits on the device: the points and then the receipt photo, which closes the load
+ * (section 6.4), or, for a load the shipper closed, the confirmation that nothing else is left. One
+ * run at a time.
  */
 export function uploadPending(api: ApiClient, scope: AccountScope): Promise<PendingResult> {
   delivering ??= deliver(api, scope).finally(() => {
@@ -64,22 +68,38 @@ async function deliver(api: ApiClient, scope: AccountScope): Promise<PendingResu
   const active = await trackingStore.getActive();
   const receipt = await trackingStore.getReceipt();
   // Every pending point goes first.
-  if (points !== "sent" || active === null || receipt === null) {
+  if (points !== "sent" || active === null) {
     return points;
   }
-  const result = await loadApi.sendReceipt(api, scope, active.loadId, receipt);
-  if (!result.ok) {
-    const code = result.error.kind === "api" ? result.error.error.code : null;
-    if (code !== "not_found") {
-      if (code === null || !REFUSED.includes(code)) {
-        return "kept";
+  if (receipt === null) {
+    if ((await trackingStore.getClosedAt()) === null) {
+      return points;
+    }
+    const result = await loadApi.confirmSync(api, scope, active.loadId);
+    if (!result.ok && !(result.error.kind === "api" && result.error.error.code === "not_found")) {
+      return "kept";
+    }
+  } else {
+    const result = await loadApi.sendReceipt(api, scope, active.loadId, receipt);
+    if (!result.ok) {
+      const code = result.error.kind === "api" ? result.error.error.code : null;
+      if (code !== "not_found") {
+        if (code === null || !REFUSED.includes(code)) {
+          return "kept";
+        }
+        await trackingStore.removeReceipt();
+        return "refused";
       }
-      await trackingStore.removeReceipt();
-      return "refused";
     }
   }
   await endTracking();
   return "ended";
+}
+
+/** The shipper closed the load: stop collecting, but keep the queue until it is sent. */
+export async function markClosed(loadId: string, closedAt: string): Promise<void> {
+  await trackingStore.setClosed(loadId, closedAt);
+  await stopLocationUpdates();
 }
 
 /** Stops collecting, then wipes. */

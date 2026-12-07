@@ -23,6 +23,7 @@ jest.mock("./tracking-store", () => {
   let active: unknown = null;
   let points: { recordedAt: string }[] = [];
   let receipt: unknown = null;
+  let closedAt: string | null = null;
   return {
     trackingStore: {
       getActive: async () => active,
@@ -44,7 +45,13 @@ jest.mock("./tracking-store", () => {
       removeReceipt: async () => {
         receipt = null;
       },
+      setClosed: async (_loadId: string, at: string) => {
+        closedAt = at;
+        points = points.filter((point) => point.recordedAt <= at);
+      },
+      getClosedAt: async () => closedAt,
       clear: async () => {
+        closedAt = null;
         receipt = null;
         active = null;
         points = [];
@@ -181,4 +188,29 @@ it("sends the points before the receipt, keeps it offline and drops a refused on
   await expect(uploadPending(store.api, scope)).resolves.toBe("ended");
   expect(await trackingStore.getActive()).toBeNull();
   expect(await trackingStore.getReceipt()).toBeNull();
+});
+
+it("after the shipper's close, stops, sends what is queued and only then confirms", async () => {
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  const route = `POST /driver/loads/${LOAD_ID}/sync-complete`;
+  const closedAt = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await trackingStore.add(LOAD_ID, points(2));
+  http.script(POINTS_ROUTE, {
+    status: 200,
+    body: { accepted: 1, ignored: 1, shipperClosedAt: closedAt },
+  });
+  http.script(route, "network", { status: 200, body: { load: null } });
+
+  await expect(uploadPending(store.api, scope)).resolves.toBe("kept");
+  expect(updates.stopLocationUpdates).toHaveBeenCalled();
+  expect(await trackingStore.getClosedAt()).toBe(closedAt);
+  expect(await trackingStore.getActive()).not.toBeNull();
+
+  await expect(uploadPending(store.api, scope)).resolves.toBe("ended");
+  expect(http.callsTo(route)).toHaveLength(2);
+  expect(await trackingStore.getActive()).toBeNull();
 });
