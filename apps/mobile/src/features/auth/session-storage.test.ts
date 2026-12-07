@@ -2,7 +2,6 @@ import * as SecureStore from "expo-secure-store";
 import { createInstallMarker, INSTALL_MARKER_KEY, type KeyValueLike } from "./install-marker";
 import type { StoredSession } from "./session-format";
 import { accountOwner, deviceSession } from "./session-storage";
-import { createWebSessionStorage, type WebStorageLike } from "./session-storage.web";
 
 jest.mock("expo-secure-store", () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 42,
@@ -80,58 +79,6 @@ describe("native session storage", () => {
       OPTIONS,
     );
     await expect(accountOwner.write("ana@example.com")).rejects.toThrow();
-  });
-});
-
-function fakeStorage(): WebStorageLike & { items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return {
-    items,
-    getItem: (key) => items.get(key) ?? null,
-    setItem: (key, value) => {
-      items.set(key, value);
-    },
-    removeItem: (key) => {
-      items.delete(key);
-    },
-  };
-}
-
-describe("web session storage", () => {
-  it("writes, reads and clears", async () => {
-    const storage = fakeStorage();
-    const { session } = createWebSessionStorage(() => storage);
-    await session.write(SESSION);
-    await expect(session.read()).resolves.toEqual(SESSION);
-    await session.clear();
-    expect(storage.items.size).toBe(0);
-    await expect(session.read()).resolves.toBeNull();
-  });
-
-  it("rejects a session outside the format without writing", async () => {
-    const storage = fakeStorage();
-    const { session } = createWebSessionStorage(() => storage);
-    await expect(session.write({ ...SESSION, token: "short" })).rejects.toThrow();
-    expect(storage.items.size).toBe(0);
-  });
-
-  it("reads a corrupted item as null and removes it", async () => {
-    const storage = fakeStorage();
-    storage.items.set("rastreio.session", "{not json");
-    const { session } = createWebSessionStorage(() => storage);
-    await expect(session.read()).resolves.toBeNull();
-    expect(storage.items.has("rastreio.session")).toBe(false);
-  });
-
-  it("reads a getItem that throws as null", async () => {
-    const { session } = createWebSessionStorage(() => ({
-      getItem: () => {
-        throw new Error("SecurityError");
-      },
-      setItem: () => {},
-      removeItem: () => {},
-    }));
-    await expect(session.read()).resolves.toBeNull();
   });
 });
 

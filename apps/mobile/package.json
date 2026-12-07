@@ -8,12 +8,32 @@
     "go": "expo start --go",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest --selectProjects native && jest --selectProjects web",
+    "test:web": "jest --selectProjects web"
   },
   "jest": {
-    "preset": "jest-expo",
-    "setupFiles": [
-      "<rootDir>/jest.setup.ts"
+    "projects": [
+      {
+        "displayName": "native",
+        "preset": "jest-expo",
+        "setupFiles": [
+          "<rootDir>/jest.setup.ts"
+        ],
+        "testPathIgnorePatterns": [
+          "/node_modules/",
+          "\\.web\\.test\\.tsx?$"
+        ]
+      },
+      {
+        "displayName": "web",
+        "preset": "jest-expo/web",
+        "setupFiles": [
+          "<rootDir>/jest.setup.ts"
+        ],
+        "testMatch": [
+          "<rootDir>/src/**/*.web.test.ts?(x)"
+        ]
+      }
     ]
   },
   "dependencies": {
