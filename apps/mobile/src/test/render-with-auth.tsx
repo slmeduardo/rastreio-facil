@@ -97,6 +97,9 @@ export function scriptedFetch(baseUrl: string) {
 
 const BASE_URL = "http://localhost:3000";
 
+type RouteComponent = () => ReactElement | null;
+type RouteModule = { default: RouteComponent; unstable_settings?: Record<string, unknown> };
+
 const openStores = new Set<SessionStore>();
 
 /**
@@ -149,8 +152,11 @@ export async function renderWithAuth(
   store: SessionStore,
   options: {
     initialUrl?: string;
-    /** Extra test-only routes, e.g. `{ "(app)/probe": Probe }`. */
-    routes?: Record<string, () => ReactElement | null>;
+    /**
+     * Extra test-only routes, e.g. `{ "(app)/probe": Probe }`, or route modules (a group layout
+     * with `unstable_settings`), as `renderRouter` takes them.
+     */
+    routes?: Record<string, RouteComponent | RouteModule>;
   } = {},
 ): Promise<RenderRouterResult> {
   await store.hydrate();

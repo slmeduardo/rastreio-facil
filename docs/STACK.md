@@ -565,33 +565,58 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   `public/index.html`), e o `public/index.html` (do `expo customize`) tem `<meta name="referrer"
   content="no-referrer" />` no `<head>`; `src/web-document.test.ts` confere os dois. O header
   `Referrer-Policy` e a CSP do servidor estático continuam no deploy.
-- **Telas de link** (0015; arquivos de tela em `src/links/`, que nenhum arquivo de boot importa):
+- **Telas de link** (0015, genérico no 0017; arquivos de tela em `src/links/`, que nenhum arquivo de
+  boot importa; o `entry.test.ts` os lista em `LINK_SCREEN_FILES` e falha se `src/links/` ganhar
+  uma subpasta):
   `useLinkToken(path, store?)` lê o token do caminho por `useSyncExternalStore` e o classifica com
   o `opaqueTokenSchema` (`none`, `malformed` com o texto cru, que só serve para notar outro valor e
   nunca é desenhado, logado nem enviado, ou `ready`). `replaced` fica `true` quando chega outro
   valor não nulo nesta montagem e assim fica até desmontar; o primeiro token depois de nenhum e o
   mesmo token reaberto depois de um `forget` não contam (calculado no render, idempotente no
   `StrictMode`). `forgetIfCurrent(store, path, token)` esquece só se o caminho ainda guarda aquele
-  token: a resposta de um token antigo nunca derruba um link novo. `LinkProblem` (`kind` `none`,
-  `malformed` ou `invalid`, `platform` como prop e `message` que substitui o texto) desenha o texto
-  e o `ExitToStart`, sem pedido e sem tocar no store. Com `requestHref` e `canRequestNew` (0016),
-  desenha também "Pedir um novo link" (`<Link replace withAnchor>`: a tela do link sai da pilha e
-  o login fica embaixo); a Nova senha passa `/forgot-password` e só mostra o link sem sessão (o
-  guarda do `(auth)` mandaria quem está entrado para `/`). Os textos ficam em `link-messages.ts`, dono
-  dos literais (`noLinkMessage(platform)`: o do web pede para abrir o link de novo, porque
-  recarregar perde o token; os outros pedem o navegador do celular); o `invalid_token` do
-  `messageForError` usa o mesmo `LINK_INVALID_MESSAGE`. **Nova senha**
-  (`features/auth/reset-password-screen.tsx`): o estado vem de `resetPasswordView` (função pura;
-  `ResetOutcome` guardado acima do `key` do formulário), e o formulário monta com `key={token}`, então
-  um link novo esvazia senha, erros e envio e mostra o aviso do link trocado. **Senha trocada
-  encerra o fluxo:** `signedIn` ou `storeFailed` valem com qualquer link (a senha já mudou na API),
-  e um `200` de um link antigo depois de um link novo leva a `/` com o e-mail inteiro e deixa o
-  link novo guardado sem gastá-lo. Os resultados de link (`invalid_token`, `invalid_body` com
-  `token`, `429`) guardam o token que os produziu e ficam velhos com outro token ou um link cortado.
-  **`429` do `confirm` = link inválido:** a API só conta tokens inválidos, então a tela esquece o
-  token e mostra o `LinkProblem` com a espera, sem formulário e sem reenvio. `503` e falta de rede
-  mantêm o token e a senha. Entrado, o formulário mostra a conta atual mascarada (`maskEmail`:
-  `a…@example.com`) e avisa que salvar entra na conta do link.
+  token: a resposta de um token antigo nunca derruba um link novo. **Um nome por estado do link**
+  (`link-view.ts`): `noLink`, `incomplete`, `invalid` e `ready` valem para a visão, o problema e as
+  telas; o `LinkToken` cru (`none`/`malformed`/`ready`) só o `linkView` lê. `linkView({ link,
+  replaced, outcome, isFinal })` é puro e genérico nos resultados finais `F` de cada tela: 1. um
+  resultado final vence qualquer link (devolvido como está); 2. um `LinkOutcome` (`invalid`,
+  `incomplete` ou `tooManyAttempts`, cada um com o token que o produziu) vale enquanto o token foi
+  esquecido ou ainda é o mesmo (outro token ou um link cortado o deixa velho); 3. sem link →
+  `noLink`; 4. cortado → `incomplete`; 5. `ready` com `replaced`. `linkOutcomeFor(error, token)`
+  mapeia a falha da confirmação: `invalid_token` → `invalid`; `too_many_attempts` → `tooManyAttempts`
+  com o `LINK_TOO_MANY_ATTEMPTS` e a espera; `invalid_body` com `token` → `incomplete`; o resto
+  (`503`, rede, inesperado, `invalid_body` sem `token`) → `null`, e a tela decide (o token fica).
+  `forgetsToken`: `invalid` e `tooManyAttempts` esquecem o token, `incomplete` não.
+  `useLinkOutcome(path, isFinal)` guarda o resultado acima do `key` do formulário e devolve
+  `report(next, token)`: um final nunca é trocado; o resultado é gravado antes de o token ser
+  esquecido (`forgetIfCurrent`), então a tela nunca mostra "sem link" no meio. `LinkProblem` (`problem`
+  do tipo `LinkProblemView`, cujo `message` do `invalid`, o texto do `429` com a espera, troca o
+  texto; `path`, que escolhe o texto nativo do "sem link"; `platform` como prop; `next`) desenha o
+  texto e o `ExitToStart`, sem pedido e sem tocar no store. `next: LinkNext` é uma escolha só:
+  `{ kind: "request", href }` desenha "Pedir um novo link" (`<Link replace withAnchor>`: a tela do
+  link sai da pilha e o `anchor` do grupo de destino fica embaixo, provado com uma rota de grupo de
+  teste), `{ kind: "hint", text }` desenha o texto depois do problema, e `null` nada. A Nova senha
+  passa `request` para `/forgot-password` só sem sessão (o guarda do `(auth)` mandaria quem está
+  entrado para `/`), senão `null`. Os textos ficam em `link-messages.ts`, dono dos literais:
+  `LINK_TEXTS` por caminho do `LINK_TOKEN_PATHS` (`noLinkNative` e `replaced`; um caminho novo no
+  `shared` quebra o `tsc` até ganhar os textos) e `noLinkMessage(platform, path)` (o do web, igual
+  em todos os caminhos, pede para abrir o link de novo, porque recarregar perde o token; os outros
+  pedem o navegador do celular). **Direção `links → api`:** o texto do `invalid_token` é do
+  `api/error-messages.ts` (`INVALID_TOKEN_MESSAGE`, usado pelo `messageForError`), e o
+  `link-messages.ts` o reexporta como `LINK_INVALID_MESSAGE`; o `api/` não importa de `links/`.
+  Páginas sem formulário (estados de link, inicial, termos) usam o `ContentPage({ title, children })`
+  (`src/components/content-page.tsx`: `Stack.Title` e `ScrollView` com `FORM_MAX_WIDTH`, como o
+  `FormScreen`). **Nova senha** (`features/auth/reset-password-screen.tsx`): `ResetFinal`
+  (`signedIn` ou `storeFailed`) com `isResetFinal`, e `resetPasswordView` = `linkView` mais o
+  `signedInAs` no `ready`; o formulário monta com `key={token}`, então um link novo esvazia senha,
+  erros e envio e mostra o aviso do link trocado (`LINK_TEXTS[RESET_PASSWORD_PATH].replaced`), e os
+  três problemas de link são um caso só (`LinkProblem`). **Senha trocada encerra o fluxo:**
+  `signedIn` ou `storeFailed` valem com qualquer link (a senha já mudou na API), e um `200` de um
+  link antigo depois de um link novo leva a `/` com o e-mail inteiro e deixa o link novo guardado
+  sem gastá-lo. **`429` do `confirm` = link inválido:** a API só conta tokens inválidos, então a
+  tela esquece o token e mostra o `LinkProblem` com a espera, sem formulário e sem reenvio. `503` e
+  falta de rede mantêm o token e a senha; um `invalid_body` com `password` fica na tela (texto do
+  campo). Entrado, o formulário mostra a conta atual mascarada (`maskEmail`: `a…@example.com`) e
+  avisa que salvar entra na conta do link.
 - **Formulários** (`src/components/`): `FormScreen` (`ScrollView` com inset automático do teclado e
   largura máxima `FORM_MAX_WIDTH`); no web, `form-screen.web.tsx` envolve o conteúdo num `<form>` do
   DOM e envia com `requestSubmit()`, para Chrome, Safari e Firefox oferecerem salvar a senha. O
@@ -644,6 +669,9 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   do `useSubmit` (que só desliga por erro); `isCoolingDown()` é uma ref para o envio, e a tela
   decide a qual e-mail a espera vale (só desliga quando o campo é o mesmo e-mail normalizado). A
   espera vive na montagem da tela; o limite de verdade é o da API. O 0017 reusa o hook.
+  `resendAgainText(coolingDown)`, ao lado, é o fim dos avisos de envio ("Você pode pedir de novo em
+  1 minuto." ou, quando a espera acaba, "Não chegou? Você pode pedir de novo.", que faz o segundo
+  envio ser anunciado de novo).
 - **Tokens** (`src/theme.ts`): `colors` com o `Color` do `expo-router` (`Color.ios.*`,
   `Color.android.dynamic.*`, hex no web), `spacing`, `radius`, `type` e `FORM_MAX_WIDTH`.
 - **Testes:** jest-expo para todo o app, inclusive a lógica pura (um runner por pacote); Vitest
@@ -675,7 +703,9 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   até `notify()`, que também faz o papel do `pageshow`). Telas pelas rotas de verdade:
   `src/test/render-with-auth.tsx` (`createTestStore` em memória com `fetch` roteirizado, e
   `{ tabs: true }` para ouvir a outra aba; o `afterEach` faz `dispose` de todos os stores criados;
-  `renderWithAuth` com `<AppRoot store>` como `_layout` no `renderRouter`). O `renderRouter` liga
+  `renderWithAuth` com `<AppRoot store>` como `_layout` no `renderRouter`; `routes` acrescenta rotas
+  de teste, como componente ou como módulo `{ default, unstable_settings }`, para um grupo com
+  `anchor`). O `renderRouter` liga
   timers falsos: os testes esperam com `flush()`/`advance(ms)`, chamam o store de fora da tela com
   `fromOutside()`, e o `afterEach` volta aos timers reais. Telas de link: `src/test/link-capture.ts`
   (`captureLink(path, token)` sobre o `linkTokens` do app, dentro de `act`; importar o arquivo
@@ -756,7 +786,7 @@ apps/mobile/src
   entry.ts        entrada do app (main): captura o token dos links antes do expo-router
   links/          token dos links do e-mail (boot: só importam o shared) e módulo das telas de link
   navigation/     raiz do app (AppRoot), guardas por estado e a pilha por conta
-  components/     componentes de formulário reutilizáveis (FormScreen, TextField…)
+  components/     componentes reutilizáveis de formulário e de página (FormScreen, ContentPage…)
   hooks/          hooks reutilizáveis (useSubmit, useResendCooldown)
   features/       uma pasta por domínio (auth, home, legal, load, tracking, receipt…)
   api/            cliente tipado, rotas e mensagens de erro

@@ -1,9 +1,9 @@
 import { type AuthUser, formatCents, RULES } from "@rastreio/shared";
-import { Stack } from "expo-router";
-import { ScrollView, Text } from "react-native";
+import { Text } from "react-native";
+import { ContentPage } from "@/components/content-page";
 import { useAuth } from "@/features/auth/auth-context";
 import { LogoutButton } from "@/features/auth/logout-button";
-import { colors, FORM_MAX_WIDTH, spacing, type } from "@/theme";
+import { colors, type } from "@/theme";
 
 const TITLE = "Rastreio Fácil";
 
@@ -20,24 +20,13 @@ export function HomeScreen() {
 export function HomeContent({ user, platform }: { user: AuthUser; platform: string | undefined }) {
   const web = platform === "web";
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{
-        padding: spacing.lg,
-        gap: spacing.md,
-        width: "100%",
-        maxWidth: FORM_MAX_WIDTH,
-        alignSelf: "center",
-      }}
-    >
-      <Stack.Title>{TITLE}</Stack.Title>
+    <ContentPage title={TITLE}>
       <RoleContent role={user.role} web={web} />
       <Text selectable style={[type.footnote, { color: colors.secondaryLabel }]}>
         Você entrou como {user.email}
       </Text>
       <LogoutButton />
-    </ScrollView>
+    </ContentPage>
   );
 }
 
