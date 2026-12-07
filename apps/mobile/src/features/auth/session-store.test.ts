@@ -1,8 +1,9 @@
 import type { AuthResponse, AuthUser } from "@rastreio/shared";
 import type { FetchInit, FetchLike, FetchResponseLike } from "@/api/client";
+import { memoryOwner, memorySession } from "@/test/memory-session";
 import type { InstallMarker } from "./install-marker";
 import type { LocalDataCleaner } from "./local-data";
-import type { AccountOwnerStorage, SessionStorage, StoredSession } from "./session-format";
+import type { StoredSession } from "./session-format";
 import { createSessionStore } from "./session-store";
 
 jest.mock("expo-secure-store", () => ({ AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 42 }));
@@ -60,70 +61,10 @@ function controlledFetch() {
   return { fetch, calls };
 }
 
-function memoryStorage(initial: StoredSession | null = null) {
-  let session = initial;
-  // With `hold`, a write takes effect at once (like the native call order) but resolves only when
-  // the test opens its gate.
-  const gates: (() => void)[] = [];
-  const storage: SessionStorage & {
-    failWrite: boolean;
-    failClear: number;
-    failRead: boolean;
-    hold: boolean;
-  } = {
-    hold: false,
-    failWrite: false,
-    failClear: 0,
-    failRead: false,
-    read: async () => {
-      if (storage.failRead) {
-        throw new Error("keystore");
-      }
-      return session;
-    },
-    write: async (next) => {
-      if (storage.failWrite) {
-        throw new Error("disk full");
-      }
-      session = next;
-      if (storage.hold) {
-        await new Promise<void>((resolve) => gates.push(resolve));
-      }
-    },
-    clear: async () => {
-      if (storage.failClear > 0) {
-        storage.failClear -= 1;
-        throw new Error("locked");
-      }
-      session = null;
-    },
-  };
-  const openGates = () => {
-    for (const open of gates.splice(0)) {
-      open();
-    }
-  };
-  return { storage, current: () => session, openGates };
-}
-
-function memoryOwner(initial: string | null = null) {
-  let owner = initial;
-  const storage: AccountOwnerStorage = {
-    read: async () => owner,
-    write: async (id) => {
-      owner = id;
-    },
-    clear: async () => {
-      owner = null;
-    },
-  };
-  return { storage, current: () => owner };
-}
-
 const noMarker: InstallMarker = { clearIfReinstalled: async () => {} };
 
 function setup(options: { session?: StoredSession | null; owner?: string | null } = {}) {
-  const session = memoryStorage(options.session ?? null);
+  const session = memorySession(options.session ?? null);
   const owner = memoryOwner(options.owner ?? null);
   const http = controlledFetch();
   const events: string[] = [];
@@ -187,7 +128,7 @@ describe("hydrate", () => {
   });
 
   it("clears the secure data when the install marker is absent, before reading", async () => {
-    const session = memoryStorage(SESSION_A);
+    const session = memorySession(SESSION_A);
     const owner = memoryOwner(USER_A.id);
     const marker: InstallMarker = { clearIfReinstalled: (clear) => clear() };
     const store = createSessionStore({
