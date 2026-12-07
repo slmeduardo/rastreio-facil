@@ -94,10 +94,12 @@ describe("clearLocalUserData", () => {
     ]);
   });
 
-  it("has the session (credential) and the account owner (account)", () => {
+  it("has the session, the account owner and the tracking cleaners", () => {
     expect(LOCAL_DATA_CLEANERS.map(({ name, scope }) => [name, scope])).toEqual([
       ["session", "credential"],
       ["account-owner", "account"],
+      ["tracking-task", "credential"],
+      ["tracking-queue", "account"],
     ]);
   });
 });

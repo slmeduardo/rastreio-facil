@@ -1,3 +1,5 @@
+import { stopLocationUpdates } from "@/features/tracking/location-updates";
+import { trackingStore } from "@/features/tracking/tracking-store";
 import { accountOwner, deviceSession } from "./session-storage";
 
 export type CleanupScope = "credential" | "account";
@@ -10,7 +12,7 @@ export type LocalDataCleaner = {
    * its pending work (rule 10).
    */
   scope: CleanupScope;
-  /** Stops whoever keeps writing (plan 0026: background location task). Runs before any `clear`. */
+  /** Stops whoever keeps writing (background location task). Runs before any `clear`. */
   stop?: () => Promise<void>;
   clear: () => Promise<void>;
 };
@@ -23,7 +25,14 @@ export type LocalDataCleaner = {
 export const LOCAL_DATA_CLEANERS: readonly LocalDataCleaner[] = [
   { name: "session", scope: "credential", clear: () => deviceSession.clear() },
   { name: "account-owner", scope: "account", clear: () => accountOwner.clear() },
-  // 0026: { name: "tracking-queue", scope: "account", stop: stopLocationTask, clear: ... }
+  // Nobody signed in, nothing collected: the queue stays for the same account after a `401`.
+  { name: "tracking-task", scope: "credential", stop: stopLocationUpdates, clear: async () => {} },
+  {
+    name: "tracking-queue",
+    scope: "account",
+    stop: stopLocationUpdates,
+    clear: () => trackingStore.clear(),
+  },
   // 0028: { name: "receipt-photos", scope: "account", clear: ... }
 ];
 

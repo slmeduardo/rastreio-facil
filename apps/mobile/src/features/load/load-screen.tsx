@@ -9,6 +9,7 @@ import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
 import { SubmitButton } from "@/components/submit-button";
 import { useAuth } from "@/features/auth/auth-context";
+import { ShipperTracking } from "@/features/tracking/shipper-tracking";
 import { useApiQuery } from "@/hooks/use-api-query";
 import { useSubmit } from "@/hooks/use-submit";
 import { colors, type } from "@/theme";
@@ -16,8 +17,15 @@ import { loadStatusLabel } from "./load-status";
 
 export const LOAD_POLL_MS = 5_000;
 
-/** Only a load waiting for its Pix changes on its own while the shipper watches. */
-const pollWhileUnpaid = (load: Load) => (load.status === "awaiting_payment" ? LOAD_POLL_MS : null);
+export const LOAD_TRACKING_POLL_MS = 30_000;
+
+/** While the shipper watches, a load changes by its Pix or by what its driver does. */
+const pollWhileChanging = (load: Load) => {
+  if (load.status === "awaiting_payment") {
+    return LOAD_POLL_MS;
+  }
+  return ["paid", "linked", "tracking"].includes(load.status) ? LOAD_TRACKING_POLL_MS : null;
+};
 
 const formatDeadline = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", {
@@ -35,7 +43,7 @@ export function LoadScreen() {
     (client: ApiClient, scope: RequestScope) => loadApi.getLoad(client, scope, id),
     [id],
   );
-  const { data: load, error, reload } = useApiQuery(request, pollWhileUnpaid);
+  const { data: load, error, reload } = useApiQuery(request, pollWhileChanging);
   const simulation = useSubmit<undefined>();
   const cancellation = useSubmit<Load>();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -78,6 +86,7 @@ export function LoadScreen() {
             <PixPayment pix={load.pix} />
           ) : null}
           {load.code === null ? null : <LoadCode code={load.code} />}
+          {load.status === "tracking" ? <ShipperTracking loadId={load.id} /> : null}
         </>
       )}
       <FormAlert message={failure === null ? null : messageForSignedInAction(failure)} />

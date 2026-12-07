@@ -47,6 +47,7 @@ describe("entry", () => {
     expect(importsOf(read("entry.ts"))).toEqual([
       "./links/link-token-capture",
       "expo-router/entry",
+      "./features/tracking/location-task",
     ]);
   });
 
