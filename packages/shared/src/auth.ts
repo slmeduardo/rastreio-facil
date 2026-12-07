@@ -9,7 +9,7 @@ export const TERMS_VERSION_MAX_LENGTH = 32;
 
 /**
  * Version of the terms of use and privacy policy shown at signup (section 13). Both documents share
- * one version. `"draft"` until plan 0026 publishes the text: the API refuses to run in production
+ * one version. `"draft"` until plan 0027 publishes the text: the API refuses to run in production
  * with it.
  */
 export const CURRENT_TERMS_VERSION = "draft";
