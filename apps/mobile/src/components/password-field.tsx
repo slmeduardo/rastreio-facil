@@ -9,7 +9,7 @@ export type PasswordFieldProps = Omit<
 > & { ref: Ref<TextInputInstance> };
 
 /**
- * The last field of a form (login, signup, the new password of plan 0014): hidden with a "Mostrar
+ * The last field of a form (login, signup, the new password of plan 0015): hidden with a "Mostrar
  * senha" button, and "go" on the keyboard submits the enclosing form (a real submit on the web).
  */
 export function PasswordField(props: PasswordFieldProps) {

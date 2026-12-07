@@ -277,7 +277,7 @@ export interface LoadFixture {
 
 /**
  * A load in `status` with the smallest set of columns its checks accept (no route writes loads yet,
- * plans 0016 and 0017). Returns its id.
+ * plans 0017 and 0018). Returns its id.
  */
 export async function insertLoad(
   db: Database,

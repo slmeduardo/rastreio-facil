@@ -224,7 +224,7 @@ export function validateEnv(config: Record<string, unknown>): Env {
 /**
  * "Ready to deploy" locks, checked after the schema:
  * - nobody in production may accept terms that do not exist yet (section 13): with the `"draft"`
- *   version, the API refuses to boot until plan 0024 publishes the text;
+ *   version, the API refuses to boot until plan 0025 publishes the text;
  * - production needs a monitored support address (`SUPPORT_EMAIL`): whoever had the account deleted
  *   by someone else writes to it (decision 6 of plan 0008);
  * - production needs a real mail provider: `console` writes tokens to the log and `memory` sends
