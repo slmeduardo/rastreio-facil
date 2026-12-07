@@ -1,8 +1,9 @@
 import type { AuthResponse, AuthUser } from "@rastreio/shared";
 import type { FetchInit, FetchLike, FetchResponseLike } from "@/api/client";
+import { memoryOwner, memorySession } from "@/test/memory-session";
 import type { InstallMarker } from "./install-marker";
 import type { LocalDataCleaner } from "./local-data";
-import type { AccountOwnerStorage, SessionStorage, StoredSession } from "./session-format";
+import type { StoredSession } from "./session-format";
 import { createSessionStore } from "./session-store";
 
 jest.mock("expo-secure-store", () => ({ AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 42 }));
@@ -60,70 +61,10 @@ function controlledFetch() {
   return { fetch, calls };
 }
 
-function memoryStorage(initial: StoredSession | null = null) {
-  let session = initial;
-  // With `hold`, a write takes effect at once (like the native call order) but resolves only when
-  // the test opens its gate.
-  const gates: (() => void)[] = [];
-  const storage: SessionStorage & {
-    failWrite: boolean;
-    failClear: number;
-    failRead: boolean;
-    hold: boolean;
-  } = {
-    hold: false,
-    failWrite: false,
-    failClear: 0,
-    failRead: false,
-    read: async () => {
-      if (storage.failRead) {
-        throw new Error("keystore");
-      }
-      return session;
-    },
-    write: async (next) => {
-      if (storage.failWrite) {
-        throw new Error("disk full");
-      }
-      session = next;
-      if (storage.hold) {
-        await new Promise<void>((resolve) => gates.push(resolve));
-      }
-    },
-    clear: async () => {
-      if (storage.failClear > 0) {
-        storage.failClear -= 1;
-        throw new Error("locked");
-      }
-      session = null;
-    },
-  };
-  const openGates = () => {
-    for (const open of gates.splice(0)) {
-      open();
-    }
-  };
-  return { storage, current: () => session, openGates };
-}
-
-function memoryOwner(initial: string | null = null) {
-  let owner = initial;
-  const storage: AccountOwnerStorage = {
-    read: async () => owner,
-    write: async (id) => {
-      owner = id;
-    },
-    clear: async () => {
-      owner = null;
-    },
-  };
-  return { storage, current: () => owner };
-}
-
 const noMarker: InstallMarker = { clearIfReinstalled: async () => {} };
 
 function setup(options: { session?: StoredSession | null; owner?: string | null } = {}) {
-  const session = memoryStorage(options.session ?? null);
+  const session = memorySession(options.session ?? null);
   const owner = memoryOwner(options.owner ?? null);
   const http = controlledFetch();
   const events: string[] = [];
@@ -187,7 +128,7 @@ describe("hydrate", () => {
   });
 
   it("clears the secure data when the install marker is absent, before reading", async () => {
-    const session = memoryStorage(SESSION_A);
+    const session = memorySession(SESSION_A);
     const owner = memoryOwner(USER_A.id);
     const marker: InstallMarker = { clearIfReinstalled: (clear) => clear() };
     const store = createSessionStore({
@@ -458,5 +399,145 @@ describe("failed account switch (audit 3-4)", () => {
     expect(t.owner.current()).not.toBe(USER_B.id);
     expect(t.events).not.toContain("write session");
     warn.mockRestore();
+  });
+});
+
+describe("every token change drops older answers (replaceToken)", () => {
+  it("a /auth/me in flight before a failed switch → its 200 changes neither state nor storage", async () => {
+    const t = setup({ session: SESSION_A, owner: USER_A.id });
+    await t.store.hydrate();
+    await flush();
+    const meOfA = t.http.calls[0];
+    t.session.storage.failWrite = true;
+    await expect(t.store.signIn(SESSION_B)).resolves.toEqual({ ok: false });
+    t.session.storage.failWrite = false;
+    meOfA?.resolve(json(200, { user: { ...USER_A, emailVerified: true } }));
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+    expect(t.store.getToken()).toBeNull();
+    expect(t.session.current()).toBeNull();
+  });
+});
+
+describe("account scope (rules 2.6, 4 and 5.1)", () => {
+  it("signed out → null; signed in as A → A's token and a live signal", async () => {
+    const { store } = setup();
+    await store.hydrate();
+    expect(store.accountScope()).toBeNull();
+    await store.signIn(SESSION_A);
+    const scope = store.accountScope();
+    expect(scope?.token).toBe(TOKEN_A);
+    expect(scope?.signal.aborted).toBe(false);
+  });
+
+  it("taken as A, then signIn(B) → aborted; its next request never goes out", async () => {
+    const { store, http } = setup();
+    await store.hydrate();
+    await store.signIn(SESSION_A);
+    const scope = store.accountScope();
+    if (scope === null) throw new Error("no scope");
+    await store.signIn(SESSION_B);
+    expect(scope.signal.aborted).toBe(true);
+    const result = await store.api.request({
+      method: "POST",
+      path: "/x",
+      response: null,
+      auth: { token: scope.token },
+      signal: scope.signal,
+    });
+    expect(result).toEqual({ ok: false, error: { kind: "network" } });
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it("a request of A already sent carries A's token, and its 401 does not end B", async () => {
+    const { store, http } = setup();
+    await store.hydrate();
+    await store.signIn(SESSION_A);
+    const scope = store.accountScope();
+    if (scope === null) throw new Error("no scope");
+    const pending = store.api.request({
+      method: "POST",
+      path: "/x",
+      response: null,
+      auth: { token: scope.token },
+      signal: scope.signal,
+    });
+    await flush();
+    expect(http.calls[0]?.init.headers.Authorization).toBe(`Bearer ${TOKEN_A}`);
+    await store.signIn(SESSION_B);
+    expect(http.calls[0]?.init.signal.aborted).toBe(true);
+    http.calls[0]?.resolve(json(401, { code: "unauthorized" }));
+    await expect(pending).resolves.toEqual({ ok: false, error: { kind: "network" } });
+    await flush();
+    expect(store.getState()).toEqual({ status: "signedIn", user: USER_B });
+    expect(store.getToken()).toBe(TOKEN_B);
+  });
+
+  it.each<[string, (t: ReturnType<typeof setup>) => Promise<unknown>]>([
+    ["logout", (t) => t.store.logout()],
+    ["endSession", (t) => t.store.endSession("session_expired")],
+    [
+      "a failed sign-in",
+      (t) => {
+        t.session.storage.failWrite = true;
+        return t.store.signIn(SESSION_B);
+      },
+    ],
+  ])("%s aborts the previous scope and leaves none", async (_label, change) => {
+    const t = setup();
+    await t.store.hydrate();
+    await t.store.signIn(SESSION_A);
+    const scope = t.store.accountScope();
+    await change(t);
+    expect(scope?.signal.aborted).toBe(true);
+    expect(t.store.accountScope()).toBeNull();
+  });
+
+  it("null in the middle of a signIn (the write held): no action starts during the switch", async () => {
+    const t = setup();
+    await t.store.hydrate();
+    await t.store.signIn(SESSION_A);
+    t.session.storage.hold = true;
+    const signingIn = t.store.signIn(SESSION_B);
+    await flush(); // write(B) issued and held
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    expect(t.store.accountScope()).toBeNull();
+    t.session.openGates();
+    await expect(signingIn).resolves.toEqual({ ok: true });
+    expect(t.store.accountScope()?.token).toBe(TOKEN_B);
+  });
+
+  it("null in the middle of a logout (the cleanup held)", async () => {
+    const t = setup();
+    await t.store.hydrate();
+    await t.store.signIn(SESSION_A);
+    let release: (() => void) | undefined;
+    t.accountData.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const loggingOut = t.store.logout();
+    await flush();
+    expect(release).toBeDefined();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    expect(t.store.accountScope()).toBeNull();
+    release?.();
+    await expect(loggingOut).resolves.toEqual({ ok: true });
+    expect(t.store.accountScope()).toBeNull();
+  });
+
+  it("signIn again of the same account aborts the previous scope; the new one is live", async () => {
+    const { store } = setup();
+    await store.hydrate();
+    await store.signIn(SESSION_A);
+    const before = store.accountScope();
+    const again = { token: "C".repeat(43), user: USER_A };
+    await store.signIn(again);
+    const after = store.accountScope();
+    expect(before?.signal.aborted).toBe(true);
+    expect(after?.token).toBe(again.token);
+    expect(after?.signal.aborted).toBe(false);
   });
 });

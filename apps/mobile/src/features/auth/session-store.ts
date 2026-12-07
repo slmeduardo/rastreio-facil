@@ -18,7 +18,7 @@ import {
   type StoredSession,
 } from "./session-storage";
 
-/** Why the session ended, shown by the login screen. Plan 0014 adds "account_deleted". */
+/** Why the session ended, shown by the login screen. Plan 0015 adds "account_deleted". */
 export type SessionEndNotice = "session_expired";
 
 /** Also shown by the login: the logout could not delete the device session (plan 0010). */
@@ -33,6 +33,15 @@ export type SignInResult = { ok: true } | { ok: false };
 /** `failed: ["session"]`: the device session could not be deleted (the screen tells the user). */
 export type LogoutResult = { ok: true } | { ok: false; failed: string[] };
 
+/**
+ * The account an action started in. Contract: a screen action that goes on after an `await` and
+ * sends authenticated requests takes `accountScope()` once at the start (`null`: does nothing),
+ * sends every request with `auth: { token: scope.token }` and `signal: scope.signal`, and checks
+ * `scope.signal.aborted` before each step that is not a request (navigate, write local state).
+ * After a token change the next step never goes out, and one already sent carries the old token.
+ */
+export type AccountScope = { token: string; signal: AbortSignal };
+
 export type SessionStore = {
   getState(): AuthState;
   subscribe(listener: () => void): () => void;
@@ -42,6 +51,8 @@ export type SessionStore = {
   endSession(notice: SessionEndNotice): Promise<void>;
   refreshUser(): Promise<void>;
   getToken(): string | null;
+  /** The current account, for an action that must not outlive it; `null` when signed out. */
+  accountScope(): AccountScope | null;
   /** The single API client: same token and same "session expired" path for screens and tasks. */
   api: ApiClient;
 };
@@ -55,27 +66,30 @@ export type SessionStoreOptions = {
   installMarker: InstallMarker;
 };
 
-/** A `401` keeps the account data (resumed by the same account); plan 0014 maps its notice. */
+/** A `401` keeps the account data (resumed by the same account); plan 0015 maps its notice. */
 const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
   session_expired: "credential",
 };
 
 /**
- * Owner of the session outside React: the background tasks of plan 0017 run without the tree and
+ * Owner of the session outside React: the background tasks of plan 0018 run without the tree and
  * need the same token, client and "session expired" path. React only observes it (auth-context).
  *
  * The state may go from signedIn (A) straight to signedIn (B), without signedOut in between (a
  * sign-in over another account's session). AccountStack then starts the signed-in area over:
  * its components (mounted again) and its navigation (back to "/"). Any in-memory cache per account
- * (from plan 0015 on) must also be reset when `user.id` changes, not only on signedOut.
+ * (from plan 0016 on) must also be reset when `user.id` changes, not only on signedOut.
  */
 export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const { storage, cleaners } = options;
   let state: AuthState = { status: "loading" };
+  // Assigned only by replaceToken.
   let currentToken: string | null = null;
-  // Bumped by every sign-in, logout and session end: a /auth/me answer of an older generation is
+  // Bumped by every token change (replaceToken): a /auth/me answer of an older generation is
   // dropped, so a late answer of account A never overwrites the session of account B.
   let generation = 0;
+  // Aborted and replaced by every token change (replaceToken): ends the actions of the account.
+  let scope = new AbortController();
   let hydration: Promise<void> | null = null;
   // A sign-in waits for a cleanup still running, so it never wipes the session it just wrote.
   let pendingCleanup: Promise<unknown> = Promise.resolve();
@@ -86,6 +100,30 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     for (const listener of listeners) {
       listener();
     }
+  }
+
+  /**
+   * Every token change: a newer generation (drops late /auth/me answers) and a new account scope
+   * (aborts the actions of the previous one). Always, even to the same value: bumping more only
+   * drops older answers.
+   */
+  function replaceToken(token: string | null): void {
+    currentToken = token;
+    generation += 1;
+    scope.abort();
+    scope = new AbortController();
+  }
+
+  /** Signed in with `token` as `user`. */
+  function enter(token: string, user: AuthUser): void {
+    replaceToken(token);
+    setState({ status: "signedIn", user });
+  }
+
+  /** Signed out in memory; the caller clears the device when it has to. */
+  function leave(notice: SignedOutNotice | null): void {
+    replaceToken(null);
+    setState({ status: "signedOut", notice });
   }
 
   const api = createApiClient({
@@ -119,16 +157,14 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       return;
     }
     // Signed in right away with the stored user: opens offline (rule 10).
-    currentToken = session.token;
-    setState({ status: "signedIn", user: session.user });
+    enter(session.token, session.user);
     void refreshUser();
   }
 
   function hydrate(): Promise<void> {
     hydration ??= hydrateOnce().catch(() => {
       // Never stay in "loading".
-      currentToken = null;
-      setState({ status: "signedOut", notice: null });
+      leave(null);
     });
     return hydration;
   }
@@ -182,9 +218,9 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
 
   async function signIn(response: AuthResponse): Promise<SignInResult> {
     // The previous token stops being current right away: a late 401 or 200 of a request it sent
-    // neither ends nor overwrites the session being written.
-    currentToken = null;
-    generation += 1;
+    // neither ends nor overwrites the session being written. The state stays the previous one
+    // until the write.
+    replaceToken(null);
     await pendingCleanup;
     const userId = response.user.id;
     const previous = await previousOwners();
@@ -205,8 +241,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     } catch {
       return failSignIn(switching ? "account" : "credential");
     }
-    currentToken = response.token;
-    setState({ status: "signedIn", user: response.user });
+    enter(response.token, response.user);
     return { ok: true };
   }
 
@@ -215,10 +250,9 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
    * on the next launch) nor left in the previous account. After an account switch the owner may
    * already name the new account: the "account" scope removes it.
    */
-  async function failSignIn(scope: CleanupScope): Promise<SignInResult> {
-    currentToken = null;
-    setState({ status: "signedOut", notice: null });
-    const cleanup = clearLocalUserData({ scope, cleaners });
+  async function failSignIn(cleanupScope: CleanupScope): Promise<SignInResult> {
+    leave(null);
+    const cleanup = clearLocalUserData({ scope: cleanupScope, cleaners });
     pendingCleanup = cleanup;
     await cleanup;
     return { ok: false };
@@ -228,9 +262,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     if (state.status !== "signedIn") {
       return; // Idempotent: several 401 at once clear once.
     }
-    currentToken = null;
-    generation += 1;
-    setState({ status: "signedOut", notice });
+    leave(notice);
     const cleanup = clearLocalUserData({ scope: END_SESSION_SCOPE[notice], cleaners });
     pendingCleanup = cleanup;
     await cleanup;
@@ -239,8 +271,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   async function logout(): Promise<LogoutResult> {
     await pendingCleanup;
     const token = currentToken;
-    currentToken = null;
-    generation += 1;
+    // signedOut only at the end: its notice depends on the cleanup.
+    replaceToken(null);
     // The device is cleared before any network wait: closing the app right after leaves nobody in.
     const cleanup = clearDeviceForLogout();
     pendingCleanup = cleanup;
@@ -284,6 +316,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     endSession,
     refreshUser,
     getToken: () => currentToken,
+    accountScope: () =>
+      currentToken === null ? null : { token: currentToken, signal: scope.signal },
     api,
   };
 }

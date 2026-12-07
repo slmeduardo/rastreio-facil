@@ -8,7 +8,7 @@ import {
 } from "@rastreio/shared";
 import type { ApiClient, ApiResult } from "./client";
 
-// One function per route, typed by the shared schemas. Plans 0010-0014 append theirs.
+// One function per route, typed by the shared schemas. Plans 0010-0015 append theirs.
 
 export function login(api: ApiClient, body: LoginRequest): Promise<ApiResult<AuthResponse>> {
   return api.request({
