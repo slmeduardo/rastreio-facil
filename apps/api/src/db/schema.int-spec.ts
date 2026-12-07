@@ -6,6 +6,14 @@ import postgres from "postgres";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_DELETION_INVENTORY } from "../auth/account-deletion.inventory.js";
 import { EMAIL_TOKEN_TTL_MINUTES, THROTTLE_RULES } from "../auth/auth.constants.js";
+import { findCreditBalanceMismatches } from "../payments/credit-reconciliation.js";
+import {
+  type CreditEntryValues,
+  insertCreditEntry,
+  insertLoad as insertPaidLoad,
+  insertPixCharge,
+  type PixChargeValues,
+} from "../test/load-fixtures.js";
 import type { Database } from "./database.service.js";
 import * as schema from "./schema.js";
 import { resolveTestDatabaseUrl } from "./test-database.js";
@@ -97,6 +105,7 @@ function validLoad(status: LoadStatus): Load {
   const closed = status === "closed";
   return {
     shipperId: SHIPPER,
+    createRequestId: randomUUID(),
     status,
     priceCents: RULES.LOAD_PRICE_CENTS,
     driverRewardCents: RULES.DRIVER_REWARD_CENTS,
@@ -304,7 +313,7 @@ describe("account deletion (plan 0008)", () => {
     });
   });
 
-  it("still allows a DELETE of a deleted row nothing points to (purge of plan 0026)", async () => {
+  it("still allows a DELETE of a deleted row nothing points to (purge of plan 0031)", async () => {
     await inRollback(async (tx) => {
       await deleteAccount(tx, DRIVER);
       const deleted = await tx
@@ -1281,5 +1290,748 @@ describe("account deletion inventory (plan 0008, decision 11)", () => {
       .filter(([, fate]) => fate.guard)
       .map(([fk]) => fk);
     expect(rows.map((row) => row.fk).sort()).toEqual(guarded.sort());
+  });
+});
+
+describe("payments (plan 0019)", () => {
+  type Charge = typeof schema.pixCharges.$inferInsert;
+  type Entry = typeof schema.shipperCreditEntries.$inferInsert;
+
+  const PRICE: number = RULES.LOAD_PRICE_CENTS;
+  const UNKNOWN_ID = "00000000-0000-4000-8000-0000000000ff";
+  const SIX_YEARS_AGO = sql`now() - interval '6 years'`;
+  const OLD_CHARGE = {
+    createdAt: SIX_YEARS_AGO,
+    expiresAt: sql`now() - interval '6 years' + interval '1 hour'`,
+  };
+  const NOT_ISSUED = { providerChargeId: null, copyPasteCode: null };
+
+  const awaitingLoad = (tx: Database, changes: Partial<Load> = {}) =>
+    insertLoad(tx, { ...validLoad("awaiting_payment"), ...changes });
+
+  /** Closed before tracking, as a cancellation leaves it. */
+  const cancelledLoad = (changes: Partial<Load> = {}): Load => ({
+    ...validLoad("closed"),
+    outcome: "cancelled",
+    trackingStartedAt: null,
+    driverId: null,
+    ...changes,
+  });
+
+  const entry = (
+    loadId: string | null,
+    kind: Entry["kind"],
+    amountCents: number,
+    changes: Partial<Entry> = {},
+  ): Entry => ({ shipperId: SHIPPER, loadId, kind, amountCents, ...changes });
+
+  /** One price of credit, from a cancelled load with its payment. Returns that load. */
+  async function grantCredit(tx: Database, changes: Partial<CreditEntryValues> = {}) {
+    const shipperId = changes.shipperId ?? SHIPPER;
+    const loadId = await insertPaidLoad(tx, { shipperId, status: "closed" });
+    await insertCreditEntry(tx, { ...entry(loadId, "cancelled", PRICE), ...changes });
+    return loadId;
+  }
+
+  /** A load that pays `cents` of its price with credit, and the entry that takes them. */
+  async function applyCredit(tx: Database, cents = PRICE, shipperId = SHIPPER): Promise<string> {
+    const loadId = await awaitingLoad(tx, { shipperId, creditAppliedCents: cents });
+    await insertCreditEntry(tx, entry(loadId, "applied_to_load", -cents, { shipperId }));
+    return loadId;
+  }
+
+  async function balanceOf(tx: Database, shipperId = SHIPPER): Promise<number | undefined> {
+    const [row] = await tx
+      .select()
+      .from(schema.shipperCreditBalances)
+      .where(eq(schema.shipperCreditBalances.shipperId, shipperId));
+    return row?.balanceCents;
+  }
+
+  const updateCharge = (tx: Database, id: string, changes: PixChargeValues) =>
+    tx.update(schema.pixCharges).set(changes).where(eq(schema.pixCharges.id, id));
+
+  const deleteCharge = (tx: Database, id: string) =>
+    tx.delete(schema.pixCharges).where(eq(schema.pixCharges.id, id));
+
+  const deleteEntries = (tx: Database) =>
+    tx
+      .delete(schema.shipperCreditEntries)
+      .where(eq(schema.shipperCreditEntries.shipperId, SHIPPER));
+
+  const deleteBalance = (tx: Database) =>
+    tx
+      .delete(schema.shipperCreditBalances)
+      .where(eq(schema.shipperCreditBalances.shipperId, SHIPPER));
+
+  /** Runs now what the deferred trigger would run at COMMIT. */
+  const checkAtCommit = (tx: Database) =>
+    tx.execute(sql`set constraints loads_payment_consistent immediate`);
+
+  async function newShipper(): Promise<string> {
+    const [user] = await db
+      .insert(schema.users)
+      .values({ email: `race-${randomUUID()}@example.com`, passwordHash: "hash", role: "shipper" })
+      .returning({ id: schema.users.id });
+    if (!user) throw new Error("insert returned no row");
+    return user.id;
+  }
+
+  describe("loads", () => {
+    it("rejects a repeated create_request_id of the same shipper only", async () => {
+      await inRollback(async (tx) => {
+        const createRequestId = randomUUID();
+        await awaitingLoad(tx, { createRequestId });
+        await awaitingLoad(tx, { createRequestId, shipperId: OTHER_SHIPPER });
+        await expectViolation(tx, "loads_shipper_create_request_unique", (sp) =>
+          awaitingLoad(sp, { createRequestId }),
+        );
+      });
+    });
+
+    it("keeps the credit applied between 0 and the price (loads_credit_applied_valid)", async () => {
+      await inRollback(async (tx) => {
+        await awaitingLoad(tx, { creditAppliedCents: 0 });
+        await awaitingLoad(tx, { creditAppliedCents: PRICE });
+        for (const creditAppliedCents of [-1, PRICE + 1]) {
+          await expectViolation(tx, "loads_credit_applied_valid", (sp) =>
+            awaitingLoad(sp, { creditAppliedCents }),
+          );
+        }
+      });
+    });
+
+    it.each<[string, Partial<Load>]>([
+      ["create_request_id", { createRequestId: UNKNOWN_ID }],
+      ["credit_applied_cents", { creditAppliedCents: 100 }],
+    ])("never changes %s (loads_payment_terms_immutable)", async (_column, changes) => {
+      await inRollback(async (tx) => {
+        const id = await awaitingLoad(tx);
+        await expectViolation(tx, "loads_payment_terms_immutable", (sp) =>
+          updateLoad(sp, id, changes),
+        );
+      });
+    });
+
+    it("writes no load, charge or credit entry for a deleted account", async () => {
+      await inRollback(async (tx) => {
+        const open = await awaitingLoad(tx);
+        const cancelled = await insertLoad(tx, cancelledLoad());
+        await deleteAccount(tx, SHIPPER);
+        await expectViolation(tx, "loads_shipper_active", (sp) => awaitingLoad(sp));
+        await expectViolation(tx, "pix_charges_shipper_active", (sp) => insertPixCharge(sp, open));
+        await expectViolation(tx, "shipper_credit_entries_shipper_active", (sp) =>
+          insertCreditEntry(sp, entry(cancelled, "cancelled", PRICE)),
+        );
+      });
+    });
+
+    it.each<[string, (tx: Database) => Promise<unknown>]>([
+      [
+        "a paid load whose charge is not paid",
+        async (tx) => {
+          const id = await awaitingLoad(tx);
+          await insertPixCharge(tx, id);
+          await updateLoad(tx, id, { status: "paid", paidAt: PAID_AT });
+        },
+      ],
+      ["a Pix part without a charge", (tx) => awaitingLoad(tx)],
+      ["credit used without its entry", (tx) => awaitingLoad(tx, { creditAppliedCents: PRICE })],
+    ])("refuses at COMMIT %s (loads_payment_consistent)", async (_label, write) => {
+      await inRollback(async (tx) => {
+        await expectViolation(tx, "loads_payment_consistent", async (sp) => {
+          await write(sp);
+          await checkAtCommit(sp);
+        });
+      });
+    });
+
+    it.each<[string, number]>([
+      ["by Pix", 0],
+      ["partly with credit", 500],
+      ["entirely with credit", PRICE],
+    ])("accepts at COMMIT a load paid %s", async (_label, credit) => {
+      await inRollback(async (tx) => {
+        await grantCredit(tx);
+        const id = credit > 0 ? await applyCredit(tx, credit) : await awaitingLoad(tx);
+        const base = PRICE - credit;
+        if (base > 0) {
+          const chargeId = await insertPixCharge(tx, id, { baseCents: base, totalCents: base });
+          await updateCharge(tx, chargeId, { status: "paid", paidAt: PAID_AT });
+        }
+        await updateLoad(tx, id, { status: "paid", paidAt: PAID_AT });
+        await checkAtCommit(tx);
+      });
+    });
+
+    it("enforces it at the real COMMIT, after the load, the entry and the charge", async () => {
+      const shipperId = await newShipper();
+      await grantCredit(db, { shipperId });
+
+      await db.transaction(async (tx) => {
+        const id = await applyCredit(tx, 500, shipperId);
+        await insertPixCharge(tx, id, { baseCents: PRICE - 500, totalCents: PRICE - 500 });
+      });
+      await expect(
+        db.transaction(async (tx) => {
+          await insertLoad(tx, { ...validLoad("paid"), shipperId });
+        }),
+      ).rejects.toMatchObject({ constraint_name: "loads_payment_consistent" });
+      expect(await balanceOf(db, shipperId)).toBe(PRICE - 500);
+    });
+  });
+
+  describe("pix charges", () => {
+    it.each<[string, number, Partial<Charge>]>([
+      ["a total that is not base + fee", 0, { feeCents: 10 }],
+      ["a negative fee", 0, { feeCents: -1, totalCents: PRICE - 1 }],
+      ["a zero Pix part", PRICE, { baseCents: 0, totalCents: 0 }],
+    ])("rejects %s (pix_charges_amounts_valid)", async (_label, creditAppliedCents, values) => {
+      await inRollback(async (tx) => {
+        const id = await awaitingLoad(tx, { creditAppliedCents });
+        await expectViolation(tx, "pix_charges_amounts_valid", (sp) =>
+          insertPixCharge(sp, id, values),
+        );
+      });
+    });
+
+    it("charges exactly what the credit did not cover, of a load awaiting payment", async () => {
+      await inRollback(async (tx) => {
+        const partly = await awaitingLoad(tx, { creditAppliedCents: 500 });
+        const covered = await awaitingLoad(tx, { creditAppliedCents: PRICE });
+        const paid = await insertLoad(tx, validLoad("paid"));
+        for (const id of [partly, covered, paid]) {
+          await expectViolation(tx, "pix_charges_matches_load", (sp) => insertPixCharge(sp, id));
+        }
+        await insertPixCharge(tx, partly, { baseCents: 1000, feeCents: 10, totalCents: 1010 });
+      });
+    });
+
+    it.each<[string, string, Partial<Charge>]>([
+      ["pix_charges_issued_matches_status", "creating with an id", { status: "creating" }],
+      ["pix_charges_issued_matches_status", "pending without an id", NOT_ISSUED],
+      [
+        "pix_charges_issued_matches_status",
+        "paid without an id",
+        { ...NOT_ISSUED, status: "paid", paidAt: PAID_AT },
+      ],
+      ["pix_charges_issued_pair", "an id without the code", { copyPasteCode: null }],
+      ["pix_charges_paid_at_matches_status", "paid without paid_at", { status: "paid" }],
+      ["pix_charges_paid_at_matches_status", "pending with paid_at", { paidAt: PAID_AT }],
+      ["pix_charges_status_valid", "an unknown status", { status: "invalid" as never }],
+      ["pix_charges_provider_valid", "an unknown provider", { provider: "invalid" as never }],
+      ["pix_charges_provider_charge_id_length", "an empty id", { providerChargeId: "" }],
+      [
+        "pix_charges_provider_charge_id_length",
+        "a 129-character id",
+        { providerChargeId: "x".repeat(129) },
+      ],
+      [
+        "pix_charges_copy_paste_length",
+        "a 1025-character code",
+        { copyPasteCode: "x".repeat(1025) },
+      ],
+      [
+        "pix_charges_expires_after_created",
+        "a deadline not after the creation",
+        { createdAt: PAID_AT, expiresAt: PAID_AT },
+      ],
+    ])("rejects with %s: %s", async (constraint, _label, values) => {
+      await inRollback(async (tx) => {
+        const id = await awaitingLoad(tx);
+        await expectViolation(tx, constraint, (sp) => insertPixCharge(sp, id, values));
+      });
+    });
+
+    it.each<[string, Partial<Charge>]>([
+      ["creating", { ...NOT_ISSUED, status: "creating" }],
+      ["paid", { status: "paid", paidAt: PAID_AT }],
+      ["expired with an id", { status: "expired" }],
+      ["expired without an id", { ...NOT_ISSUED, status: "expired" }],
+      ["failed with an id", { status: "failed" }],
+      ["failed without an id", { ...NOT_ISSUED, status: "failed" }],
+      [
+        "the longest id and code",
+        { providerChargeId: "x".repeat(128), copyPasteCode: "x".repeat(1024) },
+      ],
+    ])("accepts a charge %s", async (_label, values) => {
+      await inRollback(async (tx) => {
+        await insertPixCharge(tx, await awaitingLoad(tx), values);
+      });
+    });
+
+    it("allows one charge per load and never repeats a provider id", async () => {
+      await inRollback(async (tx) => {
+        const first = await awaitingLoad(tx);
+        await insertPixCharge(tx, first, { providerChargeId: "same" });
+        await expectViolation(tx, "pix_charges_load_unique", (sp) => insertPixCharge(sp, first));
+        const second = await awaitingLoad(tx);
+        await expectViolation(tx, "pix_charges_provider_charge_unique", (sp) =>
+          insertPixCharge(sp, second, { providerChargeId: "same" }),
+        );
+      });
+    });
+
+    it.each<[string, PixChargeValues]>([
+      ["load_id", { loadId: UNKNOWN_ID }],
+      ["provider", { provider: "other" as never }],
+      ["base_cents", { baseCents: 1 }],
+      ["fee_cents", { feeCents: 1 }],
+      ["total_cents", { totalCents: 1 }],
+      ["expires_at", { expiresAt: sql`now() + interval '1 day'` }],
+      ["created_at", { createdAt: PAID_AT }],
+    ])("never changes %s (pix_charges_terms_immutable)", async (_column, changes) => {
+      await inRollback(async (tx) => {
+        const id = await insertPixCharge(tx, await awaitingLoad(tx));
+        await expectViolation(tx, "pix_charges_terms_immutable", (sp) =>
+          updateCharge(sp, id, changes),
+        );
+      });
+    });
+
+    it("writes the provider's answer once", async () => {
+      await inRollback(async (tx) => {
+        const id = await insertPixCharge(tx, await awaitingLoad(tx), {
+          ...NOT_ISSUED,
+          status: "creating",
+        });
+        await updateCharge(tx, id, {
+          status: "expired",
+          providerChargeId: "first",
+          copyPasteCode: "code",
+        });
+        for (const changes of [
+          { providerChargeId: "other" },
+          { copyPasteCode: "other" },
+          NOT_ISSUED,
+        ]) {
+          await expectViolation(tx, "pix_charges_terms_immutable", (sp) =>
+            updateCharge(sp, id, changes),
+          );
+        }
+      });
+    });
+
+    it.each<["paid" | "expired" | "failed", PixChargeValues[]]>([
+      ["paid", [{ status: "expired", paidAt: null }, { paidAt: STARTED_AT }]],
+      ["expired", [{ status: "pending" }, { status: "paid", paidAt: PAID_AT }]],
+      ["failed", [{ status: "expired" }, { paidAt: PAID_AT }]],
+    ])("never leaves %s (pix_charges_final_state_immutable)", async (status, attempts) => {
+      await inRollback(async (tx) => {
+        const paidAt = status === "paid" ? PAID_AT : null;
+        const id = await insertPixCharge(tx, await awaitingLoad(tx), { status, paidAt });
+        for (const changes of attempts) {
+          await expectViolation(tx, "pix_charges_final_state_immutable", (sp) =>
+            updateCharge(sp, id, changes),
+          );
+        }
+      });
+    });
+
+    it("accepts creating → pending → paid, creating → failed and pending → expired", async () => {
+      await inRollback(async (tx) => {
+        const creating = { ...NOT_ISSUED, status: "creating" as const };
+        const paid = await insertPixCharge(tx, await awaitingLoad(tx), creating);
+        await updateCharge(tx, paid, {
+          status: "pending",
+          providerChargeId: "issued",
+          copyPasteCode: "code",
+        });
+        await updateCharge(tx, paid, { status: "paid", paidAt: PAID_AT });
+        const failed = await insertPixCharge(tx, await awaitingLoad(tx), creating);
+        await updateCharge(tx, failed, { status: "failed" });
+        const expired = await insertPixCharge(tx, await awaitingLoad(tx));
+        await updateCharge(tx, expired, { status: "expired" });
+      });
+    });
+
+    it("is not paid after the load expired (pix_charges_paid_requires_open_load)", async () => {
+      await inRollback(async (tx) => {
+        const loadId = await awaitingLoad(tx);
+        const id = await insertPixCharge(tx, loadId);
+        await updateLoad(tx, loadId, { status: "payment_expired" });
+        await expectViolation(tx, "pix_charges_paid_requires_open_load", (sp) =>
+          updateCharge(sp, id, { status: "paid", paidAt: PAID_AT }),
+        );
+      });
+    });
+  });
+
+  describe("shipper credit", () => {
+    it("accepts every kind with its sign, keeping balance = sum of the entries", async () => {
+      await inRollback(async (tx) => {
+        await grantCredit(tx);
+        const expiredCode = await insertLoad(tx, cancelledLoad({ outcome: "code_expired" }));
+        await insertCreditEntry(tx, entry(expiredCode, "code_expired", PRICE));
+        const unpaid = await applyCredit(tx);
+        expect(await balanceOf(tx)).toBe(PRICE);
+        await updateLoad(tx, unpaid, { status: "payment_expired" });
+        await insertCreditEntry(tx, entry(unpaid, "released_from_load", PRICE));
+        expect(await balanceOf(tx)).toBe(2 * PRICE);
+        await insertCreditEntry(tx, entry(null, "account_deleted_forfeit", -2 * PRICE));
+        expect(await balanceOf(tx)).toBe(0);
+        expect(await findCreditBalanceMismatches(tx)).toEqual([]);
+      });
+    });
+
+    // An unknown load is left to the FK by the amounts trigger, so the checks answer.
+    it.each<[string, string, Entry]>([
+      ["sign_matches_kind", "a negative cancelled", entry(UNKNOWN_ID, "cancelled", -PRICE)],
+      ["sign_matches_kind", "a negative code_expired", entry(UNKNOWN_ID, "code_expired", -PRICE)],
+      ["sign_matches_kind", "a positive applied", entry(UNKNOWN_ID, "applied_to_load", PRICE)],
+      ["sign_matches_kind", "a negative release", entry(UNKNOWN_ID, "released_from_load", -PRICE)],
+      ["sign_matches_kind", "a zero amount", entry(UNKNOWN_ID, "cancelled", 0)],
+      ["matches_load", "a positive forfeit", entry(null, "account_deleted_forfeit", PRICE)],
+      [
+        "load_matches_kind",
+        "a forfeit with a load",
+        entry(UNKNOWN_ID, "account_deleted_forfeit", -1),
+      ],
+      ["load_matches_kind", "a cancelled without a load", entry(null, "cancelled", PRICE)],
+      ["kind_valid", "an unknown kind", entry(UNKNOWN_ID, "invalid" as never, PRICE)],
+    ])("rejects with shipper_credit_entries_%s: %s", async (constraint, _label, values) => {
+      await inRollback(async (tx) => {
+        await expectViolation(tx, `shipper_credit_entries_${constraint}`, (sp) =>
+          insertCreditEntry(sp, values),
+        );
+      });
+    });
+
+    it.each<[string, (tx: Database) => Promise<Entry>]>([
+      [
+        "for a shipper who does not own the load",
+        async (tx) => {
+          const id = await insertLoad(tx, cancelledLoad());
+          return entry(id, "cancelled", PRICE, { shipperId: OTHER_SHIPPER });
+        },
+      ],
+      [
+        "applying another amount than the load says",
+        async (tx) => {
+          const id = await awaitingLoad(tx, { creditAppliedCents: 500 });
+          return entry(id, "applied_to_load", -400);
+        },
+      ],
+      [
+        "applying to a load no longer awaiting payment",
+        async (tx) => {
+          const id = await insertLoad(tx, { ...validLoad("paid"), creditAppliedCents: 500 });
+          return entry(id, "applied_to_load", -500);
+        },
+      ],
+      [
+        "granting another amount than the price",
+        async (tx) => entry(await insertLoad(tx, cancelledLoad()), "cancelled", PRICE + 1),
+      ],
+      [
+        "granting before the outcome is written",
+        async (tx) => entry(await insertLoad(tx, validLoad("paid")), "cancelled", PRICE),
+      ],
+      [
+        "granting for another outcome",
+        async (tx) => entry(await insertLoad(tx, cancelledLoad()), "code_expired", PRICE),
+      ],
+      [
+        "releasing credit that was never applied",
+        async (tx) => {
+          const changes = { ...validLoad("payment_expired"), creditAppliedCents: 500 };
+          return entry(await insertLoad(tx, changes), "released_from_load", 500);
+        },
+      ],
+      [
+        "releasing while the load still awaits payment",
+        async (tx) => {
+          await grantCredit(tx);
+          return entry(await applyCredit(tx), "released_from_load", PRICE);
+        },
+      ],
+      [
+        "releasing another amount than applied",
+        async (tx) => {
+          await grantCredit(tx);
+          const id = await applyCredit(tx, 500);
+          await updateLoad(tx, id, { status: "payment_expired" });
+          return entry(id, "released_from_load", PRICE);
+        },
+      ],
+    ])("rejects an entry %s (shipper_credit_entries_matches_load)", async (_label, prepare) => {
+      await inRollback(async (tx) => {
+        const values = await prepare(tx);
+        await expectViolation(tx, "shipper_credit_entries_matches_load", (sp) =>
+          insertCreditEntry(sp, values),
+        );
+      });
+    });
+
+    it("forfeits exactly the whole balance, once per shipper", async () => {
+      await inRollback(async (tx) => {
+        const forfeit = (cents: number) => entry(null, "account_deleted_forfeit", -cents);
+        await grantCredit(tx);
+        await expectViolation(tx, "shipper_credit_entries_matches_load", (sp) =>
+          insertCreditEntry(sp, forfeit(1000)),
+        );
+        await insertCreditEntry(tx, forfeit(PRICE));
+        expect(await balanceOf(tx)).toBe(0);
+        await grantCredit(tx);
+        await expectViolation(tx, "shipper_credit_entries_one_forfeit_per_shipper", (sp) =>
+          insertCreditEntry(sp, forfeit(PRICE)),
+        );
+      });
+    });
+
+    it("gives credit once per load", async () => {
+      await inRollback(async (tx) => {
+        const id = await grantCredit(tx);
+        await expectViolation(tx, "shipper_credit_entries_load_kind_unique", (sp) =>
+          insertCreditEntry(sp, entry(id, "cancelled", PRICE)),
+        );
+        // The amounts trigger already refuses a second kind (a load has one outcome); switch it off,
+        // inside this rolled back transaction, to prove the index holds on its own.
+        await tx.execute(
+          sql`alter table shipper_credit_entries disable trigger shipper_credit_entries_matches_load`,
+        );
+        await expectViolation(tx, "shipper_credit_entries_one_origin_per_load", (sp) =>
+          insertCreditEntry(sp, entry(id, "code_expired", PRICE)),
+        );
+      });
+    });
+
+    it("never uses credit beyond the balance (shipper_credit_balances_non_negative)", async () => {
+      await inRollback(async (tx) => {
+        await expectViolation(tx, "shipper_credit_balances_non_negative", (sp) => applyCredit(sp));
+        const written = await tx
+          .select()
+          .from(schema.shipperCreditEntries)
+          .where(eq(schema.shipperCreditEntries.shipperId, SHIPPER));
+        expect(written).toEqual([]);
+        await grantCredit(tx);
+        await applyCredit(tx);
+        await expectViolation(tx, "shipper_credit_balances_non_negative", (sp) => applyCredit(sp));
+        expect(await balanceOf(tx)).toBe(0);
+      });
+    });
+
+    it("only grows (shipper_credit_entries_append_only)", async () => {
+      await inRollback(async (tx) => {
+        await grantCredit(tx);
+        await expectViolation(tx, "shipper_credit_entries_append_only", (sp) =>
+          sp.update(schema.shipperCreditEntries).set({ amountCents: 1 }),
+        );
+        expect(await balanceOf(tx)).toBe(PRICE);
+      });
+    });
+
+    it("writes the balance only through entries (shipper_credit_balances_via_entries)", async () => {
+      await inRollback(async (tx) => {
+        await grantCredit(tx);
+        for (const write of [
+          sql`insert into shipper_credit_balances (shipper_id, balance_cents) values (${SHIPPER}, 1)`,
+          sql`update shipper_credit_balances set balance_cents = 9000 where shipper_id = ${SHIPPER}`,
+          sql`delete from shipper_credit_balances where shipper_id = ${SHIPPER}`,
+        ]) {
+          await expectViolation(tx, "shipper_credit_balances_via_entries", (sp) =>
+            sp.execute(write),
+          );
+        }
+        expect(await balanceOf(tx)).toBe(PRICE);
+      });
+    });
+
+    it("reports a balance that differs from its ledger (findCreditBalanceMismatches)", async () => {
+      await inRollback(async (tx) => {
+        await grantCredit(tx);
+        await tx.execute(
+          sql`alter table shipper_credit_balances disable trigger shipper_credit_balances_via_entries`,
+        );
+        await tx.update(schema.shipperCreditBalances).set({ balanceCents: 1 });
+        expect(await findCreditBalanceMismatches(tx)).toContainEqual({
+          shipperId: SHIPPER,
+          balanceCents: 1,
+          entriesCents: PRICE,
+        });
+      });
+    });
+  });
+
+  describe("retention (rules 3 and 13)", () => {
+    it.each<[string, PixChargeValues]>([
+      ["expired 6 years ago", { ...OLD_CHARGE, status: "expired" }],
+      ["paid 6 years ago", { ...OLD_CHARGE, status: "paid", paidAt: SIX_YEARS_AGO }],
+    ])("deletes a charge %s", async (_label, values) => {
+      await inRollback(async (tx) => {
+        const id = await insertPixCharge(tx, await awaitingLoad(tx), values);
+        expect(await deleteCharge(tx, id).returning()).toHaveLength(1);
+      });
+    });
+
+    it.each<[string, PixChargeValues]>([
+      ["a recent expired charge", { status: "expired" }],
+      ["a recent paid charge", { ...OLD_CHARGE, status: "paid", paidAt: sql`now()` }],
+      ["an old charge still open", OLD_CHARGE],
+    ])("keeps %s (pix_charges_retention)", async (_label, values) => {
+      await inRollback(async (tx) => {
+        const id = await insertPixCharge(tx, await awaitingLoad(tx), values);
+        await expectViolation(tx, "pix_charges_retention", (sp) => deleteCharge(sp, id));
+      });
+    });
+
+    const old = { createdAt: SIX_YEARS_AGO };
+    const forfeit = { ...entry(null, "account_deleted_forfeit", -PRICE), ...old };
+
+    it("deletes an old zeroed ledger only whole, then its balance", async () => {
+      await inRollback(async (tx) => {
+        await grantCredit(tx, old);
+        await insertCreditEntry(tx, forfeit);
+        await expectViolation(tx, "shipper_credit_entries_whole_ledger", (sp) =>
+          sp
+            .delete(schema.shipperCreditEntries)
+            .where(eq(schema.shipperCreditEntries.kind, "account_deleted_forfeit")),
+        );
+        expect(await deleteEntries(tx).returning()).toHaveLength(2);
+        expect(await deleteBalance(tx).returning()).toHaveLength(1);
+      });
+    });
+
+    it("keeps an old ledger with a balance, and its balance", async () => {
+      await inRollback(async (tx) => {
+        await grantCredit(tx, old);
+        await expectViolation(tx, "shipper_credit_entries_retention", deleteEntries);
+        await expectViolation(tx, "shipper_credit_balances_via_entries", deleteBalance);
+      });
+    });
+
+    it("keeps a zeroed ledger with a recent entry", async () => {
+      await inRollback(async (tx) => {
+        await grantCredit(tx, old);
+        await insertCreditEntry(tx, { ...forfeit, createdAt: new Date() });
+        await expectViolation(tx, "shipper_credit_entries_retention", deleteEntries);
+      });
+    });
+
+    it.each(["pix_charges", "shipper_credit_entries", "shipper_credit_balances"])(
+      "refuses TRUNCATE of %s",
+      async (table) => {
+        await inRollback(async (tx) => {
+          await expectViolation(tx, `${table}_no_truncate`, (sp) =>
+            sp.execute(sql`truncate ${sql.identifier(table)}`),
+          );
+        });
+      },
+    );
+
+    it("refuses TRUNCATE loads CASCADE", async () => {
+      await inRollback(async (tx) => {
+        await expect(
+          tx.transaction(async (sp) => {
+            await sp.execute(sql`truncate loads cascade`);
+          }),
+        ).rejects.toMatchObject({
+          cause: { constraint_name: expect.stringMatching(/_no_truncate$/) },
+        });
+      });
+    });
+  });
+
+  it("indexes the shipper's list and the loads awaiting payment", async () => {
+    const rows = await db.execute<{ name: string }>(
+      sql`select indexname as name from pg_indexes where tablename = 'loads'`,
+    );
+    const names = rows.map((row) => row.name);
+    expect(names).toContain("loads_shipper_created_idx");
+    expect(names).toContain("loads_shipper_awaiting_payment_idx");
+    expect(names).not.toContain("loads_shipper_idx");
+  });
+
+  describe("concurrent use (committed rows of a new shipper each)", () => {
+    /**
+     * `second` starts while `first` holds its writes uncommitted, must wait on a lock, and only then
+     * `first` commits. Returns the error of `second`, if any.
+     */
+    async function race(
+      first: (tx: Database) => Promise<unknown>,
+      second: (tx: Database) => Promise<unknown>,
+    ): Promise<unknown> {
+      const connections = postgres(resolveTestDatabaseUrl(), { max: 2, onnotice: () => {} });
+      const raceDb: Database = drizzle(connections, { schema, casing: "snake_case" });
+      try {
+        const written = deferred();
+        const finish = deferred();
+        const firstDone = raceDb.transaction(async (tx) => {
+          await first(tx);
+          written.resolve();
+          await finish.promise;
+        });
+        await written.promise;
+        const pid = deferred<number>();
+        const outcome = raceDb
+          .transaction(async (tx) => {
+            const [row] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+            pid.resolve(Number(row?.pid));
+            await second(tx);
+          })
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+        const secondPid = await pid.promise;
+        await vi.waitFor(
+          async () => {
+            const [row] = await db.execute<{ waiting: string | null }>(
+              sql`select wait_event_type as waiting from pg_stat_activity where pid = ${secondPid}`,
+            );
+            expect(row?.waiting).toBe("Lock");
+          },
+          { timeout: 5000, interval: 20 },
+        );
+        finish.resolve();
+        await firstDone;
+        return await outcome;
+      } finally {
+        await connections.end();
+      }
+    }
+
+    /** A committed cancelled load, and the entry that grants its credit (not yet written). */
+    async function pendingGrant(shipperId: string): Promise<Entry> {
+      const loadId = await insertPaidLoad(db, { shipperId, status: "closed" });
+      return entry(loadId, "cancelled", PRICE, { shipperId });
+    }
+
+    it("spends a balance once when two loads use it at the same time", async () => {
+      const shipperId = await newShipper();
+      await insertCreditEntry(db, await pendingGrant(shipperId));
+      const use = (tx: Database) => applyCredit(tx, PRICE, shipperId);
+      expect(await race(use, use)).toMatchObject({
+        cause: { constraint_name: "shipper_credit_balances_non_negative" },
+      });
+      expect(await balanceOf(db, shipperId)).toBe(0);
+    });
+
+    it("adds two first credits of a shipper without a balance row", async () => {
+      const shipperId = await newShipper();
+      const [first, second] = [await pendingGrant(shipperId), await pendingGrant(shipperId)];
+      const outcome = await race(
+        (tx) => insertCreditEntry(tx, first),
+        (tx) => insertCreditEntry(tx, second),
+      );
+      expect(outcome).toBeUndefined();
+      expect(await balanceOf(db, shipperId)).toBe(2 * PRICE);
+    });
+
+    it("lets a use wait for the first credit still being written", async () => {
+      const shipperId = await newShipper();
+      const grant = await pendingGrant(shipperId);
+      const outcome = await race(
+        (tx) => insertCreditEntry(tx, grant),
+        (tx) => applyCredit(tx, PRICE, shipperId),
+      );
+      expect(outcome).toBeUndefined();
+      expect(await balanceOf(db, shipperId)).toBe(0);
+      expect(await findCreditBalanceMismatches(db)).toEqual([]);
+    });
+  });
+
+  afterAll(async () => {
+    expect(await findCreditBalanceMismatches(db)).toEqual([]);
   });
 });

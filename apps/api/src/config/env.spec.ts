@@ -346,7 +346,7 @@ describe("readBootEnv", () => {
     });
   });
 
-  // The boot failure path, without Nest. Changes when plan 0027 publishes the terms.
+  // The boot failure path, without Nest. Changes when plan 0032 publishes the terms.
   it.skipIf(CURRENT_TERMS_VERSION !== "draft")(
     "throws the assertDeployable message in production with the draft terms",
     () => {
