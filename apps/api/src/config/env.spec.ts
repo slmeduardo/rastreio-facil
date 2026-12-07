@@ -6,7 +6,12 @@ import { assertDeployable, type Env, envSchema, validateEnv } from "./env.js";
 const DATABASE_URL = "postgres://localhost:5432/rastreio";
 const SECRET_32 = "s".repeat(32);
 /** The raw values every valid env needs. */
-const REQUIRED = { DATABASE_URL, MAIL_TRANSPORT: "console" };
+const REQUIRED = {
+  DATABASE_URL,
+  MAIL_TRANSPORT: "console",
+  PIX_PROVIDER: "fake",
+  NODE_ENV: "development",
+};
 const TERMS_PUBLISHED = "2027-01-01";
 const MAIL_PROVIDER_REQUIRED = "a real mail provider is required in production (MAIL_TRANSPORT)";
 
@@ -21,6 +26,7 @@ function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "c
     CORS_ORIGINS: [],
     APP_URL: "https://app.test",
     MAIL_TRANSPORT: mailTransport,
+    PIX_PROVIDER: "fake",
     SUPPORT_EMAIL,
   };
 }
@@ -221,19 +227,63 @@ describe("CORS_ORIGINS", () => {
 
 describe("MAIL_TRANSPORT", () => {
   it("is required, pointing to .env.example", () => {
-    expect(() => validateEnv({ DATABASE_URL })).toThrow(
+    expect(() => validateEnv({ ...REQUIRED, MAIL_TRANSPORT: undefined })).toThrow(
       "required: use `console` on a local machine (see .env.example)",
     );
   });
 
   it("refuses an unknown transport", () => {
-    expect(() => validateEnv({ DATABASE_URL, MAIL_TRANSPORT: "smtp" })).toThrow(
+    expect(() => validateEnv({ ...REQUIRED, MAIL_TRANSPORT: "smtp" })).toThrow(
       "must be console or memory",
     );
   });
 
   it.each(["console", "memory"])("accepts %s in the schema", (transport) => {
-    expect(validateEnv({ DATABASE_URL, MAIL_TRANSPORT: transport }).MAIL_TRANSPORT).toBe(transport);
+    expect(validateEnv({ ...REQUIRED, MAIL_TRANSPORT: transport }).MAIL_TRANSPORT).toBe(transport);
+  });
+});
+
+describe("PIX_PROVIDER", () => {
+  const LOCAL_DEV_REQUIRED = "PIX_PROVIDER=fake requires NODE_ENV=development or test";
+
+  it("is required, pointing to .env.example", () => {
+    expect(errorOf({ PIX_PROVIDER: undefined })).toContain(
+      "required: use `fake` on a local machine (see .env.example)",
+    );
+  });
+
+  it("refuses fake without an explicit NODE_ENV", () => {
+    expect(errorOf({ NODE_ENV: undefined })).toContain(LOCAL_DEV_REQUIRED);
+  });
+
+  it("refuses fake with a remote database, without echoing the URL", () => {
+    const message = errorOf({ DATABASE_URL: "postgres://db.example.com:5432/rastreio" });
+
+    expect(message).toContain(LOCAL_DEV_REQUIRED);
+    expect(message).not.toContain("db.example.com");
+  });
+
+  it("refuses fake in production", () => {
+    const message = errorOf({
+      NODE_ENV: "production",
+      THROTTLE_KEY_SECRET: SECRET_32,
+      APP_URL: "https://app.test",
+    });
+
+    expect(message).toContain("a real Pix provider is required in production");
+  });
+
+  it("reports every violated production lock at once", () => {
+    let message = "";
+    try {
+      assertDeployable(env("production"), "draft");
+    } catch (error: unknown) {
+      if (error instanceof Error) message = error.message;
+    }
+
+    expect(message).toContain('terms version "draft"');
+    expect(message).toContain(MAIL_PROVIDER_REQUIRED);
+    expect(message).toContain("a real Pix provider is required in production (PIX_PROVIDER)");
   });
 });
 
@@ -343,6 +393,7 @@ describe("readBootEnv", () => {
       CORS_ORIGINS: ["http://localhost:8081"],
       APP_URL: "http://localhost:8081",
       MAIL_TRANSPORT: "console",
+      PIX_PROVIDER: "fake",
     });
   });
 

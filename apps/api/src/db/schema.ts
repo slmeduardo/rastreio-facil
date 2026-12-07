@@ -394,7 +394,7 @@ export const trackingPoints = pgTable(
   ],
 );
 
-/** Same list as the future `PIX_PROVIDER_NAMES` of the API env (plan 0020). */
+/** Same list as `PIX_PROVIDER_NAMES` of the API env (compared by schema.int-spec.ts). */
 const PIX_PROVIDERS = ["fake"] as const;
 
 /**
