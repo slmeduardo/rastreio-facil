@@ -1,11 +1,16 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-import { type ApiErrorCode, apiErrorSchema, RULES, type UserRole } from "@rastreio/shared";
+import {
+  type ApiErrorCode,
+  apiErrorSchema,
+  RESET_PASSWORD_PATH,
+  RULES,
+  type UserRole,
+} from "@rastreio/shared";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { expect, vi } from "vitest";
 import {
   type EmailTokenPurpose,
-  RESET_PASSWORD_PATH,
   THROTTLE_RULES,
   type ThrottleScope,
 } from "../auth/auth.constants.js";

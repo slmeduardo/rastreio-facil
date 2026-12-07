@@ -1,6 +1,11 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import type { ApiError, AuthUser, EmailVerificationConfirm } from "@rastreio/shared";
+import {
+  type ApiError,
+  type AuthUser,
+  type EmailVerificationConfirm,
+  VERIFY_EMAIL_PATH,
+} from "@rastreio/shared";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Env } from "../config/env.js";
 import { DatabaseService } from "../db/database.service.js";
@@ -8,7 +13,6 @@ import { users } from "../db/schema.js";
 import { buildAppLink } from "../mail/app-link.js";
 import { Mailer } from "../mail/mailer.js";
 import { sendInBackground } from "../mail/send-in-background.js";
-import { VERIFY_EMAIL_PATH } from "./auth.constants.js";
 import { EmailTokenService } from "./email-token.service.js";
 import { emailVerificationMail } from "./email-verification.mail.js";
 import { ThrottleService } from "./throttle.service.js";

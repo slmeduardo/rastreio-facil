@@ -7,6 +7,7 @@ import {
   CURRENT_TERMS_VERSION,
   RULES,
   type UserRole,
+  VERIFY_EMAIL_PATH,
 } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -48,7 +49,6 @@ import {
   ACTIVE_LOAD_STATUSES_BY_ROLE,
   THROTTLE_RULES,
   type ThrottleScope,
-  VERIFY_EMAIL_PATH,
 } from "./auth.constants.js";
 import { AuthService } from "./auth.service.js";
 import { EmailTokenService } from "./email-token.service.js";
