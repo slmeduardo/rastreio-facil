@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
 import {
   advance,
@@ -185,6 +186,17 @@ describe("LoginScreen: sending", () => {
     expect(button()).toHaveTextContent("Entrando…");
     expect(screen.queryByText(STORE_FAILED_TEXT)).toBeNull();
     expect(http.calls).toHaveLength(2);
+  });
+});
+
+describe("LoginScreen: signup link", () => {
+  it("Criar conta opens /signup over the login", async () => {
+    await openLogin();
+    expect(screen.getByText("Ainda não tem conta?")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText("Criar conta"));
+    await flush();
+    expect(screen).toHavePathname("/signup");
+    expect(router.canGoBack()).toBe(true);
   });
 });
 

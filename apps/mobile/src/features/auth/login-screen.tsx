@@ -1,7 +1,7 @@
 import { loginRequestSchema } from "@rastreio/shared";
-import { Stack } from "expo-router";
+import { Link, Stack } from "expo-router";
 import { useRef, useState } from "react";
-import { Text, type TextInputInstance } from "react-native";
+import { Text, type TextInputInstance, View } from "react-native";
 import * as authApi from "@/api/auth-api";
 import { messageForError } from "@/api/error-messages";
 import {
@@ -15,7 +15,7 @@ import { FormScreen } from "@/components/form-screen";
 import { PasswordField } from "@/components/password-field";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
-import { colors, type } from "@/theme";
+import { colors, spacing, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { type LoginField, loginFieldMessages } from "./login-field-messages";
 import type { SignedOutNotice } from "./session-store";
@@ -120,6 +120,19 @@ export function LoginScreen() {
       />
       <FormAlert message={general} />
       <SubmitButton label="Entrar" busyLabel="Entrando…" busy={busy} disabled={coolingDown} />
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          justifyContent: "center",
+          gap: spacing.xs,
+        }}
+      >
+        <Text style={[type.body, { color: colors.secondaryLabel }]}>Ainda não tem conta?</Text>
+        <Link href="/signup" style={[type.body, { color: colors.tint }]}>
+          <Text>Criar conta</Text>
+        </Link>
+      </View>
     </FormScreen>
   );
 }

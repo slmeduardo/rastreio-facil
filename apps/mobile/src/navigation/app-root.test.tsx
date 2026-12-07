@@ -7,6 +7,7 @@ import {
   createTestStore,
   DRIVER,
   DRIVER_SESSION,
+  flush,
   fromOutside,
   renderWithAuth,
   SHIPPER,
@@ -15,6 +16,9 @@ import {
 
 const HOME = /Conclua a carga e receba/;
 const SHIPPER_HOME = "As telas do embarcador ficam no site.";
+const TERMS_TEXT =
+  "Os termos de uso e a política de privacidade serão publicados antes do lançamento.";
+const EXIT = "Ir para o início";
 
 describe("AppRoot guards", () => {
   it("signed out, / goes to the login", async () => {
@@ -38,6 +42,54 @@ describe("AppRoot guards", () => {
     await fromOutside(() => store.signIn(DRIVER_SESSION));
     expect(screen).toHavePathname("/");
     expect(screen.getByText(HOME)).toBeOnTheScreen();
+  });
+
+  it("rule 13: signed in, /terms opens (outside both groups) and back returns home", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fromOutside(async () => router.push("/terms"));
+    expect(screen).toHavePathname("/terms");
+    expect(screen.getByText(TERMS_TEXT)).toBeOnTheScreen();
+    // There is a way back: no extra exit.
+    expect(screen.queryByText(EXIT)).toBeNull();
+    await fromOutside(async () => router.back());
+    expect(screen).toHavePathname("/");
+    expect(screen.getByText(HOME)).toBeOnTheScreen();
+  });
+
+  it("/terms opened directly, signed in: the exit goes to the home", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/terms" });
+    expect(screen).toHavePathname("/terms");
+    expect(router.canGoBack()).toBe(false);
+    await fireEvent.press(screen.getByText(EXIT));
+    await flush();
+    expect(screen).toHavePathname("/");
+    expect(screen.getByText(HOME)).toBeOnTheScreen();
+  });
+
+  it("/terms opened directly, signed out: the exit goes to the login", async () => {
+    const { store } = createTestStore();
+    await renderWithAuth(store, { initialUrl: "/terms" });
+    expect(screen).toHavePathname("/terms");
+    expect(router.canGoBack()).toBe(false);
+    await fireEvent.press(screen.getByText(EXIT));
+    await flush();
+    expect(screen).toHavePathname("/login");
+    expect(screen.getByLabelText("E-mail")).toBeOnTheScreen();
+  });
+
+  it("endSession with /terms open: the exit shows up and leads to the login with the notice", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fromOutside(async () => router.push("/terms"));
+    expect(screen.queryByText(EXIT)).toBeNull();
+    await fromOutside(() => store.endSession("session_expired"));
+    expect(screen).toHavePathname("/terms");
+    await fireEvent.press(screen.getByText(EXIT));
+    await flush();
+    expect(screen).toHavePathname("/login");
+    expect(screen.getByRole("alert")).toHaveTextContent("Sua sessão terminou. Entre de novo.");
   });
 
   it("endSession with the home open goes to the login with the notice", async () => {
@@ -86,6 +138,19 @@ describe("one mount and one navigation state per account (edge 1 of plan 0010)",
     expect(screen).toHavePathname("/");
     expect(router.canGoBack()).toBe(false);
     expect(screen.queryByLabelText("Rascunho")).toBeNull();
+    expect(screen.getByText(SHIPPER_HOME)).toBeOnTheScreen();
+  });
+
+  it("canary of the RESET: a root route of A above (app) is gone too", async () => {
+    // Unmounting the (app) stack alone resets its own routes; only the RESET on the root stack
+    // removes /terms. Fails if the router ignores the payload (deviation 1 of plan 0011).
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fromOutside(async () => router.push("/terms"));
+    expect(screen).toHavePathname("/terms");
+    await fromOutside(() => store.signIn(SHIPPER_SESSION));
+    expect(screen).toHavePathname("/");
+    expect(router.canGoBack()).toBe(false);
     expect(screen.getByText(SHIPPER_HOME)).toBeOnTheScreen();
   });
 

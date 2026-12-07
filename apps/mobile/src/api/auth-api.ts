@@ -4,6 +4,7 @@ import {
   type LoginRequest,
   type MeResponse,
   meResponseSchema,
+  type SignupRequest,
 } from "@rastreio/shared";
 import type { ApiClient, ApiResult } from "./client";
 
@@ -13,6 +14,16 @@ export function login(api: ApiClient, body: LoginRequest): Promise<ApiResult<Aut
   return api.request({
     method: "POST",
     path: "/auth/login",
+    body,
+    response: authResponseSchema,
+    auth: false,
+  });
+}
+
+export function signup(api: ApiClient, body: SignupRequest): Promise<ApiResult<AuthResponse>> {
+  return api.request({
+    method: "POST",
+    path: "/auth/signup",
     body,
     response: authResponseSchema,
     auth: false,
