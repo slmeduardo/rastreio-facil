@@ -29,7 +29,8 @@ import {
  * drizzle/0011_loads_expiry_guard.sql; the append-only guards of `pix_payments` and
  * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql; the driver link guards in drizzle/0015_load_code_guards.sql
  * and 0016_load_code_guards_swap.sql; the tracking consent guard in drizzle/0018_tracking_consent_guard.sql; the closing and receipt guards in
- * drizzle/0020_load_closing_guards.sql.
+ * drizzle/0020_load_closing_guards.sql; the wallet guards (ledger, withdrawals, payout profiles) in
+ * drizzle/0022_wallet_guards.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -143,6 +144,7 @@ const THROTTLE_SCOPES = [
   "delete_account_email",
   "link_code_email",
   "tracking_points_email",
+  "wallet_password_email",
 ] as const;
 
 /**
@@ -697,5 +699,132 @@ export const shipperCreditBalances = pgTable(
   (t) => [
     // Credit is never used beyond the balance (section 2.3).
     check("shipper_credit_balances_non_negative", sql`${t.balanceCents} >= 0`),
+  ],
+);
+
+/** Same list as `PIX_KEY_TYPES` in @rastreio/shared. */
+const PIX_KEY_TYPES = ["cpf", "email", "phone", "random"] as const;
+
+/**
+ * CPF and Pix key of a driver (sections 3 and 4.5): personal data, never logged, only sent masked.
+ * The CPF never changes (`driver_payout_profiles_guard`, which also stamps `pix_key_changed_at`).
+ * The account deletion erases the row, or only the key when money was already paid to that CPF.
+ */
+export const driverPayoutProfiles = pgTable(
+  "driver_payout_profiles",
+  {
+    driverId: uuid()
+      .primaryKey()
+      .references(() => users.id),
+    cpf: text().notNull(),
+    pixKeyType: text({ enum: PIX_KEY_TYPES }),
+    pixKey: text(),
+    pixKeyChangedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("driver_payout_profiles_cpf_format", sql`${t.cpf} ~ '^[0-9]{11}$'`),
+    check(
+      "driver_payout_profiles_key_type_valid",
+      sql`${t.pixKeyType} in ${PIX_KEY_TYPES}`.inlineParams(),
+    ),
+    check("driver_payout_profiles_key_length", sql`length(${t.pixKey}) between 1 and 140`),
+    check(
+      "driver_payout_profiles_key_complete",
+      sql`(${t.pixKey} is null) = (${t.pixKeyType} is null) and (${t.pixKey} is null) = (${t.pixKeyChangedAt} is null)`,
+    ),
+    // One CPF per active account (section 3).
+    uniqueIndex("driver_payout_profiles_cpf_unique").on(t.cpf).where(sql`${t.pixKey} is not null`),
+  ],
+);
+
+const WITHDRAWAL_STATUSES = ["processing", "paid", "failed"] as const;
+
+/**
+ * Withdrawals (section 4.5). Inserting one debits the ledger and `failed` credits it back, both by
+ * trigger; `paid` and `failed` are final. `amountCents` leaves the balance; the driver gets
+ * `amountCents - feeCents`. No CPF or key here.
+ */
+export const withdrawals = pgTable(
+  "withdrawals",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    driverId: uuid()
+      .notNull()
+      .references(() => users.id),
+    /** Idempotency key, one per confirmation. */
+    requestId: uuid().notNull(),
+    provider: text({ enum: PIX_PROVIDERS }).notNull(),
+    amountCents: integer().notNull(),
+    feeCents: integer().notNull(),
+    status: text({ enum: WITHDRAWAL_STATUSES }).notNull().default("processing"),
+    createdAt: createdAt(),
+    settledAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    check("withdrawals_provider_valid", sql`${t.provider} in ${PIX_PROVIDERS}`.inlineParams()),
+    check("withdrawals_status_valid", sql`${t.status} in ${WITHDRAWAL_STATUSES}`.inlineParams()),
+    check(
+      "withdrawals_amounts_valid",
+      sql`${t.feeCents} >= 0 and ${t.amountCents} > ${t.feeCents}`,
+    ),
+    check(
+      "withdrawals_settled_matches_status",
+      sql`(${t.status} = 'processing') = (${t.settledAt} is null)`,
+    ),
+    uniqueIndex("withdrawals_driver_request_unique").on(t.driverId, t.requestId),
+    uniqueIndex("withdrawals_one_processing_per_driver")
+      .on(t.driverId)
+      .where(sql`${t.status} = 'processing'`),
+  ],
+);
+
+const WALLET_ENTRY_KINDS = [
+  "reward",
+  "withdrawal",
+  "withdrawal_reversal",
+  "account_deleted_forfeit",
+] as const;
+
+/**
+ * Ledger of the driver money, append-only and written by the database (rewards and withdrawals).
+ * The balance is its sum; a credit counts as available from `availableAt`, a debit at once.
+ * `driver_wallet_entries_guard` refuses a withdrawal above the available amount.
+ */
+export const driverWalletEntries = pgTable(
+  "driver_wallet_entries",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    driverId: uuid()
+      .notNull()
+      .references(() => users.id),
+    kind: text({ enum: WALLET_ENTRY_KINDS }).notNull(),
+    amountCents: integer().notNull(),
+    loadId: uuid().references(() => loads.id),
+    withdrawalId: uuid().references(() => withdrawals.id),
+    availableAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "driver_wallet_entries_kind_valid",
+      sql`${t.kind} in ${WALLET_ENTRY_KINDS}`.inlineParams(),
+    ),
+    check(
+      "driver_wallet_entries_sign_matches_kind",
+      sql`${t.amountCents} <> 0 and (${t.kind} in ('withdrawal', 'account_deleted_forfeit')) = (${t.amountCents} < 0)`,
+    ),
+    check(
+      "driver_wallet_entries_origin_matches_kind",
+      sql`(${t.kind} = 'reward') = (${t.loadId} is not null) and (${t.kind} in ('withdrawal', 'withdrawal_reversal')) = (${t.withdrawalId} is not null)`,
+    ),
+    // A load pays at most once; a withdrawal is debited and returned at most once.
+    uniqueIndex("driver_wallet_entries_load_unique").on(t.loadId),
+    uniqueIndex("driver_wallet_entries_withdrawal_kind_unique").on(t.withdrawalId, t.kind),
+    uniqueIndex("driver_wallet_entries_one_forfeit_per_driver")
+      .on(t.driverId)
+      .where(sql`${t.kind} = 'account_deleted_forfeit'`),
+    index("driver_wallet_entries_driver_idx").on(t.driverId, t.createdAt),
   ],
 );

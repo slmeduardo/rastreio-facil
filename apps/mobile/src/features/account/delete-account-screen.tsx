@@ -40,6 +40,9 @@ export const DELETION_NOTICE_LINES: readonly string[] = [
 export const DELETION_UNCONFIRMED =
   "Não foi possível confirmar a exclusão. Se ela aconteceu, você recebe um e-mail e sai do app. Tente de novo.";
 
+/** The shipper has credit; the driver, a wallet balance. */
+const balanceName = (role: AuthUser["role"]) => (role === "driver" ? "saldo" : "crédito");
+
 type DeletionField = "password";
 
 /** The login's password rules (empty → "Digite a senha."). */
@@ -64,7 +67,7 @@ export function deletionErrorMessage(error: ClientError, role: AuthUser["role"])
         return activeLoadMessage(role, error.error.loadStatus);
       }
       if (error.error.code === "balance_not_acknowledged") {
-        return `Você tem ${formatCents(error.error.balanceCents)} de crédito, que se perde com a exclusão. Marque o aceite para continuar.`;
+        return `Você tem ${formatCents(error.error.balanceCents)} de ${balanceName(role)}, que se perde com a exclusão. Marque o aceite para continuar.`;
       }
       return messageForSignedInAction(error, { invalid_credentials: "Senha incorreta." });
     default: {
@@ -164,7 +167,7 @@ export function DeleteAccountScreen() {
       />
       {lostCents === null ? null : (
         <CheckboxField
-          label={`Aceito perder ${formatCents(lostCents)} de crédito`}
+          label={`Aceito perder ${formatCents(lostCents)} de ${balanceName(state.user.role)}`}
           value={acknowledged}
           onValueChange={setAcknowledged}
           disabled={submit.busy}
