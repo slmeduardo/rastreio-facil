@@ -1,0 +1,49 @@
+import { Body, Controller, Header, HttpCode, Ip, Param, Post } from "@nestjs/common";
+import {
+  type DriverActiveLoad,
+  type SendPointsRequest,
+  type SendPointsResponse,
+  type StartTrackingRequest,
+  sendPointsRequestSchema,
+  startTrackingRequestSchema,
+} from "@rastreio/shared";
+import { Roles } from "../auth/access.decorators.js";
+import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
+import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { loadIdPipe } from "./loads.controller.js";
+import { TrackingService } from "./tracking.service.js";
+
+/**
+ * The id is in the path so a queue of an earlier load can never land on the current one. A load of
+ * another driver is `404`.
+ */
+@Controller("driver/loads/:id")
+@Roles("driver")
+export class DriverTrackingController {
+  constructor(private readonly tracking: TrackingService) {}
+
+  /** `404`, `409 consent_outdated`. */
+  @Post("tracking")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async start(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+    @Body(new ZodValidationPipe(startTrackingRequestSchema)) body: StartTrackingRequest,
+  ): Promise<DriverActiveLoad> {
+    return { load: await this.tracking.start(auth.user.id, id, body.consentVersion) };
+  }
+
+  /** `404` unless this driver's load is in tracking, `413`, `429`. */
+  @Post("points")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  points(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+    @Body(new ZodValidationPipe(sendPointsRequestSchema)) body: SendPointsRequest,
+    @Ip() ip: string,
+  ): Promise<SendPointsResponse> {
+    return this.tracking.addPoints(auth.user, id, body.points, ip);
+  }
+}

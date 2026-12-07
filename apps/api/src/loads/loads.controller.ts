@@ -17,12 +17,14 @@ import {
   type Load,
   type LoadList,
   type LoadQuote,
+  type LoadTracking,
 } from "@rastreio/shared";
 import { Roles } from "../auth/access.decorators.js";
 import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { LoadPaymentsService } from "./load-payments.service.js";
 import { LoadsService } from "./loads.service.js";
+import { TrackingService } from "./tracking.service.js";
 
 export const loadIdPipe = new ParseUUIDPipe({
   exceptionFactory: () => {
@@ -38,6 +40,7 @@ export class LoadsController {
   constructor(
     private readonly loads: LoadsService,
     private readonly payments: LoadPaymentsService,
+    private readonly tracking: TrackingService,
   ) {}
 
   /** What the app shows before the shipper pays. */
@@ -73,6 +76,16 @@ export class LoadsController {
   @Header("Cache-Control", "no-store")
   get(@CurrentAuth() auth: AuthContext, @Param("id", loadIdPipe) id: string): Promise<Load> {
     return this.loads.get(auth.user.id, id);
+  }
+
+  /** `404` for another account's load and outside tracking. */
+  @Get(":id/tracking")
+  @Header("Cache-Control", "no-store")
+  track(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+  ): Promise<LoadTracking> {
+    return this.tracking.view(auth.user.id, id);
   }
 
   /** `404` for another account's load, `409 load_not_cancellable` once tracked or unpaid. */

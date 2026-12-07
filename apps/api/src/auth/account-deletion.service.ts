@@ -45,6 +45,7 @@ const EMAIL_SCOPES = [
   "verify_request_email",
   "delete_account_email",
   "link_code_email",
+  "tracking_points_email",
 ] as const satisfies readonly ThrottleScope[];
 
 function isBlockingStatus(status: string): status is AccountDeletionBlockingStatus {
