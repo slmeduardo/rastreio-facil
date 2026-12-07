@@ -6,6 +6,7 @@ import postgres from "postgres";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_DELETION_INVENTORY } from "../auth/account-deletion.inventory.js";
 import { EMAIL_TOKEN_TTL_MINUTES, THROTTLE_RULES } from "../auth/auth.constants.js";
+import { PIX_PROVIDER_NAMES } from "../config/env.js";
 import { findCreditBalanceMismatches } from "../payments/credit-reconciliation.js";
 import {
   type CreditEntryValues,
@@ -1558,6 +1559,15 @@ describe("payments (plan 0019)", () => {
       await inRollback(async (tx) => {
         await insertPixCharge(tx, await awaitingLoad(tx), values);
       });
+    });
+
+    it("accepts in pix_charges_provider_valid the providers of PIX_PROVIDER_NAMES", async () => {
+      const [row] = await db.execute<{ definition: string }>(sql`
+        select pg_get_constraintdef(oid) as definition
+        from pg_constraint where conname = 'pix_charges_provider_valid'`);
+      const values = [...(row?.definition ?? "").matchAll(/'([^']*)'/g)].map((match) => match[1]);
+
+      expect(values).toEqual([...PIX_PROVIDER_NAMES]);
     });
 
     it("allows one charge per load and never repeats a provider id", async () => {

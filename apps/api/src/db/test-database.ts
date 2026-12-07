@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { throttleKeyHash } from "../auth/throttle-key.js";
+import { LOCAL_HOSTS } from "../config/local-hosts.js";
 import type { Database } from "./database.service.js";
 import { authThrottles } from "./schema.js";
 
@@ -18,7 +19,6 @@ import { authThrottles } from "./schema.js";
 export const TEST_THROTTLE_KEY_SECRET = "test-only-throttle-key-secret-not-for-real-use";
 
 const DEFAULT_URL = "postgres://rastreio:rastreio@localhost:5432/rastreio_test";
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const GUARD_MESSAGE =
   "TEST_DATABASE_URL must be postgres://<user>:<password>@<local host>:<port>/rastreio_test";
 
