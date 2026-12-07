@@ -171,6 +171,94 @@ describe("createApiClient", () => {
     }
   });
 
+  describe("signal (account scope)", () => {
+    it("already aborted → network, and fetch is never called", async () => {
+      const { client, calls } = setup(respond(204, ""));
+      const scope = new AbortController();
+      scope.abort();
+      const result = await client.request({
+        method: "POST",
+        path: "/x",
+        response: null,
+        auth: { token: TOKEN },
+        signal: scope.signal,
+      });
+      expect(result).toEqual({ ok: false, error: { kind: "network" } });
+      expect(calls).toHaveLength(0);
+    });
+
+    it("aborted during the request → the fetch signal is aborted and network", async () => {
+      let fetchSignal: AbortSignal | undefined;
+      const scope = new AbortController();
+      const fetch: FetchLike = (_url, init) => {
+        fetchSignal = init.signal;
+        return new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      };
+      const scoped = createApiClient({
+        baseUrl: "http://localhost:3000",
+        fetch,
+        getToken: () => TOKEN,
+        onSessionExpired: () => {},
+      });
+      const pending = scoped.request({
+        method: "GET",
+        path: "/x",
+        response: null,
+        auth: { token: TOKEN },
+        signal: scope.signal,
+      });
+      expect(fetchSignal?.aborted).toBe(false);
+      scope.abort();
+      await expect(pending).resolves.toEqual({ ok: false, error: { kind: "network" } });
+      expect(fetchSignal?.aborted).toBe(true);
+    });
+
+    it("an answer that arrives after the abort is dropped (a 401 of it ends nothing)", async () => {
+      let answer: ((response: FetchResponseLike) => void) | undefined;
+      const { client, onSessionExpired } = setup(
+        () =>
+          new Promise<FetchResponseLike>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const scope = new AbortController();
+      const pending = client.request({
+        method: "GET",
+        path: "/x",
+        response: null,
+        auth: { token: TOKEN },
+        signal: scope.signal,
+      });
+      scope.abort();
+      answer?.(respond(401, errorBody("unauthorized")));
+      await expect(pending).resolves.toEqual({ ok: false, error: { kind: "network" } });
+      expect(onSessionExpired).not.toHaveBeenCalled();
+    });
+
+    it("without a signal → as before", async () => {
+      const { client } = setup(respond(200, JSON.stringify({ user: USER })));
+      await expect(
+        client.request({ method: "GET", path: "/me", response: meResponseSchema, auth: true }),
+      ).resolves.toEqual({ ok: true, data: { user: USER } });
+    });
+
+    it("an unaborted signal keeps no listener after the answer", async () => {
+      const { client } = setup(respond(204, ""));
+      const scope = new AbortController();
+      const remove = jest.spyOn(scope.signal, "removeEventListener");
+      await client.request({
+        method: "GET",
+        path: "/x",
+        response: null,
+        auth: true,
+        signal: scope.signal,
+      });
+      expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+    });
+  });
+
   describe("rule 11: Retry-After, no automatic retry", () => {
     it.each<[number, string, Record<string, string>, number | null]>([
       [429, "too_many_attempts", { "Retry-After": "720" }, 720],

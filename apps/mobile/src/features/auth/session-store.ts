@@ -33,6 +33,15 @@ export type SignInResult = { ok: true } | { ok: false };
 /** `failed: ["session"]`: the device session could not be deleted (the screen tells the user). */
 export type LogoutResult = { ok: true } | { ok: false; failed: string[] };
 
+/**
+ * The account an action started in. Contract: a screen action that goes on after an `await` and
+ * sends authenticated requests takes `accountScope()` once at the start (`null`: does nothing),
+ * sends every request with `auth: { token: scope.token }` and `signal: scope.signal`, and checks
+ * `scope.signal.aborted` before each step that is not a request (navigate, write local state).
+ * After a token change the next step never goes out, and one already sent carries the old token.
+ */
+export type AccountScope = { token: string; signal: AbortSignal };
+
 export type SessionStore = {
   getState(): AuthState;
   subscribe(listener: () => void): () => void;
@@ -42,6 +51,8 @@ export type SessionStore = {
   endSession(notice: SessionEndNotice): Promise<void>;
   refreshUser(): Promise<void>;
   getToken(): string | null;
+  /** The current account, for an action that must not outlive it; `null` when signed out. */
+  accountScope(): AccountScope | null;
   /** The single API client: same token and same "session expired" path for screens and tasks. */
   api: ApiClient;
 };
@@ -77,6 +88,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   // Bumped by every token change (replaceToken): a /auth/me answer of an older generation is
   // dropped, so a late answer of account A never overwrites the session of account B.
   let generation = 0;
+  // Aborted and replaced by every token change (replaceToken): ends the actions of the account.
+  let scope = new AbortController();
   let hydration: Promise<void> | null = null;
   // A sign-in waits for a cleanup still running, so it never wipes the session it just wrote.
   let pendingCleanup: Promise<unknown> = Promise.resolve();
@@ -90,12 +103,15 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   }
 
   /**
-   * Every token change: a newer generation (drops late /auth/me answers). Always, even to the same
-   * value: bumping more only drops older answers.
+   * Every token change: a newer generation (drops late /auth/me answers) and a new account scope
+   * (aborts the actions of the previous one). Always, even to the same value: bumping more only
+   * drops older answers.
    */
   function replaceToken(token: string | null): void {
     currentToken = token;
     generation += 1;
+    scope.abort();
+    scope = new AbortController();
   }
 
   /** Signed in with `token` as `user`. */
@@ -234,9 +250,9 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
    * on the next launch) nor left in the previous account. After an account switch the owner may
    * already name the new account: the "account" scope removes it.
    */
-  async function failSignIn(scope: CleanupScope): Promise<SignInResult> {
+  async function failSignIn(cleanupScope: CleanupScope): Promise<SignInResult> {
     leave(null);
-    const cleanup = clearLocalUserData({ scope, cleaners });
+    const cleanup = clearLocalUserData({ scope: cleanupScope, cleaners });
     pendingCleanup = cleanup;
     await cleanup;
     return { ok: false };
@@ -300,6 +316,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     endSession,
     refreshUser,
     getToken: () => currentToken,
+    accountScope: () =>
+      currentToken === null ? null : { token: currentToken, signal: scope.signal },
     api,
   };
 }
