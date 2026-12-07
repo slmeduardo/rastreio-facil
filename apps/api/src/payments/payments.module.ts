@@ -4,6 +4,7 @@ import type { Env } from "../config/env.js";
 import { DriverWalletService } from "./driver-wallet.service.js";
 import { FakePayoutProvider } from "./fake-payout-provider.js";
 import { FakePixProvider } from "./fake-pix-provider.js";
+import { FinancialRetentionService } from "./financial-retention.service.js";
 import { PayoutProvider } from "./payout-provider.js";
 import { PixChargesService } from "./pix-charges.service.js";
 import { PixProvider } from "./pix-provider.js";
@@ -48,6 +49,7 @@ export function createPixProvider(
       inject: [ConfigService],
     },
     DriverWalletService,
+    FinancialRetentionService,
     PixChargesService,
     PixRecordsService,
     ShipperCreditService,

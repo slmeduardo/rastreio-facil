@@ -18,6 +18,7 @@ import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService } from "../db/database.service.js";
 import { loads, trackingPoints, users } from "../db/schema.js";
 import { DriverLoadsService } from "./driver-loads.service.js";
+import { trackingLimit } from "./load-closing.service.js";
 import { TRACKING_CLOCK_SKEW_MS, TRACKING_READ_MAX_POINTS } from "./tracking-limits.js";
 
 /** The same answer for a load that does not exist, is someone else's or is not in the right state. */
@@ -105,8 +106,11 @@ export class TrackingService {
         .for("share");
       if (!load?.startedAt) throw notFound();
       const from = load.startedAt.getTime() - TRACKING_CLOCK_SKEW_MS;
-      // Nothing recorded after the shipper closed the load is stored.
-      const to = load.shipperClosedAt?.getTime() ?? load.now + TRACKING_CLOCK_SKEW_MS;
+      // Nothing recorded after the shipper closed the load, or past the maximum, is stored.
+      const to = Math.min(
+        load.shipperClosedAt?.getTime() ?? load.now + TRACKING_CLOCK_SKEW_MS,
+        trackingLimit(load.startedAt),
+      );
       const rows = points.flatMap((point) => {
         const recordedAt = new Date(point.recordedAt);
         const time = recordedAt.getTime();
