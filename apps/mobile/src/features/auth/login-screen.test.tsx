@@ -1,15 +1,18 @@
 import { act } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
+import type { ColorValue } from "react-native";
 import {
   advance,
   createTestStore,
   DRIVER,
   DRIVER_SESSION,
   flush,
+  fromOutside,
   renderWithAuth,
 } from "@/test/render-with-auth";
-import { noticeMessage } from "./login-screen";
+import { colors } from "@/theme";
+import { noticeMessage, noticeTone } from "./login-screen";
 
 const HOME = /Conclua a carga e receba/;
 const LOGIN = "POST /auth/login";
@@ -294,5 +297,39 @@ describe("noticeMessage (finding 5)", () => {
     expect(noticeMessage("logout_incomplete", "web")).toBe(
       "Não foi possível apagar a sessão deste aparelho. Feche esta aba e abra o site de novo.",
     );
+  });
+});
+
+describe("the account_deleted notice (plan 0018)", () => {
+  it("one text on both platforms; the info tone only for it", () => {
+    expect(noticeMessage("account_deleted", "ios")).toBe("Sua conta foi excluída.");
+    expect(noticeMessage("account_deleted", "web")).toBe("Sua conta foi excluída.");
+    expect(noticeTone("account_deleted")).toBe("info");
+    expect(noticeTone("session_expired")).toBe("error");
+    expect(noticeTone("logout_incomplete")).toBe("error");
+  });
+
+  it.each<[string, (t: ReturnType<typeof createTestStore>) => Promise<void>, string, ColorValue]>([
+    [
+      "endDeletedAccount",
+      (t) => t.store.endDeletedAccount({ token: DRIVER_SESSION.token, userId: DRIVER.id }),
+      "Sua conta foi excluída.",
+      colors.label,
+    ],
+    [
+      "endSession(session_expired)",
+      (t) => t.store.endSession("session_expired"),
+      "Sua sessão terminou. Entre de novo.",
+      colors.danger,
+    ],
+  ])("signed in, then %s → the login with its text and color", async (_name, end, text, color) => {
+    const t = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(t.store);
+    expect(screen).toHavePathname("/");
+    await fromOutside(() => end(t));
+    expect(screen).toHavePathname("/login");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(text);
+    expect(alert).toHaveStyle({ color });
   });
 });

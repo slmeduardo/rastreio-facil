@@ -1376,3 +1376,198 @@ describe("re-reading the account (plan 0017)", () => {
     expect(http.calls).toHaveLength(0);
   });
 });
+
+describe("endDeletedAccount (plan 0018)", () => {
+  const NEW_TOKEN_A = "N".repeat(43);
+  const DELETED_A = { token: TOKEN_A, userId: USER_A.id };
+
+  /** Signed in as A (hearing the other tab), its /auth/me answered: nothing else running. */
+  async function settledAsA() {
+    const t = setup({ session: SESSION_A, owner: USER_A.id, tabs: true });
+    await t.store.hydrate();
+    await flush();
+    t.http.calls[0]?.resolve(json(200, { user: USER_A }));
+    await flush();
+    const clearSession = jest.spyOn(t.session.storage, "clear");
+    const clearOwner = jest.spyOn(t.owner.storage, "clear");
+    return { ...t, clearSession, clearOwner };
+  }
+
+  type Settled = Awaited<ReturnType<typeof settledAsA>>;
+  const urls = (t: Settled, path: string) => t.http.calls.filter((call) => call.url.endsWith(path));
+
+  it("same account: clears every cleaner once, before the signedOut; no /auth/logout; idempotent", async () => {
+    const t = await settledAsA();
+    const storedWhenSignedOut: (StoredSession | null)[] = [];
+    t.store.subscribe(() => {
+      if (t.store.getState().status === "signedOut") {
+        storedWhenSignedOut.push(t.session.current());
+      }
+    });
+
+    await t.store.endDeletedAccount(DELETED_A);
+
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    expect(storedWhenSignedOut).toEqual([null]); // the device was cleared before the signedOut
+    expect(t.clearSession).toHaveBeenCalledTimes(1);
+    expect(t.clearOwner).toHaveBeenCalledTimes(1);
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+    expect(t.owner.current()).toBeNull();
+    expect(t.store.getToken()).toBeNull();
+
+    await t.store.endDeletedAccount(DELETED_A);
+    await flush();
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+    expect(t.clearSession).toHaveBeenCalledTimes(1);
+    expect(urls(t, "/auth/logout")).toHaveLength(0);
+  });
+
+  it.each<[string, (t: Settled) => void]>([
+    [
+      "the key is empty (another tab signed out quietly)",
+      (t) => t.session.otherTab.clear({ notify: false }),
+    ],
+    [
+      "a newer token of the same account",
+      (t) => t.session.otherTab.write({ token: NEW_TOKEN_A, user: USER_A }, { notify: false }),
+    ],
+    [
+      "the read rejects",
+      (t) => {
+        t.session.storage.failRead = true;
+      },
+    ],
+  ])("same account, %s → cleared, account_deleted", async (_label, arrange) => {
+    const t = await settledAsA();
+    arrange(t);
+    await t.store.endDeletedAccount(DELETED_A);
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+    expect(t.owner.current()).toBeNull();
+    t.session.storage.failRead = false;
+    expect(t.session.current()).toBeNull();
+  });
+
+  it("contract G: the session cleaner fails twice → owner and queue cleared, account_deleted, never adopted again", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const t = await settledAsA();
+    t.session.storage.failClear = 2;
+    await t.store.endDeletedAccount(DELETED_A);
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    expect(t.session.current()).toEqual(SESSION_A); // the dead token stayed on the device
+    expect(t.owner.current()).toBeNull();
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+    const meBefore = urls(t, "/auth/me").length;
+
+    t.session.otherTab.write({ token: TOKEN_A, user: { ...USER_A, emailVerified: true } });
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    expect(t.store.getToken()).toBeNull();
+    expect(urls(t, "/auth/me")).toHaveLength(meBefore);
+    warn.mockRestore();
+  });
+
+  it("one failure of the session cleaner: the retry runs only the session cleaner", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const t = await settledAsA();
+    t.session.storage.failClear = 1;
+    await t.store.endDeletedAccount(DELETED_A);
+    expect(t.session.current()).toBeNull();
+    expect(t.clearSession).toHaveBeenCalledTimes(2);
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+    expect(t.clearOwner).toHaveBeenCalledTimes(1);
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    warn.mockRestore();
+  });
+
+  it("a session_expired gets no retry: one failure leaves the session (as before)", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const t = await settledAsA();
+    t.session.storage.failClear = 1;
+    await t.store.endSession("session_expired");
+    expect(t.clearSession).toHaveBeenCalledTimes(1);
+    expect(t.session.current()).toEqual(SESSION_A);
+    warn.mockRestore();
+  });
+
+  it("another account stored by another tab, not read yet → nothing cleared, then B is adopted without a notice", async () => {
+    const t = await settledAsA();
+    await t.owner.storage.write(USER_B.id);
+    t.session.otherTab.write(SESSION_B, { notify: false });
+
+    await t.store.endDeletedAccount(DELETED_A);
+    await flush();
+
+    expect(t.clearSession).not.toHaveBeenCalled();
+    expect(t.clearOwner).not.toHaveBeenCalled();
+    expect(t.accountData).not.toHaveBeenCalled();
+    expect(t.session.current()).toEqual(SESSION_B);
+    expect(t.owner.current()).toBe(USER_B.id);
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+    expect(t.store.getToken()).toBe(TOKEN_B);
+  });
+
+  it("a concurrent 401 of the same token ended it first → promoted to account_deleted, owner cleared", async () => {
+    const t = await settledAsA();
+    const refreshing = t.store.refreshUser();
+    await flush();
+    urls(t, "/auth/me")
+      .at(-1)
+      ?.resolve(json(401, { code: "unauthorized" }));
+    await refreshing;
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+    expect(t.owner.current()).toBe(USER_A.id);
+
+    await t.store.endDeletedAccount(DELETED_A);
+
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    expect(t.owner.current()).toBeNull();
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+    expect(urls(t, "/auth/logout")).toHaveLength(0);
+  });
+
+  it("a session_expired of another token, or another session stored after it → nothing", async () => {
+    const t = await settledAsA();
+    // The other tab signed in A again: adopted; then the API refused the new token.
+    t.session.otherTab.write({ token: NEW_TOKEN_A, user: USER_A });
+    await flush();
+    expect(t.store.getToken()).toBe(NEW_TOKEN_A);
+    t.session.otherTab.clear({ notify: false });
+    const request = t.store.api.request({ method: "GET", path: "/x", response: null, auth: true });
+    await flush();
+    urls(t, "/x")[0]?.resolve(json(401, { code: "unauthorized" }));
+    await request;
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+    const sessionClears = t.clearSession.mock.calls.length;
+
+    await t.store.endDeletedAccount(DELETED_A); // the old token: not the one that ended
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+    expect(t.clearSession).toHaveBeenCalledTimes(sessionClears);
+    expect(t.accountData).not.toHaveBeenCalled();
+
+    // The token that ended, but another tab stored a session after it.
+    t.session.otherTab.write(SESSION_B, { notify: false });
+    await t.store.endDeletedAccount({ token: NEW_TOKEN_A, userId: USER_A.id });
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+    expect(t.clearSession).toHaveBeenCalledTimes(sessionClears);
+    expect(t.accountData).not.toHaveBeenCalled();
+    expect(t.session.current()).toEqual(SESSION_B);
+  });
+
+  it("a logout first → stays signedOut without a notice, no cleaner and no /auth/logout more", async () => {
+    const t = await settledAsA();
+    await expect(t.store.logout()).resolves.toEqual({ ok: true });
+    await flush();
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+
+    await t.store.endDeletedAccount(DELETED_A);
+    await flush();
+
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+    expect(t.clearSession).toHaveBeenCalledTimes(1);
+    expect(urls(t, "/auth/logout")).toHaveLength(1);
+  });
+});
