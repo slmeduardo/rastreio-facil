@@ -438,6 +438,12 @@ e as rotas de carga (0021).
 - **Simulação:** `POST /dev/pix/loads/:id/pay` (dono da carga), só existe com `PIX_PROVIDER=fake`. O
   segredo do simulado é aleatório por processo; `PIX_WEBHOOK_SECRET` (e a rotação) fica para o plano do
   provedor real.
+- **Busca de endereço** (0023): `GET /places/search?q=` (só embarcador, até 5 resultados), atrás da porta
+  `Geocoder`. `GEOCODER` é obrigatório; `fake` (catálogo fixo) segue as mesmas travas do Pix simulado.
+  Provedor real e limite de uso `[A CONFIRMAR]`.
+- **Telas do embarcador** (0024, só no site): lista na tela inicial, `/loads/new` e `/loads/[id]`
+  (`features/load/`). O `requestId` se repete só quando o resultado é desconhecido; a tela da carga relê
+  a cada 5 s enquanto aguarda o pagamento; "Simular pagamento" só com `__DEV__`.
 
 ## App
 
@@ -935,6 +941,7 @@ apps/api/src
   common/         filtro de erros, pipe do Zod, leitura de erros do banco e semáforo
   config/         validação do env
   loads/          rotas de carga, pagamento e expiração do Pix
+  places/         busca de endereço (porta Geocoder)
   payments/       dinheiro: porta PixProvider, cobranças Pix, crédito e sua conferência
   mail/           interface Mailer e transportes de dev/teste (console, memória); link do app
   db/             conexão (DatabaseService), schema e seus testes de integração
