@@ -15,6 +15,36 @@ export interface PixProviderCharge {
   copyPasteCode: string;
 }
 
+export interface PixWebhookRequest {
+  /** The exact bytes received. Never logged or stored. */
+  rawBody: Buffer;
+  headers: Record<string, string | string[] | undefined>;
+}
+
+/** A notice that something happened to a charge; the state comes from `getCharge`. */
+export interface PixWebhookEvent {
+  eventId: string;
+  providerChargeId: string;
+}
+
+export interface PixReversal {
+  /** Of the return, not of the payment. */
+  endToEndId: string;
+  amountCents: number;
+  /** `med`: the special return mechanism of the Central Bank. */
+  reason: "med" | "refund";
+}
+
+/** Normalized state of a charge. No payer field, so adapters cannot pass payer data on. */
+export interface PixChargeState {
+  status: "pending" | "paid" | "cancelled";
+  totalCents: number;
+  paidAt: Date | null;
+  /** One per payment received, oldest first; letters and digits only. */
+  endToEndIds: string[];
+  reversals: PixReversal[];
+}
+
 /**
  * Port to the Pix provider, and its Nest injection token. Failures are the errors of pix-errors.ts.
  * Real implementations use `AbortSignal.timeout` of 10 s and never retry.
@@ -30,4 +60,13 @@ export abstract class PixProvider {
 
   /** Best effort and idempotent. */
   abstract cancelCharge(providerChargeId: string): Promise<void>;
+
+  /**
+   * Checks the signature before reading anything: `PixWebhookSignatureError` when it fails. Null for
+   * a signed notice that is not about a charge.
+   */
+  abstract verifyWebhook(request: PixWebhookRequest): PixWebhookEvent | null;
+
+  /** Null for a charge the provider does not know. */
+  abstract getCharge(providerChargeId: string): Promise<PixChargeState | null>;
 }

@@ -23,7 +23,7 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { LoadPaymentsService } from "./load-payments.service.js";
 import { LoadsService } from "./loads.service.js";
 
-const loadIdPipe = new ParseUUIDPipe({
+export const loadIdPipe = new ParseUUIDPipe({
   exceptionFactory: () => {
     const body: ApiError = { code: "not_found" };
     return new NotFoundException(body);

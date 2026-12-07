@@ -16,6 +16,8 @@ const PUBLIC_ROUTES = [
   "POST /auth/password-reset/request",
   "POST /auth/password-reset/confirm",
   "POST /auth/email-verification/confirm",
+  // No session: authenticated by the signature of the provider. A request with no body is `400`.
+  "POST /webhooks/pix",
 ];
 
 /** The preflight route of @fastify/cors (no Nest guard): skipped by the walk, but required. */

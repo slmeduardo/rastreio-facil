@@ -3,6 +3,11 @@ import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fa
 import type { ApiError } from "@rastreio/shared";
 import { describeError } from "./common/safe-exception.filter.js";
 import { type Env, validateEnv } from "./config/env.js";
+import {
+  keepRawBody,
+  PIX_WEBHOOK_BODY_LIMIT,
+  PIX_WEBHOOK_PATH,
+} from "./payments/pix-webhook-body.js";
 
 /**
  * The only entry point of the environment at boot (main.ts and test/test-app.ts): validates the raw
@@ -70,6 +75,7 @@ function frameworkErrorResponse(error: unknown): { status: number; body: ApiErro
  * need is written by `handleFrameworkError` itself. The native `text/plain` parser is removed:
  * together with `APP_OPTIONS.bodyParser = false`, only `application/json` bodies are accepted
  * (plan 0007), so every other type, or a body without Content-Type, answers `415`.
+ * Only the Pix webhook keeps the raw bytes of its body, with a lower limit (plan 0022).
  */
 export function createFastifyAdapter(env: Pick<Env, "TRUST_PROXY">): FastifyAdapter {
   const adapter = new FastifyAdapter({
@@ -77,6 +83,11 @@ export function createFastifyAdapter(env: Pick<Env, "TRUST_PROXY">): FastifyAdap
     frameworkErrors: handleFrameworkError,
   });
   adapter.getInstance().removeContentTypeParser("text/plain");
+  adapter.getInstance().addHook("onRoute", (route) => {
+    if (route.url !== PIX_WEBHOOK_PATH) return;
+    route.bodyLimit = PIX_WEBHOOK_BODY_LIMIT;
+    route.preParsing = keepRawBody;
+  });
   return adapter;
 }
 

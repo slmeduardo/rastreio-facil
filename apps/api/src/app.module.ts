@@ -7,6 +7,7 @@ import { SafeExceptionFilter } from "./common/safe-exception.filter.js";
 import { validateEnv } from "./config/env.js";
 import { DatabaseModule } from "./db/database.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { DevPixModule } from "./loads/dev-pix.module.js";
 import { LoadsModule } from "./loads/loads.module.js";
 import { PaymentsModule } from "./payments/payments.module.js";
 
@@ -21,6 +22,8 @@ import { PaymentsModule } from "./payments/payments.module.js";
     AuthModule,
     PaymentsModule,
     LoadsModule,
+    // The payment simulation does not exist with a real provider.
+    ...(process.env.PIX_PROVIDER === "fake" ? [DevPixModule] : []),
   ],
   providers: [
     { provide: APP_GUARD, useClass: SessionGuard },

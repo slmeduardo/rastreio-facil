@@ -4,6 +4,7 @@ import type { Env } from "../config/env.js";
 import { FakePixProvider } from "./fake-pix-provider.js";
 import { PixChargesService } from "./pix-charges.service.js";
 import { PixProvider } from "./pix-provider.js";
+import { PixRecordsService } from "./pix-records.service.js";
 import { ShipperCreditService } from "./shipper-credit.service.js";
 
 /** The implementation of `PixProvider` for the env (pure, so the factory is unit tested). */
@@ -20,7 +21,7 @@ export function createPixProvider(
   }
 }
 
-/** Pix charges, shipper credit and `PixProvider` (chosen by `PIX_PROVIDER`). */
+/** Pix charges and records, shipper credit and `PixProvider` (chosen by `PIX_PROVIDER`). */
 @Module({
   providers: [
     {
@@ -34,8 +35,9 @@ export function createPixProvider(
       inject: [ConfigService],
     },
     PixChargesService,
+    PixRecordsService,
     ShipperCreditService,
   ],
-  exports: [PixProvider, PixChargesService, ShipperCreditService],
+  exports: [PixProvider, PixChargesService, PixRecordsService, ShipperCreditService],
 })
 export class PaymentsModule {}
