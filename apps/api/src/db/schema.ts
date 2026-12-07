@@ -27,7 +27,8 @@ import {
  * drizzle/0008_account_deletion_guards.sql; the money guards (`pix_charges`, `shipper_credit_*` and
  * the payment checks of `loads`) in drizzle/0010_payments_guards.sql; `loads_expiry_requires_unpaid` in
  * drizzle/0011_loads_expiry_guard.sql; the append-only guards of `pix_payments` and
- * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql.
+ * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql; the driver link guards in drizzle/0015_load_code_guards.sql
+ * and 0016_load_code_guards_swap.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -139,6 +140,7 @@ const THROTTLE_SCOPES = [
   "reset_confirm_ip",
   "verify_confirm_ip",
   "delete_account_email",
+  "link_code_email",
 ] as const;
 
 /**

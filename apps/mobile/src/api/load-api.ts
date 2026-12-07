@@ -1,5 +1,7 @@
 import {
   type CreateLoadRequest,
+  type DriverActiveLoad,
+  driverActiveLoadSchema,
   type Load,
   type LoadList,
   type LoadQuote,
@@ -11,7 +13,7 @@ import {
 } from "@rastreio/shared";
 import type { ApiClient, ApiResult, RequestScope } from "./client";
 
-// The shipper's routes, all in the account scope.
+// The load routes of both roles, all in the account scope.
 
 const inScope = (scope: RequestScope) => ({ auth: { token: scope.token }, signal: scope.signal });
 
@@ -79,6 +81,45 @@ export function simulatePayment(
     method: "POST",
     path: `/dev/pix/loads/${encodeURIComponent(id)}/pay`,
     response: null,
+    ...inScope(scope),
+  });
+}
+
+export function cancelLoad(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<Load>> {
+  return api.request({
+    method: "POST",
+    path: `/loads/${encodeURIComponent(id)}/cancel`,
+    response: loadSchema,
+    ...inScope(scope),
+  });
+}
+
+export function getDriverLoad(
+  api: ApiClient,
+  scope: RequestScope,
+): Promise<ApiResult<DriverActiveLoad>> {
+  return api.request({
+    method: "GET",
+    path: "/driver/load",
+    response: driverActiveLoadSchema,
+    ...inScope(scope),
+  });
+}
+
+export function linkLoad(
+  api: ApiClient,
+  scope: RequestScope,
+  code: string,
+): Promise<ApiResult<DriverActiveLoad>> {
+  return api.request({
+    method: "POST",
+    path: "/driver/load",
+    body: { code },
+    response: driverActiveLoadSchema,
     ...inScope(scope),
   });
 }

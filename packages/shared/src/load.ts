@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { loadCodeSchema } from "./load-code.ts";
 
 const ADDRESS_MAX_LENGTH = 300;
 
@@ -38,6 +39,8 @@ export const loadSchema = z.object({
   dropoff: loadPlaceSchema,
   createdAt: z.string(),
   paidAt: z.string().nullable(),
+  /** The code for the driver (section 5.2): only while the load is paid and the code is valid. */
+  code: z.string().nullable(),
   /** Null when the credit covered the whole price. */
   pix: z
     .object({
@@ -55,3 +58,21 @@ export type Load = z.infer<typeof loadSchema>;
 
 export const loadListSchema = z.object({ loads: z.array(loadSchema) });
 export type LoadList = z.infer<typeof loadListSchema>;
+
+export const linkLoadRequestSchema = z.object({ code: loadCodeSchema });
+export type LinkLoadRequest = z.infer<typeof linkLoadRequestSchema>;
+
+/** A load as its driver sees it (section 5.3): nothing of the shipper, the price or the code. */
+export const driverLoadSchema = z.strictObject({
+  id: z.uuid(),
+  status: z.enum(["linked", "tracking"]),
+  pickup: loadPlaceSchema,
+  dropoff: loadPlaceSchema,
+  /** Paid only if this driver completes the load (section 4.4). */
+  rewardCents: z.int().nonnegative(),
+});
+export type DriverLoad = z.infer<typeof driverLoadSchema>;
+
+/** The active load of the driver, if any. */
+export const driverActiveLoadSchema = z.object({ load: driverLoadSchema.nullable() });
+export type DriverActiveLoad = z.infer<typeof driverActiveLoadSchema>;

@@ -1,0 +1,102 @@
+import {
+  type DriverActiveLoad,
+  type DriverLoad as DriverLoadData,
+  formatCents,
+  loadCodeSchema,
+  RULES,
+} from "@rastreio/shared";
+import { useState } from "react";
+import { Text, View } from "react-native";
+import { messageForSignedInAction } from "@/api/error-messages";
+import * as loadApi from "@/api/load-api";
+import { FormAlert } from "@/components/form-alert";
+import { SubmitButton } from "@/components/submit-button";
+import { TextField } from "@/components/text-field";
+import { useAuth } from "@/features/auth/auth-context";
+import { useApiQuery } from "@/hooks/use-api-query";
+import { useSubmit } from "@/hooks/use-submit";
+import { colors, spacing, type } from "@/theme";
+
+const BAD_FORMAT = `O código tem ${RULES.CODE_LENGTH} letras e números.`;
+
+/** The driver's home (rule 5.3): the active load, or the field to paste a code. */
+export function DriverLoad() {
+  const { data, error, reload } = useApiQuery(loadApi.getDriverLoad);
+  return (
+    <View style={{ gap: spacing.md }}>
+      {data?.load ? (
+        <ActiveLoad load={data.load} />
+      ) : (
+        <Text style={[type.title, { color: colors.label }]}>
+          Conclua a carga e receba {formatCents(RULES.DRIVER_REWARD_CENTS)}
+        </Text>
+      )}
+      <FormAlert message={error === null ? null : messageForSignedInAction(error)} />
+      {data === null && error !== null ? (
+        <SubmitButton label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
+      ) : null}
+      {data !== null && data.load === null ? <LinkForm onLinked={reload} /> : null}
+    </View>
+  );
+}
+
+function ActiveLoad({ load }: { load: DriverLoadData }) {
+  const line = [type.body, { color: colors.label }];
+  return (
+    <>
+      <Text style={[type.title, { color: colors.label }]}>
+        {formatCents(load.rewardCents)} se você concluir esta carga
+      </Text>
+      <Text style={line}>Coleta: {load.pickup.address}</Text>
+      <Text style={line}>Entrega: {load.dropoff.address}</Text>
+    </>
+  );
+}
+
+function LinkForm({ onLinked }: { onLinked(): void }) {
+  const { api, accountScope } = useAuth();
+  const [code, setCode] = useState("");
+  const [fieldError, setFieldError] = useState<string>();
+  const submit = useSubmit<DriverActiveLoad>();
+
+  async function send(): Promise<void> {
+    const parsed = loadCodeSchema.safeParse(code);
+    if (!parsed.success) {
+      setFieldError(BAD_FORMAT); // checked on the device: spends no attempt
+      return;
+    }
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    const result = await submit.submit(() => loadApi.linkLoad(api, scope, parsed.data));
+    if (result?.ok) {
+      onLinked();
+    }
+  }
+
+  return (
+    <>
+      <TextField
+        label="Código da carga"
+        value={code}
+        onChangeText={(text) => {
+          setCode(text);
+          setFieldError(undefined);
+        }}
+        error={fieldError}
+        disabled={submit.busy}
+        autoCapitalize="characters"
+        autoCorrect={false}
+      />
+      <FormAlert message={submit.error === null ? null : messageForSignedInAction(submit.error)} />
+      <SubmitButton
+        label="Vincular carga"
+        busyLabel="Vinculando…"
+        busy={submit.busy}
+        disabled={submit.coolingDown}
+        onPress={() => void send()}
+      />
+    </>
+  );
+}

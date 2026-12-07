@@ -88,6 +88,8 @@ export type EmailVerificationConfirm = z.infer<typeof emailVerificationConfirmSc
  */
 export const accountDeletionRequestSchema = z.object({
   password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  /** Required to delete an account with credit, which is then lost (section 3). */
+  acknowledgeBalanceLoss: z.boolean().optional(),
 });
 export type AccountDeletionRequest = z.infer<typeof accountDeletionRequestSchema>;
 
