@@ -6,7 +6,7 @@
 | -------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | App do motorista (iOS + Android) | **React Native + Expo SDK 58 + TypeScript + Expo Router**    | Você já domina React/TS; um código para as duas lojas; Expo cobre GPS, câmera e SQLite sem código nativo. |
 | Build / publicação               | **EAS Build + EAS Submit** (nuvem)                           | Esta máquina não tem Xcode nem Android SDK e só 8 GB de RAM. O build roda na nuvem.                       |
-| Rastreio                         | `expo-location` + `expo-task-manager` — **decisão pendente** | Ver "Pendências". Fica atrás de uma interface `TrackingService` para poder trocar a implementação.        |
+| Rastreio                         | `expo-location` + `expo-task-manager` (0027)                 | Ver "Pendências". Fica atrás de uma interface `TrackingService` para poder trocar a implementação.        |
 | Fila offline                     | `expo-sqlite`                                                | Grava pontos e canhoto sem internet e envia depois (seções 6.2 e 6.4).                                    |
 | Canhoto                          | `expo-camera`                                                | Foto com horário e posição.                                                                               |
 | API                              | **NestJS 12 (ESM) + Fastify**                                | Você já usa NestJS; o 12 é ESM nativo, sem remendos de CommonJS.                                          |
@@ -456,6 +456,15 @@ e as rotas de carga (0021).
   10 min `[A CONFIRMAR]`; repetição não duplica; pontos de antes do início ou do futuro, com 5 min de
   folga, são descartados). `GET /loads/:id/tracking`: só o embarcador dono e só em `tracking` (`404`
   fora disso), até os 5000 pontos mais novos. **Coordenada nunca vai para log nem para erro.**
+- **Rastreio no app** (0027, `features/tracking`): nada de localização antes do consentimento e do
+  "Iniciar rastreio agora" no próprio aparelho. Fila em SQLite (`tracking.db`), lotes de 500, um
+  envio por minuto em segundo plano; `404 not_found` para e apaga. Sem sessão (`401`) a coleta para e
+  a fila fica para a mesma conta; sair, excluir ou trocar de conta para e apaga. Conta excluída em
+  outro aparelho: a fila nunca é enviada e sai na próxima entrada de outra conta `[A CONFIRMAR]`.
+  Cadência (60 s, 50 m) e aviso de silêncio (10 min) `[A CONFIRMAR]`.
+- **Mapa do embarcador** (só web): `leaflet` com blocos de `tile.openstreetmap.org`. O navegador
+  pede os blocos a um terceiro, que vê o IP, a origem do app e a região olhada; a política de uso
+  desses blocos não garante serviço em produção. Provedor e aviso de privacidade `[A CONFIRMAR]`.
 
 ## App
 
@@ -923,9 +932,9 @@ Segurança:
 
 ## Pendências
 
-- **Biblioteca de localização em segundo plano:** `expo-location` (grátis, mais simples) vs.
-  `react-native-background-geolocation` (paga no Android, mais robusta contra o "battery killer" dos
-  fabricantes, com detecção de movimento e persistência embutidas). Decidir antes da feature de rastreio.
+- **Biblioteca de localização em segundo plano:** o 0027 usa `expo-location` (grátis); se o teste em
+  aparelho mostrar falhas (o "battery killer" dos fabricantes), reavaliar
+  `react-native-background-geolocation` (paga no Android).
 
 ## Pontos de atenção
 

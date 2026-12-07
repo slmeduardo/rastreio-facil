@@ -13,15 +13,20 @@ import { FormAlert } from "@/components/form-alert";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
 import { useAuth } from "@/features/auth/auth-context";
+import { TrackingPanel } from "@/features/tracking/tracking-panel";
 import { useApiQuery } from "@/hooks/use-api-query";
 import { useSubmit } from "@/hooks/use-submit";
 import { colors, spacing, type } from "@/theme";
 
 const BAD_FORMAT = `O código tem ${RULES.CODE_LENGTH} letras e números.`;
 
+/** While tracked: notices the end of the load and sends what is queued. */
+const pollWhileTracking = ({ load }: DriverActiveLoad) =>
+  load?.status === "tracking" ? 60_000 : null;
+
 /** The driver's home (rule 5.3): the active load, or the field to paste a code. */
 export function DriverLoad() {
-  const { data, error, reload } = useApiQuery(loadApi.getDriverLoad);
+  const { data, error, reload } = useApiQuery(loadApi.getDriverLoad, pollWhileTracking);
   return (
     <View style={{ gap: spacing.md }}>
       {data?.load ? (
@@ -31,6 +36,7 @@ export function DriverLoad() {
           Conclua a carga e receba {formatCents(RULES.DRIVER_REWARD_CENTS)}
         </Text>
       )}
+      <TrackingPanel answer={data} reload={reload} />
       <FormAlert message={error === null ? null : messageForSignedInAction(error)} />
       {data === null && error !== null ? (
         <SubmitButton label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />

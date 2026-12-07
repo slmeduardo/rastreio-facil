@@ -5,13 +5,17 @@ import {
   type Load,
   type LoadList,
   type LoadQuote,
+  type LoadTracking,
   loadListSchema,
   loadQuoteSchema,
   loadSchema,
   type PlaceSearchResponse,
   placeSearchResponseSchema,
+  type SendPointsResponse,
+  type StartTrackingRequest,
+  type TrackingPoint,
 } from "@rastreio/shared";
-import type { ApiClient, ApiResult, RequestScope } from "./client";
+import type { ApiClient, ApiResult, RequestScope, ResponseSchema } from "./client";
 
 // The load routes of both roles, all in the account scope.
 
@@ -120,6 +124,84 @@ export function linkLoad(
     path: "/driver/load",
     body: { code },
     response: driverActiveLoadSchema,
+    ...inScope(scope),
+  });
+}
+
+// The tracking contracts of the shared package are types only: checked here.
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const sendPointsResponse: ResponseSchema<SendPointsResponse> = {
+  safeParse: (input) =>
+    isObject(input) && typeof input.accepted === "number" && typeof input.ignored === "number"
+      ? { success: true, data: { accepted: input.accepted, ignored: input.ignored } }
+      : { success: false },
+};
+
+const isPosition = (value: unknown): value is LoadTracking["points"][number] =>
+  isObject(value) &&
+  typeof value.recordedAt === "string" &&
+  typeof value.lat === "number" &&
+  typeof value.lng === "number";
+
+const loadTracking: ResponseSchema<LoadTracking> = {
+  safeParse: (input) =>
+    isObject(input) &&
+    typeof input.startedAt === "string" &&
+    (input.lastSignalAt === null || typeof input.lastSignalAt === "string") &&
+    Array.isArray(input.points) &&
+    input.points.every(isPosition)
+      ? {
+          success: true,
+          data: {
+            startedAt: input.startedAt,
+            lastSignalAt: input.lastSignalAt,
+            points: input.points,
+          },
+        }
+      : { success: false },
+};
+
+export function startTracking(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+  body: StartTrackingRequest,
+): Promise<ApiResult<DriverActiveLoad>> {
+  return api.request({
+    method: "POST",
+    path: `/driver/loads/${encodeURIComponent(id)}/tracking`,
+    body,
+    response: driverActiveLoadSchema,
+    ...inScope(scope),
+  });
+}
+
+export function sendPoints(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+  points: TrackingPoint[],
+): Promise<ApiResult<SendPointsResponse>> {
+  return api.request({
+    method: "POST",
+    path: `/driver/loads/${encodeURIComponent(id)}/points`,
+    body: { points },
+    response: sendPointsResponse,
+    ...inScope(scope),
+  });
+}
+
+export function getLoadTracking(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<LoadTracking>> {
+  return api.request({
+    method: "GET",
+    path: `/loads/${encodeURIComponent(id)}/tracking`,
+    response: loadTracking,
     ...inScope(scope),
   });
 }
