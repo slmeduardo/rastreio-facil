@@ -21,7 +21,7 @@ import {
 } from "./session-storage";
 import { type TabSync, tabSync } from "./tab-sync";
 
-/** Why the session ended, shown by the login screen. Plan 0016 adds "account_deleted". */
+/** Why the session ended, shown by the login screen. Plan 0017 adds "account_deleted". */
 export type SessionEndNotice = "session_expired";
 
 /** Also shown by the login: the logout could not delete the device session (plan 0010). */
@@ -73,7 +73,7 @@ export type SessionStoreOptions = {
   tabSync?: TabSync | null;
 };
 
-/** A `401` keeps the account data (resumed by the same account); plan 0016 maps its notice. */
+/** A `401` keeps the account data (resumed by the same account); plan 0017 maps its notice. */
 const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
   session_expired: "credential",
 };
@@ -85,13 +85,13 @@ function sameUser(a: AuthUser, b: AuthUser): boolean {
 }
 
 /**
- * Owner of the session outside React: the background tasks of plan 0019 run without the tree and
+ * Owner of the session outside React: the background tasks of plan 0020 run without the tree and
  * need the same token, client and "session expired" path. React only observes it (auth-context).
  *
  * The state may go from signedIn (A) straight to signedIn (B), without signedOut in between (a
  * sign-in over another account's session). AccountStack then starts the signed-in area over:
  * its components (mounted again) and its navigation (back to "/"). Any in-memory cache per account
- * (from plan 0017 on) must also be reset when `user.id` changes, not only on signedOut.
+ * (from plan 0018 on) must also be reset when `user.id` changes, not only on signedOut.
  *
  * On the web another tab may sign in or out (plan 0013): `tabSync` asks for a re-read of the stored
  * session, which runs only between local transitions (sign-in, logout, session end, hydrate) and
@@ -241,7 +241,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       stored.token !== deadToken
     ) {
       // No local cleanup: every device cleaner was reviewed for the adoption
-      // (`ADOPTION_REVIEWED_CLEANERS` in local-data-coverage.test.ts). Plan 0017 hooks
+      // (`ADOPTION_REVIEWED_CLEANERS` in local-data-coverage.test.ts). Plan 0018 hooks
       // `onAccountChange` here and in `signIn`.
       enter(stored.token, stored.user);
       // The stored value may be old (a page back from the bfcache): the API confirms the account.
