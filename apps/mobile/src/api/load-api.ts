@@ -136,7 +136,16 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const sendPointsResponse: ResponseSchema<SendPointsResponse> = {
   safeParse: (input) =>
     isObject(input) && typeof input.accepted === "number" && typeof input.ignored === "number"
-      ? { success: true, data: { accepted: input.accepted, ignored: input.ignored } }
+      ? {
+          success: true,
+          data: {
+            accepted: input.accepted,
+            ignored: input.ignored,
+            ...(typeof input.shipperClosedAt === "string" && {
+              shipperClosedAt: input.shipperClosedAt,
+            }),
+          },
+        }
       : { success: false },
 };
 
@@ -234,6 +243,20 @@ export function closeLoad(
     method: "POST",
     path: `/loads/${encodeURIComponent(id)}/close`,
     response: loadSchema,
+    ...inScope(scope),
+  });
+}
+
+/** Nothing else is left on the phone for a load the shipper closed: it can be judged. */
+export function confirmSync(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<DriverActiveLoad>> {
+  return api.request({
+    method: "POST",
+    path: `/driver/loads/${encodeURIComponent(id)}/sync-complete`,
+    response: driverActiveLoadSchema,
     ...inScope(scope),
   });
 }

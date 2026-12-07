@@ -69,6 +69,7 @@ export class DriverLoadsService {
       pickup: { address: row.pickupAddress, lat: row.pickupLat, lng: row.pickupLng },
       dropoff: { address: row.dropoffAddress, lat: row.dropoffLat, lng: row.dropoffLng },
       rewardCents: row.driverRewardCents,
+      ...(row.shipperClosedAt && { shipperClosedAt: row.shipperClosedAt.toISOString() }),
     };
     return load;
   }

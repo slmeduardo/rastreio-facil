@@ -57,7 +57,8 @@ export function TrackingPanel({
   }, [api, accountScope, answer, round]);
 
   const load = answer?.load;
-  if (!load) {
+  // A load the shipper closed has nothing to do here: the effect above syncs it.
+  if (!load || load.shipperClosedAt !== undefined) {
     return null;
   }
   const state = device?.loadId === load.id ? device.state : "off";
