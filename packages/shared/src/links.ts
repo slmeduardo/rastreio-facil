@@ -11,6 +11,12 @@ export const RESET_PASSWORD_PATH = "/reset-password";
 /** Screen of the app that opens the email verification link. */
 export const VERIFY_EMAIL_PATH = "/verify-email";
 
+/**
+ * The button of the email verification page, named by the app's "sent" notice (plan 0017). The
+ * email of the API names it too (in lowercase until plan 0027 makes it use this).
+ */
+export const VERIFY_EMAIL_ACTION_LABEL = "Confirmar e-mail";
+
 /** Every path that receives a token in the fragment: the app clears the URL of all of them. */
 export const LINK_TOKEN_PATHS = [RESET_PASSWORD_PATH, VERIFY_EMAIL_PATH] as const;
 export type LinkTokenPath = (typeof LINK_TOKEN_PATHS)[number];

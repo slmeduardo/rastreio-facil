@@ -81,6 +81,16 @@ describe("entry", () => {
     }
   });
 
+  // Plan 0017: `links → api`, never back (a cycle at load time). Tests included: they would hide it.
+  it.each(readdirSync(`${__dirname}/api`).filter((name) => /\.[cm]?[jt]sx?$/.test(name)))(
+    "api/%s imports nothing of src/links/",
+    (name) => {
+      for (const imported of importsOf(read(`api/${name}`))) {
+        expect(imported).not.toMatch(/^@\/links\/|(^|\/)links\//);
+      }
+    },
+  );
+
   it("reads every kind of import", () => {
     expect(
       importsOf(
