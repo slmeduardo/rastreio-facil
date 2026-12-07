@@ -3,7 +3,7 @@ import {
   type LoadTracking,
   TRACKING_BATCH_MAX_POINTS,
 } from "@rastreio/shared";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { THROTTLE_RULES } from "../auth/auth.constants.js";
 import { loads, trackingPoints } from "../db/schema.js";
@@ -114,14 +114,14 @@ describe("tracking (rules 6.1 to 6.3)", () => {
     expectApiError(await view(other.token, id), 404, "not_found");
     expectApiError(await view(driver.token, id), 403, "forbidden");
 
-    await testApp.db
-      .update(loads)
-      .set({
-        status: "closed",
-        outcome: "unproven_delivery",
-        closedAt: new Date(),
-      })
-      .where(eq(loads.id, id));
+    // Test database only: the guards allow `unproven_delivery` days later.
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(loads)
+        .set({ status: "closed", outcome: "unproven_delivery", closedAt: new Date() })
+        .where(eq(loads.id, id));
+    });
     expectApiError(await view(shipper.token, id), 404, "not_found");
     expectApiError(await send(driver.token, id, [point()]), 404, "not_found");
   });

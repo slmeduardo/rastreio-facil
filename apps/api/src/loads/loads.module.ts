@@ -12,6 +12,7 @@ import { LoadPaymentsService } from "./load-payments.service.js";
 import { LoadsController } from "./loads.controller.js";
 import { LoadsService } from "./loads.service.js";
 import { LocalReceiptStorage, ReceiptStorage } from "./receipt-storage.js";
+import { RouteSummaryService } from "./route-summary.service.js";
 import { TrackingService } from "./tracking.service.js";
 
 /** Loads: owns their state; moves money only through payments/ (direction `loads → payments`). */
@@ -29,6 +30,7 @@ import { TrackingService } from "./tracking.service.js";
     DriverLoadsService,
     TrackingService,
     LoadClosingService,
+    RouteSummaryService,
     {
       provide: ReceiptStorage,
       useFactory: (config: ConfigService<Env, true>) =>
