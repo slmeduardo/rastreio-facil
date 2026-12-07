@@ -148,6 +148,20 @@
       "when": 1796675669801,
       "tag": "0020_load_closing_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796676411002,
+      "tag": "0021_wallet",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796676411729,
+      "tag": "0022_wallet_guards",
+      "breakpoints": true
     }
   ]
 }

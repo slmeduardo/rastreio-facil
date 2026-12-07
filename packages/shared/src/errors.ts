@@ -31,6 +31,13 @@ export const API_ERROR_CODES = [
   "receipt_too_far",
   "invalid_receipt",
   "load_not_closable",
+  "email_not_verified",
+  "pix_key_required",
+  "withdrawal_blocked",
+  "insufficient_balance",
+  "withdrawal_pending",
+  "cpf_in_use",
+  "cpf_locked",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

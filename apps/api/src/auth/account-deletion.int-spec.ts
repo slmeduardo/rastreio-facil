@@ -23,12 +23,14 @@ import {
 import { CapacityExceededError } from "../common/http-errors.js";
 import {
   deliveryReceipts,
+  driverPayoutProfiles,
   emailTokens,
   loadCodes,
   loads,
   sessions,
   termsAcceptances,
   users,
+  withdrawals,
 } from "../db/schema.js";
 import { assertDefaultInjectIpUnused } from "../db/test-database.js";
 import { Mailer } from "../mail/mailer.js";
@@ -84,6 +86,7 @@ const EMAIL_SCOPES = [
   "verify_request_email",
   "delete_account_email",
   "link_code_email",
+  "wallet_password_email",
 ] as const satisfies readonly ThrottleScope[];
 
 let testApp: TestApp;
@@ -272,6 +275,28 @@ async function fullAccount() {
       coveragePercent: 100,
     })
     .where(eq(loads.id, delivered));
+  await db
+    .insert(driverPayoutProfiles)
+    .values({ driverId: userId, cpf: "52998224725", pixKeyType: "random", pixKey: randomUUID() });
+  // Test-only: as superuser with triggers off, ends the safety period of the rewards.
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(
+      sql`update driver_wallet_entries set available_at = now() where driver_id = ${userId}`,
+    );
+  });
+  // A failed withdrawal: nothing was paid, so the deletion erases the CPF too.
+  await db.insert(withdrawals).values({
+    driverId: userId,
+    requestId: randomUUID(),
+    provider: "fake",
+    amountCents: RULES.DRIVER_REWARD_CENTS,
+    feeCents: 0,
+  });
+  await db
+    .update(withdrawals)
+    .set({ status: "failed", settledAt: sql`now()` })
+    .where(eq(withdrawals.driverId, userId));
   const cancelled = await insertLoad(db, { shipperId: userId, status: "closed" });
   await insertCreditEntry(db, {
     shipperId: userId,
@@ -323,10 +348,13 @@ describe("POST /auth/account/delete: success", () => {
     expect(after?.deletedAt).toBeInstanceOf(Date);
     const fksAfter = await rowsByForeignKey(acc.user.id);
     for (const [fk, { onDelete }] of Object.entries(ACCOUNT_DELETION_INVENTORY.userForeignKeys)) {
-      // The credit is given up: one more entry, and the balance row goes to zero.
+      // The money is given up: one more entry, and the balance row goes to zero.
       if (fk === "shipper_credit_balances.shipper_id") {
         expect(fksAfter[fk], fk).toMatchObject([{ balance_cents: 0 }]);
-      } else if (fk === "shipper_credit_entries.shipper_id") {
+      } else if (
+        fk === "shipper_credit_entries.shipper_id" ||
+        fk === "driver_wallet_entries.driver_id"
+      ) {
         expect(fksAfter[fk], fk).toHaveLength((fksBefore[fk]?.length ?? 0) + 1);
         expect(fksAfter[fk], fk).toEqual(expect.arrayContaining(fksBefore[fk] ?? []));
       } else {

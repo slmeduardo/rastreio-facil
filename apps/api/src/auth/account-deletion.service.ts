@@ -20,6 +20,7 @@ import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { emailTokens, loads, sessions, users } from "../db/schema.js";
 import { Mailer } from "../mail/mailer.js";
 import { sendInBackground } from "../mail/send-in-background.js";
+import { DriverWalletService } from "../payments/driver-wallet.service.js";
 import { ShipperCreditService } from "../payments/shipper-credit.service.js";
 import { accountDeletionMail } from "./account-deletion.mail.js";
 import { ACTIVE_LOAD_STATUSES_BY_ROLE, type ThrottleScope } from "./auth.constants.js";
@@ -28,11 +29,10 @@ import { refundOnCapacity } from "./refund-on-capacity.js";
 import { ThrottleService } from "./throttle.service.js";
 import type { ThrottleSubject } from "./throttle-key.js";
 
-/** What keeps an account from being deleted: an active load, or credit not yet given up. */
-export type AccountDeletionBlocker = Extract<
-  ApiError,
-  { code: "active_load" | "balance_not_acknowledged" }
->;
+/** What keeps an account from being deleted: an active load or withdrawal, or money not given up. */
+export type AccountDeletionBlocker =
+  | Extract<ApiError, { code: "active_load" | "balance_not_acknowledged" }>
+  | { code: "withdrawal_pending" };
 
 /**
  * Cleared after the commit, with the email read under the lock: every counter keyed by the email
@@ -46,6 +46,7 @@ const EMAIL_SCOPES = [
   "delete_account_email",
   "link_code_email",
   "tracking_points_email",
+  "wallet_password_email",
 ] as const satisfies readonly ThrottleScope[];
 
 function isBlockingStatus(status: string): status is AccountDeletionBlockingStatus {
@@ -86,6 +87,7 @@ export class AccountDeletionService {
     private readonly throttle: ThrottleService,
     private readonly mailer: Mailer,
     private readonly credit: ShipperCreditService,
+    private readonly wallet: DriverWalletService,
     config: ConfigService<Env, true>,
   ) {
     this.supportEmail = config.get("SUPPORT_EMAIL", { infer: true });
@@ -135,12 +137,15 @@ export class AccountDeletionService {
       const blocker = await this.findBlocker(tx, user);
       // Nothing was written yet: ending the transaction only releases the lock.
       if (blocker) return { kind: "blocked", blocker };
-      const balanceCents = await this.credit.balance(tx, user.id);
+      // An account has one role, so only one of the two is ever above zero.
+      const balanceCents =
+        (await this.credit.balance(tx, user.id)) + (await this.wallet.total(tx, user.id));
       if (balanceCents > 0 && !acknowledgeBalanceLoss) {
         return { kind: "blocked", blocker: { code: "balance_not_acknowledged", balanceCents } };
       }
       // Before the anonymization: the database refuses entries of a deleted account.
       await this.credit.forfeitOnAccountDeletion(tx, user.id);
+      await this.wallet.closeOnAccountDeletion(tx, user.id);
       await tx.delete(emailTokens).where(eq(emailTokens.userId, user.id));
       await tx.delete(sessions).where(eq(sessions.userId, user.id));
       const deletedAt = await this.anonymize(tx, user.id);
@@ -187,7 +192,10 @@ export class AccountDeletionService {
       )
       .orderBy(asc(loads.createdAt))
       .limit(1);
-    if (!load) return null;
+    if (!load) {
+      const pending = await this.wallet.hasProcessingWithdrawal(executor, user.id);
+      return pending ? { code: "withdrawal_pending" } : null;
+    }
     if (!isBlockingStatus(load.status)) throw new Error("unexpected load status");
     return { code: "active_load", loadStatus: load.status };
   }

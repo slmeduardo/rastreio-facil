@@ -98,6 +98,20 @@ function defaultMessage(code: ApiErrorCode): string {
       return "A foto não foi aceita. Tire outra.";
     case "load_not_closable":
       return "Esta carga só pode ser encerrada durante o rastreio.";
+    case "email_not_verified":
+      return "Confirme o seu e-mail em Minha conta antes de sacar.";
+    case "pix_key_required":
+      return "Cadastre o CPF e a chave Pix antes de sacar.";
+    case "withdrawal_blocked":
+      return "O saque está bloqueado por um tempo depois da troca de senha ou de chave Pix.";
+    case "insufficient_balance":
+      return "Saldo disponível insuficiente.";
+    case "withdrawal_pending":
+      return "Há um saque em processamento. Espere ele terminar.";
+    case "cpf_in_use":
+      return "Este CPF já está em outra conta. Fale com o suporte.";
+    case "cpf_locked":
+      return "O CPF da conta não pode ser trocado.";
     case "not_found":
     case "payload_too_large":
     case "bad_request":

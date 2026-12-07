@@ -25,6 +25,11 @@ export function HomeContent({ user, platform }: { user: AuthUser; platform: stri
   return (
     <ContentPage title={TITLE}>
       <RoleContent role={user.role} web={web} />
+      {user.role === "driver" ? (
+        <Link href="/wallet" style={[type.body, { color: colors.tint }]}>
+          <Text>Carteira</Text>
+        </Link>
+      ) : null}
       <Link href="/account" style={[type.body, { color: colors.tint }]}>
         <Text>Minha conta</Text>
       </Link>

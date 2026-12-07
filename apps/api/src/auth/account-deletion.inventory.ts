@@ -53,5 +53,11 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "load_codes.used_by": { onDelete: "kept", guard: true },
     // Proof of delivery: the row and the photo stay.
     "delivery_receipts.driver_id": { onDelete: "kept", guard: true },
+    // CPF and Pix key: the row is deleted; after a paid withdrawal only the CPF stays (financial
+    // record), without the key.
+    "driver_payout_profiles.driver_id": { onDelete: "deleted", guard: true },
+    "withdrawals.driver_id": { onDelete: "kept", guard: true },
+    // Written by triggers of loads and withdrawals (already guarded) and by the deletion itself.
+    "driver_wallet_entries.driver_id": { onDelete: "kept", guard: false },
   },
 } as const satisfies AccountDeletionInventory;
