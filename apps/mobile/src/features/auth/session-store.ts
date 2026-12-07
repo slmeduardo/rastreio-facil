@@ -115,6 +115,9 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   let transitionsInFlight = 0;
   // The token this tab ended (logout or 401): a re-read never adopts it again (contract G).
   let endedToken: string | null = null;
+  // The token the API refused (401) while another tab had already stored a newer session: still
+  // the current one until the re-read adopts that session, and never adopted again (plan 0014).
+  let deadToken: string | null = null;
   let unsubscribeTabs: () => void = () => {};
   const runner = createCoalescedRunner(applyStoredSession, () => transitionsInFlight === 0);
 
@@ -168,7 +171,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     onSessionExpired: (sentToken) => {
       // A 401 of a request sent with a previous token never ends the current session.
       if (sentToken === currentToken) {
-        void endSession("session_expired");
+        void handleExpiredToken(sentToken);
       }
     },
   });
@@ -232,7 +235,11 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       }
       return; // signedOut keeps its notice (session_expired)
     }
-    if (stored.token !== currentToken && stored.token !== endedToken) {
+    if (
+      stored.token !== currentToken &&
+      stored.token !== endedToken &&
+      stored.token !== deadToken
+    ) {
       // No local cleanup: every device cleaner was reviewed for the adoption
       // (`ADOPTION_REVIEWED_CLEANERS` in local-data-coverage.test.ts). Plan 0016 hooks
       // `onAccountChange` here and in `signIn`.
@@ -367,6 +374,28 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     await cleanup;
   }
 
+  /**
+   * The API refused the current token. Another tab may have stored a newer session in the meantime
+   * (a password change there ends every session of the account and writes the new one): then this
+   * tab adopts it through the re-read, without clearing anything or signing out. Otherwise (nothing
+   * stored, the same token, or a read that fails) the session ends as before.
+   *
+   * Transitions are not serialized (`inTransition` only counts them): a sign-in or a logout may run
+   * while this one waits, so the token is checked again after every `await`.
+   */
+  async function handleExpiredTokenOnce(sentToken: string): Promise<void> {
+    const stored = await readSessionQuietly();
+    if (currentToken !== sentToken) {
+      return; // the token changed meanwhile: whoever changed it decided, this 401 is about an old one
+    }
+    if (stored !== null && stored.token !== sentToken && stored.token !== endedToken) {
+      deadToken = sentToken;
+      runner.request(); // runs after this transition
+      return;
+    }
+    await endSessionOnce("session_expired");
+  }
+
   async function logoutOnce(): Promise<LogoutResult> {
     await pendingCleanup;
     const token = currentToken;
@@ -395,6 +424,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const signIn = (response: AuthResponse) => inTransition(() => signInOnce(response));
   const logout = () => inTransition(logoutOnce);
   const endSession = (notice: SessionEndNotice) => inTransition(() => endSessionOnce(notice));
+  const handleExpiredToken = (sentToken: string) =>
+    inTransition(() => handleExpiredTokenOnce(sentToken));
 
   /** Clears everything; the session cleaner gets one more try. Returns what still failed. */
   async function clearDeviceForLogout(): Promise<string[]> {
