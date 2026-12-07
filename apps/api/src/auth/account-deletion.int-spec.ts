@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { Logger, UnauthorizedException } from "@nestjs/common";
 import {
   ACCOUNT_DELETION_BLOCKING_STATUSES,
@@ -21,7 +21,15 @@ import {
   vi,
 } from "vitest";
 import { CapacityExceededError } from "../common/http-errors.js";
-import { emailTokens, loadCodes, loads, sessions, termsAcceptances, users } from "../db/schema.js";
+import {
+  deliveryReceipts,
+  emailTokens,
+  loadCodes,
+  loads,
+  sessions,
+  termsAcceptances,
+  users,
+} from "../db/schema.js";
 import { assertDefaultInjectIpUnused } from "../db/test-database.js";
 import { Mailer } from "../mail/mailer.js";
 import {
@@ -210,7 +218,7 @@ async function rowsByForeignKey(userId: string): Promise<Record<string, unknown[
 
 /**
  * A driver with everything the inventory lists: 2 sessions, a token of each purpose, verified and
- * with a password change, an acceptance of the terms, a closed load as driver with the code it used,
+ * with a password change, an acceptance of the terms, a closed load as driver with the code it used, a delivery receipt,
  * a closed load as shipper with the credit it gave back (so every FK has a row) and one counter in
  * each email scope.
  */
@@ -240,6 +248,30 @@ async function fullAccount() {
     usedAt: sql`now()`,
     usedBy: userId,
   });
+  const delivered = await insertLoad(db, {
+    shipperId: shipper.user.id,
+    driverId: userId,
+    status: "tracking",
+  });
+  await db.insert(deliveryReceipts).values({
+    loadId: delivered,
+    driverId: userId,
+    takenAt: sql`now()`,
+    lat: -22.9,
+    lng: -43.2,
+    storageKey: `${randomUUID()}.jpg`,
+    sizeBytes: 1,
+  });
+  await db
+    .update(loads)
+    .set({
+      status: "closed",
+      outcome: "completed",
+      closedAt: sql`now()`,
+      closedBy: "receipt",
+      coveragePercent: 100,
+    })
+    .where(eq(loads.id, delivered));
   const cancelled = await insertLoad(db, { shipperId: userId, status: "closed" });
   await insertCreditEntry(db, {
     shipperId: userId,

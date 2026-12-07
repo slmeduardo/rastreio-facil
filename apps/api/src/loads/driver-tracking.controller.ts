@@ -1,6 +1,8 @@
 import { Body, Controller, Header, HttpCode, Ip, Param, Post } from "@nestjs/common";
 import {
   type DriverActiveLoad,
+  type ReceiptRequest,
+  receiptRequestSchema,
   type SendPointsRequest,
   type SendPointsResponse,
   type StartTrackingRequest,
@@ -10,6 +12,7 @@ import {
 import { Roles } from "../auth/access.decorators.js";
 import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { LoadClosingService } from "./load-closing.service.js";
 import { loadIdPipe } from "./loads.controller.js";
 import { TrackingService } from "./tracking.service.js";
 
@@ -20,7 +23,25 @@ import { TrackingService } from "./tracking.service.js";
 @Controller("driver/loads/:id")
 @Roles("driver")
 export class DriverTrackingController {
-  constructor(private readonly tracking: TrackingService) {}
+  constructor(
+    private readonly tracking: TrackingService,
+    private readonly closing: LoadClosingService,
+  ) {}
+
+  /**
+   * The receipt photo, which closes the load (section 6.4). `404` unless it is this driver's tracked
+   * load, `400 invalid_receipt`, `409 receipt_too_far`, `413`. Repeating it changes nothing.
+   */
+  @Post("receipt")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  receipt(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+    @Body(new ZodValidationPipe(receiptRequestSchema)) body: ReceiptRequest,
+  ): Promise<DriverActiveLoad> {
+    return this.closing.byReceipt(auth.user.id, id, body);
+  }
 
   /** `404`, `409 consent_outdated`. */
   @Post("tracking")

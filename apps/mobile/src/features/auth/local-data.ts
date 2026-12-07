@@ -27,13 +27,13 @@ export const LOCAL_DATA_CLEANERS: readonly LocalDataCleaner[] = [
   { name: "account-owner", scope: "account", clear: () => accountOwner.clear() },
   // Nobody signed in, nothing collected: the queue stays for the same account after a `401`.
   { name: "tracking-task", scope: "credential", stop: stopLocationUpdates, clear: async () => {} },
+  // Also holds the receipt photo not sent yet.
   {
     name: "tracking-queue",
     scope: "account",
     stop: stopLocationUpdates,
     clear: () => trackingStore.clear(),
   },
-  // 0028: { name: "receipt-photos", scope: "account", clear: ... }
 ];
 
 /**

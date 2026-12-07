@@ -1,4 +1,4 @@
-import type { TrackingPoint } from "@rastreio/shared";
+import { type ReceiptRequest, receiptRequestSchema, type TrackingPoint } from "@rastreio/shared";
 import * as SQLite from "expo-sqlite";
 import type { ActiveTracking, TrackingStore } from "./tracking-types";
 
@@ -18,6 +18,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS points (
     recorded_at TEXT PRIMARY KEY, lat REAL NOT NULL, lng REAL NOT NULL,
     accuracy REAL, mocked INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL);
 `;
 
 let opening: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -35,7 +36,7 @@ function open(): Promise<SQLite.SQLiteDatabase> {
   return opening;
 }
 
-/** The offline queue (section 6.2): what is being tracked on this device and the unsent points. */
+/** The offline queue (sections 6.2 and 6.4): the tracked load, the unsent points and receipt. */
 export const trackingStore: TrackingStore = {
   async getActive(): Promise<ActiveTracking | null> {
     const db = await open();
@@ -46,6 +47,10 @@ export const trackingStore: TrackingStore = {
   },
   async setActive({ loadId, userId }) {
     const db = await open();
+    await db.runAsync(
+      "DELETE FROM receipt WHERE NOT EXISTS (SELECT 1 FROM active WHERE load_id = ?)",
+      loadId,
+    );
     await db.runAsync(
       "DELETE FROM points WHERE NOT EXISTS (SELECT 1 FROM active WHERE load_id = ?)",
       loadId,
@@ -91,8 +96,26 @@ export const trackingStore: TrackingStore = {
     const marks = recordedAts.map(() => "?").join(", ");
     await db.runAsync(`DELETE FROM points WHERE recorded_at IN (${marks})`, recordedAts);
   },
+  async setReceipt(loadId, receipt) {
+    const db = await open();
+    await db.runAsync(
+      `INSERT OR REPLACE INTO receipt (id, body)
+       SELECT 1, ? WHERE EXISTS (SELECT 1 FROM active WHERE load_id = ?)`,
+      JSON.stringify(receipt),
+      loadId,
+    );
+  },
+  async getReceipt(): Promise<ReceiptRequest | null> {
+    const db = await open();
+    const row = await db.getFirstAsync<{ body: string }>("SELECT body FROM receipt WHERE id = 1");
+    return row === null ? null : receiptRequestSchema.parse(JSON.parse(row.body));
+  },
+  async removeReceipt() {
+    const db = await open();
+    await db.execAsync("DELETE FROM receipt;");
+  },
   async clear() {
     const db = await open();
-    await db.execAsync("DELETE FROM active; DELETE FROM points;");
+    await db.execAsync("DELETE FROM active; DELETE FROM points; DELETE FROM receipt;");
   },
 };

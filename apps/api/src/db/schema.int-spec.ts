@@ -805,7 +805,13 @@ describe("load transitions", () => {
         .set({ status: "used", usedAt: STARTED_AT, usedBy: OTHER_DRIVER })
         .where(eq(schema.loadCodes.id, second.id));
       await updateLoad(tx, loadId, { status: "tracking", trackingStartedAt: STARTED_AT });
-      await updateLoad(tx, loadId, { status: "closed", outcome: "completed", closedAt: CLOSED_AT });
+      await updateLoad(tx, loadId, {
+        status: "closed",
+        outcome: "completed",
+        closedAt: CLOSED_AT,
+        closedBy: "shipper",
+        coveragePercent: 100,
+      });
 
       const [load] = await tx.select().from(schema.loads).where(eq(schema.loads.id, loadId));
       expect(load).toMatchObject({ outcome: "completed", driverId: OTHER_DRIVER, driverSwaps: 1 });

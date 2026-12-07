@@ -30,6 +30,14 @@ export async function hasLocationPermission(): Promise<boolean> {
   return (await Location.getBackgroundPermissionsAsync()).granted;
 }
 
+/** Where the phone is now, for the receipt photo. Works without internet. */
+export async function currentPosition(): Promise<{ lat: number; lng: number; isMocked: boolean }> {
+  const { coords, mocked } = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.High,
+  });
+  return { lat: coords.latitude, lng: coords.longitude, isMocked: mocked ?? false };
+}
+
 export async function startLocationUpdates(): Promise<void> {
   if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) {
     await Location.startLocationUpdatesAsync(LOCATION_TASK, OPTIONS);

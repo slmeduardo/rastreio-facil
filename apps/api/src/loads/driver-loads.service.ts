@@ -4,8 +4,8 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
-import type { ApiError, AuthUser, DriverLoad } from "@rastreio/shared";
-import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import type { ApiError, AuthUser, DriverActiveLoad, DriverLoad } from "@rastreio/shared";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { loadCodes, loads, users } from "../db/schema.js";
@@ -23,6 +23,37 @@ export class DriverLoadsService {
     private readonly database: DatabaseService,
     private readonly throttle: ThrottleService,
   ) {}
+
+  /** The active load or, without one, how the last tracked load ended. */
+  async current(driverId: string): Promise<DriverActiveLoad> {
+    const load = await this.active(driverId);
+    if (load) return { load };
+    const [last] = await this.database.db
+      .select()
+      .from(loads)
+      .where(
+        and(
+          eq(loads.driverId, driverId),
+          eq(loads.status, "closed"),
+          isNotNull(loads.trackingStartedAt),
+        ),
+      )
+      .orderBy(desc(loads.closedAt))
+      .limit(1);
+    const outcome = last?.outcome;
+    if (!last || !outcome || outcome === "cancelled" || outcome === "code_expired") {
+      return { load: null };
+    }
+    return {
+      load: null,
+      lastResult: {
+        loadId: last.id,
+        outcome,
+        rewardCents: outcome === "completed" ? last.driverRewardCents : 0,
+        dropoffAddress: last.dropoffAddress,
+      },
+    };
+  }
 
   /** The load linked to this driver, or null. */
   async active(driverId: string, executor: DbExecutor = this.database.db) {

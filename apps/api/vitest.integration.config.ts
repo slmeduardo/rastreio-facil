@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineConfig } from "vitest/config";
 import { resolveTestDatabaseUrl, TEST_THROTTLE_KEY_SECRET } from "./src/db/test-database.js";
 
@@ -17,6 +19,8 @@ export default defineConfig({
       MAIL_TRANSPORT: "memory",
       PIX_PROVIDER: "fake",
       GEOCODER: "fake",
+      RECEIPT_STORAGE: "local",
+      RECEIPT_STORAGE_DIR: join(tmpdir(), "rastreio-test-receipts"),
       // The default test app runs with CORS on, as the Expo web app of `pnpm web` needs.
       CORS_ORIGINS: "http://localhost:8081",
       // Quoted in the account deletion email (plan 0008); synthetic, like every test value.
