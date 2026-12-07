@@ -15,7 +15,7 @@
 | Testes                           | **Vitest 4** (shared, API) + **jest-expo** (componentes RN)  | Vitest para lógica; jest-expo é o caminho suportado para componentes React Native.                        |
 | Orquestração do monorepo         | **pnpm workspaces + catálogo de versões + Turborepo**        | Uma versão por dependência; o Turbo garante a ordem de build (`shared` antes da API) e faz cache.         |
 | Lint / formatação                | **Biome**                                                    | Uma ferramenta só, rápida e leve em RAM.                                                                  |
-| Pagamentos                       | Provedor de Pix (a decidir: Asaas, Mercado Pago, etc.)       | Fora do boilerplate.                                                                                      |
+| Pagamentos                       | Porta `PixProvider` (0020); simulado em dev e testes         | Provedor real `[A CONFIRMAR]`, em plano próprio antes do deploy. Ver "Pagamentos".                        |
 | Site do embarcador               | Next.js (fase posterior)                                     | Você já conhece.                                                                                          |
 
 ## Como o `shared` é consumido
@@ -55,12 +55,14 @@ recusam a rodar.
 - O schema fica em `apps/api/src/db/schema.ts`. Nomes em camelCase no TS e snake_case no Postgres.
 - Invariantes de negócio ficam **no próprio banco** (checks, índices únicos parciais e triggers de
   `UPDATE` em `loads`, papel imutável em `users`, aceite imutável em `terms_acceptances`, conta
-  excluída anonimizada e congelada e nada novo apontando para ela), cobertos
-  por `schema.int-spec.ts`. Exemplos: a divisão soma o preço e não muda depois da criação, uma carga
+  excluída anonimizada e congelada e nada novo apontando para ela, e o dinheiro: ver "Pagamentos"),
+  cobertos por `schema.int-spec.ts`. Exemplos: a divisão soma o preço e não muda depois da criação,
+  uma carga
   fechada tem um desfecho que não muda, uma carga ativa por motorista, contadores limitados a 2
   edições e 1 troca que nunca diminuem, e pontos repetidos não duplicam a rota. O banco **não**
   garante as transições válidas, o incremento dos contadores e o acesso por papel: isso é da API.
-  As travas também não valem para `DELETE` nem para o dono das tabelas.
+  Fora das tabelas de dinheiro (que travam também `DELETE` e `TRUNCATE`), as travas não valem para
+  `DELETE`; nenhuma vale para o dono das tabelas.
 - Triggers e outras travas ficam em migrations custom: `pnpm db:generate --custom --name <descricao>`.
 - Listas de valores usam `text({ enum })` + um check nomeado com `.inlineParams()`. Teste cada valor
   usado numa regra (check, índice parcial ou `WHEN`): um valor digitado errado desativa a regra sem erro.
@@ -114,7 +116,7 @@ recusam a rodar.
   garante que `toLowerCase()` do JS e `lower()` do Postgres concordem. Se um dia for preciso aceitar
   e-mails internacionalizados, comparar só no banco (`citext` ou índice único em `lower(email)`) e
   tirar a normalização duplicada.
-- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0027); a API não sobe
+- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0032); a API não sobe
   com `NODE_ENV=production` e essa versão.
 - **Tokens de e-mail** (`email_tokens`; `auth/email-token.service.ts`): mesmo token das sessões (32
   bytes em base64url, `auth/session-token.ts`), guardado só como `sha256` hex (check de formato). Um
@@ -173,7 +175,7 @@ recusam a rodar.
   `AuthResponse`: quem troca a senha entra na hora, mesmo com o login trancado. `sendResetLink` (sem
   limites HTTP) fica para o painel de suporte (regra 12); quem chama pelo painel grava a auditoria.
 - **Verificação de e-mail** (`auth/email-verification.service.ts`, plano 0006): login, cargas e
-  rastreio são livres sem ela; só o saque a exige (regras 3 e 4.5, plano 0025). `POST
+  rastreio são livres sem ela; só o saque a exige (regras 3 e 4.5, plano 0030). `POST
   /auth/email-verification/request` é `@Roles("driver")` (só motorista saca), sem corpo, e responde
   `202` sem corpo: conta já verificada não conta tentativa nem recebe e-mail; senão
   `verify_request_email` (chave = e-mail da sessão) → `issue` → e-mail com papel, data do cadastro
@@ -259,7 +261,7 @@ recusam a rodar.
     para um cadastro novo), `password_hash = '!'` (nunca confere), datas de verificação e de troca de
     senha nulas e `deleted_at`. O check `users_deleted_anonymized` exige isso; o trigger
     `users_deleted_final` recusa qualquer `UPDATE` em linha excluída (`DELETE` continua permitido,
-    rotina do 0026); a função `assert_user_active('<coluna>')` (`BEFORE INSERT` em `sessions` e
+    rotina do 0031); a função `assert_user_active('<coluna>')` (`BEFORE INSERT` em `sessions` e
     `email_tokens`) recusa vínculo novo com conta excluída. Ela lê a linha com `FOR SHARE`: conflita
     com o `FOR UPDATE` da exclusão, espera o commit e relê a versão nova (uma leitura simples veria a
     versão antiga, e a FK, que não conflita com o `UPDATE`, deixaria a sessão nascer).
@@ -284,13 +286,13 @@ recusam a rodar.
     guardada **antes** de limpar; se a conta atual é a excluída e a sessão guardada é de outro
     `user.id` (outra aba entrou em B e esta ainda não releu), não limpa nada e a releitura adota B;
     senão limpa o escopo `account` (`clearAccountData()`: sessão, dono dos dados e, a partir do
-    0021/0023, a fila de pontos e as fotos do canhoto, com a coleta parada antes; nova tentativa do
+    0026/0028, a fila de pontos e as fotos do canhoto, com a coleta parada antes; nova tentativa do
     cleaner `session`, como no logout) **antes** do `signedOut` com o aviso `account_deleted` ("Sua
     conta foi excluída.", tom `info`). Um `session_expired` do mesmo token (um `401` concorrente
     chegou antes) é promovido a `account_deleted` e o escopo `account` é limpo; depois de um
     `logout` ou com outra conta, nada. As outras abas na mesma conta saem pela chave vazia
     (releitura, passo 3), sem aviso.
-  - **Contrato de dinheiro (0019, 0020, 0025):** Pix atrasado ou duplicado de conta excluída é
+  - **Contrato de dinheiro (0019 a 0022, 0025, 0030):** Pix atrasado ou duplicado de conta excluída é
     **devolvido** pelo Pix e registrado como lançamento próprio, nunca vira crédito; a cobrança vence
     com os 30 min da carga. Crédito do embarcador > 0 não bloqueia, mas exige
     `acknowledgeBalanceLoss: true` no corpo (senão `409 balance_not_acknowledged`) e vira perda
@@ -299,8 +301,9 @@ recusam a rodar.
     criar a coluna declara o que guarda (por exemplo, HMAC do CPF) e a linha no inventário.
   - **Contrato de escrita em nome de um usuário:** toda tabela nova com FK para `users` que cria
     vínculo ativo ganha um trigger `assert_user_active('<coluna>')` na migration do plano que a escreve
-    pela primeira vez (`loads.shipper_id` no 0019; `loads.driver_id` e `load_codes.used_by` no 0020;
-    saque e carteira no 0025). O serviço responde certo antes: a transação começa por `SELECT id FROM
+    pela primeira vez (`loads.shipper_id` e `shipper_credit_entries.shipper_id`, feitos no
+    0019; `loads.driver_id` e `load_codes.used_by` no 0025;
+    saque e carteira no 0030). O serviço responde certo antes: a transação começa por `SELECT id FROM
     users WHERE id = $u AND deleted_at IS NULL FOR SHARE` (sem linha → `401`); o trigger é a rede de
     segurança.
   - **Inventário** (o que acontece com cada dado pessoal; base legal pela LGPD, art. 7 e 16; prazos
@@ -311,17 +314,20 @@ recusam a rodar.
     | `users.email`                                                | `deleted-<id>@invalid`                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                     | apagado na hora                                                                                                         | 0008                      |
     | `users.password_hash`                                        | `'!'` (nunca confere)                                                                                                                                                                                                                                                                                                                                                                                                                  | —                                     | apagado na hora                                                                                                         | 0008                      |
     | `users.email_verified_at`, `password_changed_at`             | `NULL`                                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                     | apagado na hora                                                                                                         | 0008                      |
-    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                                                                                                                                                                                                                                                                                                                                                                  | art. 16 I e art. 7 VI                 | até não haver FK apontando (0026)                                                                                       | 0008 / 0026               |
+    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                                                                                                                                                                                                                                                                                                                                                                  | art. 16 I e art. 7 VI                 | até não haver FK apontando (0031)                                                                                       | 0008 / 0031               |
     | `sessions`, `email_tokens`                                   | apagados (`email_tokens` antes)                                                                                                                                                                                                                                                                                                                                                                                                        | —                                     | apagados na hora                                                                                                        | 0008                      |
-    | `terms_acceptances`                                          | mantidos                                                                                                                                                                                                                                                                                                                                                                                                                               | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0026               |
+    | `terms_acceptances`                                          | mantidos                                                                                                                                                                                                                                                                                                                                                                                                                               | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0031               |
     | `auth_throttles` com e-mail na chave (5 escopos)             | `clear` depois do commit                                                                                                                                                                                                                                                                                                                                                                                                               | art. 7 IX                             | apagado na hora (exceção: pedido de verificação em voo, até a janela)                                                   | 0008                      |
     | `auth_throttles` por IP e `login_email_ip` de outros IPs     | sem e-mail em claro (HMAC)                                                                                                                                                                                                                                                                                                                                                                                                             | art. 7 IX                             | janela + 10 min (expurgo)                                                                                               | 0004                      |
-    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                                                                                                                                                                                                                                                                                                                                                                   | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0019 / 0026               |
-    | `tracking_points`                                            | mantidos                                                                                                                                                                                                                                                                                                                                                                                                                               | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0022 / 0026               |
-    | Crédito, carteira, saque, CPF                                | contrato de dinheiro acima                                                                                                                                                                                                                                                                                                                                                                                                             | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0020 / 0025               |
+    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                                                                                                                                                                                                                                                                                                                                                                   | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0021 / 0031               |
+    | `tracking_points`                                            | mantidos                                                                                                                                                                                                                                                                                                                                                                                                                               | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0027 / 0031               |
+    | `pix_charges` (valores, prazos, ids do provedor)             | mantidos (registro financeiro, sem dado pessoal)                                                                                                                                                                                                                                                                                                                                                                                       | art. 16 I (nota fiscal, contestação)  | 5 anos depois do pagamento ou do vencimento `[A CONFIRMAR]` (`financial_retention()`, travas)                           | 0019 / 0031               |
+    | `shipper_credit_entries`, `shipper_credit_balances`          | mantidos apontando para o pseudônimo; saldo > 0 exige o aceite do 0025 e vira o lançamento `account_deleted_forfeit`                                                                                                                                                                                                                                                                                                                   | art. 16 I                             | 5 anos depois do último lançamento, livro inteiro e saldo zero `[A CONFIRMAR]`                                          | 0019 / 0025 / 0031        |
+    | Carteira, saque, CPF                                         | contrato de dinheiro acima                                                                                                                                                                                                                                                                                                                                                                                                             | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0030                      |
     | Provedor de e-mail                                           | nada a apagar hoje; o plano do provedor decide apagar o contato e avisar (art. 18 §6)                                                                                                                                                                                                                                                                                                                                                  | art. 7 V                              | retenção do provedor                                                                                                    | plano do provedor         |
-    | PSP (pagador do Pix)                                         | definido no 0019; aviso da eliminação (art. 18 §6) se compartilhar dado da conta                                                                                                                                                                                                                                                                                                                                                       | art. 16 I (do lado do PSP)            | definido no 0019                                                                                                        | 0019                      |
-    | Aparelho (sessão, dono dos dados, filas offline)             | no `204`, escopo `account` (sessão, dono, filas), antes do `signedOut`; quando o aparelho não recebe o `204` (resposta perdida, sessão já encerrada por `logout`, outro aparelho da conta), sai por `401` com escopo `credential` e o dono (e, a partir do 0021/0023, a fila e as fotos) fica até o próximo `signIn` de outro `user.id`; o 0021 e o 0023 decidem o destino da fila e das fotos de uma conta excluída em outro aparelho | —                                     | apagado na hora                                                                                                         | 0009 / 0018 / 0021 / 0023 |
+    | PSP (provedor do Pix), envio                                 | **nada da conta é enviado**: a cobrança leva só `txid`, valor, prazo e a descrição fixa "Rastreio Fácil - carga"                                                                                                                                                                                                                                                                                                                       | art. 16 I (do lado do PSP)            | retenção do PSP                                                                                                         | 0019 / plano do provedor  |
+    | PSP → API (webhook e consulta), recebimento                  | nome/CPF do pagador **recebidos e descartados na porta** (o tipo normalizado não tem campo de pagador, 0022), nunca gravados nem logados                                                                                                                                                                                                                                                                                               | —                                     | não gravado                                                                                                             | 0022                      |
+    | Aparelho (sessão, dono dos dados, filas offline)             | no `204`, escopo `account` (sessão, dono, filas), antes do `signedOut`; quando o aparelho não recebe o `204` (resposta perdida, sessão já encerrada por `logout`, outro aparelho da conta), sai por `401` com escopo `credential` e o dono (e, a partir do 0026/0028, a fila e as fotos) fica até o próximo `signIn` de outro `user.id`; o 0026 e o 0028 decidem o destino da fila e das fotos de uma conta excluída em outro aparelho | —                                     | apagado na hora                                                                                                         | 0009 / 0018 / 0026 / 0028 |
     | Logs da API                                                  | nada de e-mail nem senha; fica `account deleted <uuid>`                                                                                                                                                                                                                                                                                                                                                                                | art. 7 II e VI                        | retenção dos logs ≥ retenção dos backups                                                                                | 0008 / deploy             |
     | Backups                                                      | ficam até o prazo do backup; restaurar reaplica a exclusão                                                                                                                                                                                                                                                                                                                                                                             | art. 7 IX                             | prazo do backup (deploy)                                                                                                | deploy                    |
 
@@ -382,6 +388,42 @@ Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
 - **Requisições:** quem ligar log de requisição (`pino`/`logger: true`) usa
   `redact: ['req.headers.authorization', 'req.body']` e nunca loga corpo de `/auth/*`.
 
+## Pagamentos
+
+Desenho completo e decisões em `docs/plans/0019-payments-foundation.md`. Hoje existe só o banco (0019):
+nenhuma rota cria carga nem cobrança.
+
+- **Tabelas:** `pix_charges` (uma cobrança por carga: `base_cents` + `fee_cents` = `total_cents`, sem
+  dado do pagador), `shipper_credit_entries` (livro do crédito, só de inclusão) e
+  `shipper_credit_balances` (saldo, escrito só pelo gatilho do lançamento; é a linha que dois usos
+  simultâneos disputam). Em `loads`: `credit_applied_cents` e `create_request_id` (idempotência).
+- **O banco recusa** (`drizzle/0010_payments_guards.sql`):
+  - cobrança que não é "preço − crédito usado" de uma carga aguardando pagamento, que muda os termos,
+    que sai de `paid`/`expired`/`failed` ou que vira `paid` com a carga já encerrada;
+  - no `COMMIT`, carga com parte em Pix sem cobrança, crédito usado sem lançamento, ou carga paga sem
+    cobrança paga nem crédito integral (`loads_payment_consistent`, trava diferida);
+  - crédito acima do saldo; lançamento com dono ou valor diferente do que a carga diz (a perda na
+    exclusão é o saldo inteiro); a mesma carga gerando crédito duas vezes;
+  - carga, cobrança ou lançamento novo de conta excluída.
+- **Retenção** (5 anos `[A CONFIRMAR]`, `financial_retention()`; mudar o prazo é migration nova):
+  cobrança só sai em estado final e vencido o prazo; o livro de um embarcador só sai inteiro, com saldo
+  zero, e depois o saldo. `TRUNCATE` é recusado nas três tabelas (e em `loads` com `CASCADE`).
+- **Conferência de caixa** (regra 11): `findCreditBalanceMismatches`
+  (`payments/credit-reconciliation.ts`) devolve os saldos diferentes da soma do livro.
+- **Limite:** a API conecta como dono das tabelas, e nenhuma trava vale para o dono. Separar o papel é
+  pré-requisito do deploy (`docs/MVP.md`).
+- **O banco não garante** (os serviços garantem, com teste): as transições entre os estados abertos da
+  cobrança, a devolução do crédito na expiração e a emissão do código quando a carga é paga.
+- **Direção dos módulos:** `loads → payments`, nunca o contrário. `payments/` é dono de `pix_charges`
+  (`PixChargesService`), do livro de crédito (`ShipperCreditService`) e da porta `PixProvider`, e não
+  importa `loads/` nem `auth/`; `loads/` é dono do estado da carga e muda os três na mesma transação
+  (`loads/load-payments.*`). Só as fixtures de teste (`test/load-fixtures.ts`) escrevem fora dos serviços.
+- **Próximos planos:** 0020, porta `PixProvider` (a taxa fica atrás dela), provedor simulado aceito só
+  em dev local e `PIX_PROVIDER` no env; 0021, rotas de carga e expiração do Pix, sem chamada de rede
+  com transação aberta; 0022, webhook assinado e idempotente, que só avisa (a API confirma no
+  provedor); Pix atrasado ou duplicado vai para o suporte, e estorno vira linha própria (`paid` é
+  final).
+
 ## App
 
 Base das telas de conta (plano 0009); login, sair e rotas protegidas (0010); cadastro, termos e
@@ -431,7 +473,7 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   pedido se perde, `canRun` falso (ou que lança) adia até `resume()`. **Ligadas ao store** (0013):
   o `sessionStore` do app recebe o `tabSync` da plataforma (abaixo).
 - **`session-store`** (`src/features/auth/session-store.ts`): dono do token e do cliente, fora do
-  React (as tarefas em segundo plano do 0021 usam o mesmo). `hydrate()` antes da primeira tela (a
+  React (as tarefas em segundo plano do 0026 usam o mesmo). `hydrate()` antes da primeira tela (a
   splash fica até lá); com sessão guardada abre entrado na hora e relê `/auth/me` em segundo plano:
   sem rede, `5xx` ou corpo inesperado continua entrado (offline); `401` sai (salvo a sessão mais
   nova de outra aba, abaixo). `signIn` de outro `user.id` apaga os dados da conta anterior antes de
@@ -456,7 +498,7 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   cada etapa que não é pedido (navegar, gravar estado local). Depois de uma troca de conta a etapa
   seguinte não sai; se já saiu, vai com o token de A, e um `401` dela não encerra B. O `userId` diz a
   uma ação abortada se a conta ainda é a mesma (um token novo da mesma conta não remonta a tela).
-  Primeiros consumidores: 0017 (pedido de verificação), 0018 (exclusão) e 0019 (Pix). **Exceção:
+  Primeiros consumidores: 0017 (pedido de verificação), 0018 (exclusão) e 0024 (Pix). **Exceção:
   ação irreversível** (a exclusão, 0018): o pedido vai com `scope.token` mas **sem** `signal`, para
   uma troca de token não descartar um `204` que já chegou; o timeout de 15 s do cliente continua
   valendo, e o store confere a conta depois (`endDeletedAccount`). **Sincronização entre abas** (web, 0013; no nativo `tabSync` é
@@ -495,7 +537,7 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   (`auth-context.tsx`) expõe o estado por `useSyncExternalStore` (o `useAuth` também traz
   `accountScope`, `requestRefresh` e `endDeletedAccount`, este só para a tela de exclusão) e **relê a conta a cada volta ao primeiro plano** (0017):
   `AppState` `"change"` → `store.requestRefresh()` só em `"active"` (no web, o `react-native-web`
-  liga isso ao `visibilitychange`), para o app inteiro (o saque do 0025 herda). Fica no
+  liga isso ao `visibilitychange`), para o app inteiro (o saque do 0030 herda). Fica no
   `AuthProvider` e não no store: as tarefas de segundo plano usam o store sem árvore. O papel guardado escolhe a
   tela, nunca uma permissão: autorização é sempre da API.
   **Contrato do `401` de uma ação autenticada** (0015; o 0017 aplica): um `401` **não** quer dizer
@@ -552,7 +594,7 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   navegador: "voltar"/"avançar" restaura o snapshot de navegação guardado de A (rota, `params`,
   pilha), mas com os componentes montados do zero para B; nenhum estado de componente de A pode
   aparecer com B (critério do item E do 0012, conferido no roteiro manual 2 do 0013, em "Testes
-  manuais" do plano). Contrato para as rotas de recurso por id (0019 em diante; nenhuma existe hoje): a API responde
+  manuais" do plano). Contrato para as rotas de recurso por id (0021 em diante; nenhuma existe hoje): a API responde
   `404` à conta errada e a tela trata. Nomes de rota usados em ações ficam
   em `src/navigation/route-names.ts` (o `typedRoutes` não os confere). O `typedRoutes` confere os
   `href` só localmente, com o `.expo/types/router.d.ts` (ignorado pelo git) regenerado depois de
@@ -560,7 +602,7 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   `(auth)/_layout.tsx` usa `unstable_settings.anchor = "login"` (o `initialRouteName` está obsoleto
   na SDK 58): `/signup` e `/forgot-password` (0016) abertos direto ficam com o login embaixo; uma
   navegação de fora do grupo só põe o login embaixo com `withAnchor`. Fora dos dois grupos, abertas com ou sem sessão: `/terms`
-  (regra 13; provisória até o 0027) e `/reset-password` (0015) e `/verify-email` (0017), com o token
+  (regra 13; provisória até o 0032) e `/reset-password` (0015) e `/verify-email` (0017), com o token
   do fragmento capturado antes do roteador (abaixo). Essas rotas desenham `ExitToStart`
   (`src/navigation/exit-to-start.tsx`): sem nada embaixo na pilha raiz (aberta direto, ou a sessão
   terminou com ela aberta), "Ir para o início" faz `replace("/")` e o guarda escolhe o grupo.
@@ -572,7 +614,7 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   `process.env.EXPO_OS` (regra 1) e nunca esconde rota: autorização é da API (`403`). **Toda tela
   inicial por papel mantém a linha "Você entrou como {e-mail}" (inteiro)**: depois de uma troca de
   senha por link, é a pista contra um link repassado por outra pessoa, até o contrato do `peek`
-  (mostrar a conta do link antes de usá-lo) ser cumprido (0014, Desenho B; plano 0025).
+  (mostrar a conta do link antes de usá-lo) ser cumprido (0014, Desenho B; plano 0030).
 - **Captura do token dos links** (0014; contrato "Link com o token no fragmento", itens 1 a 3): o
   `main` do `apps/mobile/package.json` é `./src/entry.ts`, que importa
   `./links/link-token-capture` **antes** de `expo-router/entry` (imports de efeito rodam na ordem;
@@ -600,7 +642,7 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   site um dia tiver `baseUrl`, a captura precisa dele. O `replaceState(null, "", pathname)`
   descarta também a query (ex.: `?utm=…` de um provedor de e-mail), de propósito. Plataforma por
   arquivo: `link-token-capture.web.ts` chama a captura;
-  `link-token-capture.ts` (nativo) é vazio até o 0027 (o link `https://` abre no navegador do
+  `link-token-capture.ts` (nativo) é vazio até o 0032 (o link `https://` abre no navegador do
   celular). **Documento web:** `web.output: "single"` explícito no `app.config.ts` (só ele usa o
   `public/index.html`), e o `public/index.html` (do `expo customize`) tem `<meta name="referrer"
   content="no-referrer" />` no `<head>`; `src/web-document.test.ts` confere os dois. O header
@@ -714,7 +756,7 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   `autoComplete="username"`/`textContentType="username"`; senha do login `current-password`, do
   cadastro e da nova senha `new-password`/`newPassword` com `passwordRules` (8 a 128), com o texto
   do erro em `features/auth/password-messages.ts` (`newPasswordMessage`, dos dois formulários); o
-  aviso "salvar senha" ligado ao domínio no iOS/Android é do 0027.
+  aviso "salvar senha" ligado ao domínio no iOS/Android é do 0032.
 - **Cadastro** (`src/features/auth/signup-screen.tsx`): tipo de conta em cartões de rádio
   (`role-choice.tsx`, nenhum marcado, ordem fixa), e-mail, senha e aceite dos termos com a versão
   (`features/legal/terms-version.ts`) e o link "Ler os termos". Valida com o `signupRequestSchema`;
@@ -877,6 +919,7 @@ apps/api/src
                   guarda global e marcas de acesso
   common/         filtro de erros, pipe do Zod, leitura de erros do banco e semáforo
   config/         validação do env
+  payments/       dinheiro: conferência do crédito (porta PixProvider e serviços nos planos 0020-0022)
   mail/           interface Mailer e transportes de dev/teste (console, memória); link do app
   db/             conexão (DatabaseService), schema e seus testes de integração
   health/         um módulo Nest por domínio

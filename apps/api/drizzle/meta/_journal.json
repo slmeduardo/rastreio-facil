@@ -64,6 +64,20 @@
       "when": 1796451273788,
       "tag": "0008_account_deletion_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796673062553,
+      "tag": "0009_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796673063193,
+      "tag": "0010_payments_guards",
+      "breakpoints": true
     }
   ]
 }

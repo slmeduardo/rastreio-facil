@@ -13,7 +13,7 @@ export const VERIFY_EMAIL_PATH = "/verify-email";
 
 /**
  * The button of the email verification page, named by the app's "sent" notice (plan 0017). The
- * email of the API names it too (in lowercase until plan 0027 makes it use this).
+ * email of the API names it too (in lowercase until plan 0032 makes it use this).
  */
 export const VERIFY_EMAIL_ACTION_LABEL = "Confirmar e-mail";
 
