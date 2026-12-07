@@ -1,7 +1,7 @@
 import type { AuthResponse, AuthUser } from "@rastreio/shared";
 import { fetch as expoFetch } from "expo/fetch";
 import * as authApi from "@/api/auth-api";
-import { type ApiClient, createApiClient, type FetchLike } from "@/api/client";
+import { type ApiClient, createApiClient, type FetchLike, type RequestScope } from "@/api/client";
 import { API_BASE_URL } from "@/config/api-url";
 import { createCoalescedRunner } from "./coalesced-runner";
 import { type InstallMarker, installMarker } from "./install-marker";
@@ -42,8 +42,10 @@ export type LogoutResult = { ok: true } | { ok: false; failed: string[] };
  * sends every request with `auth: { token: scope.token }` and `signal: scope.signal`, and checks
  * `scope.signal.aborted` before each step that is not a request (navigate, write local state).
  * After a token change the next step never goes out, and one already sent carries the old token.
+ * `userId` tells an aborted action whether the account is still the same (plan 0017): a new token
+ * of the same account keeps the screen mounted, so it says the action did not finish.
  */
-export type AccountScope = { token: string; signal: AbortSignal };
+export type AccountScope = RequestScope & { userId: string };
 
 export type SessionStore = {
   getState(): AuthState;
@@ -53,12 +55,17 @@ export type SessionStore = {
   logout(): Promise<LogoutResult>;
   endSession(notice: SessionEndNotice): Promise<void>;
   refreshUser(): Promise<void>;
+  /**
+   * Re-reads the account (plan 0017: focus, foreground): a burst becomes at most one `GET /auth/me`
+   * in flight and one queued, and a request during a read is never lost.
+   */
+  requestRefresh(): void;
   getToken(): string | null;
   /** The current account, for an action that must not outlive it; `null` when signed out. */
   accountScope(): AccountScope | null;
   /** The single API client: same token and same "session expired" path for screens and tasks. */
   api: ApiClient;
-  /** Stops hearing other tabs and drops a queued re-read. Only tests call it. */
+  /** Stops hearing other tabs and drops the queued re-reads. Only tests call it. */
   dispose(): void;
 };
 
@@ -120,6 +127,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   let deadToken: string | null = null;
   let unsubscribeTabs: () => void = () => {};
   const runner = createCoalescedRunner(applyStoredSession, () => transitionsInFlight === 0);
+  // Always allowed: `refreshUser` itself drops an answer older than a token change.
+  const refreshRunner = createCoalescedRunner(refreshUser, () => true);
 
   async function inTransition<T>(run: () => Promise<T>): Promise<T> {
     transitionsInFlight += 1;
@@ -283,10 +292,14 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       runner.request(); // another tab changed the session: adopt it instead of writing over it
       return;
     }
+    const user = result.data.user;
+    if (state.status === "signedIn" && sameUser(state.user, user) && sameUser(stored.user, user)) {
+      return; // nothing changed: no write and no render of every `useAuth` (plan 0017)
+    }
     // State first, then the write, both in this same tick: a sign-in starting later writes after it.
-    setState({ status: "signedIn", user: result.data.user });
+    setState({ status: "signedIn", user });
     try {
-      await storage.write({ token, user: result.data.user });
+      await storage.write({ token, user });
     } catch {
       // The stored user stays older; the next launch refreshes it again.
     }
@@ -468,13 +481,18 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     logout,
     endSession,
     refreshUser,
+    requestRefresh: () => refreshRunner.request(),
     getToken: () => currentToken,
+    // A token is current only signed in (`enter` sets both in the same tick).
     accountScope: () =>
-      currentToken === null ? null : { token: currentToken, signal: scope.signal },
+      currentToken === null || state.status !== "signedIn"
+        ? null
+        : { token: currentToken, signal: scope.signal, userId: state.user.id },
     api,
     dispose() {
       unsubscribeTabs();
       runner.cancel();
+      refreshRunner.cancel();
     },
   };
 }

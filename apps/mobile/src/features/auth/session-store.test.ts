@@ -515,6 +515,7 @@ describe("account scope (rules 2.6, 4 and 5.1)", () => {
     const scope = store.accountScope();
     expect(scope?.token).toBe(TOKEN_A);
     expect(scope?.signal.aborted).toBe(false);
+    expect(scope?.userId).toBe(USER_A.id);
   });
 
   it("taken as A, then signIn(B) → aborted; its next request never goes out", async () => {
@@ -1292,5 +1293,86 @@ describe("tab sync (plan 0013)", () => {
     expect(t.owner.current()).toBe(USER_B.id);
     expect(t.session.current()).toEqual(SESSION_B);
     expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+  });
+});
+
+describe("re-reading the account (plan 0017)", () => {
+  /** Signed in as A through the hydrate, its /auth/me answered with A as stored. */
+  async function settled() {
+    const t = setup({ session: SESSION_A, owner: USER_A.id });
+    await t.store.hydrate();
+    await flush();
+    t.http.calls[0]?.resolve(json(200, { user: USER_A }));
+    await flush();
+    t.events.length = 0;
+    const listener = jest.fn();
+    t.store.subscribe(listener);
+    return { ...t, listener };
+  }
+
+  type Settled = Awaited<ReturnType<typeof settled>>;
+  const meCalls = (t: Settled) => t.http.calls.filter((call) => call.url.endsWith("/auth/me"));
+  /** Answers the last /auth/me sent. */
+  const answerMe = (t: Settled, user: AuthUser) => meCalls(t).at(-1)?.resolve(json(200, { user }));
+
+  it("the same user → no write and no notice to listeners", async () => {
+    const t = await settled();
+    const refreshing = t.store.refreshUser();
+    await flush();
+    answerMe(t, USER_A);
+    await refreshing;
+    expect(t.events).not.toContain("write session");
+    expect(t.listener).not.toHaveBeenCalled();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+  });
+
+  it("a different user → one write and one notice", async () => {
+    const t = await settled();
+    const verified = { ...USER_A, emailVerified: true };
+    const refreshing = t.store.refreshUser();
+    await flush();
+    answerMe(t, verified);
+    await refreshing;
+    expect(t.events.filter((event) => event === "write session")).toHaveLength(1);
+    expect(t.listener).toHaveBeenCalledTimes(1);
+    expect(t.session.current()).toEqual({ token: TOKEN_A, user: verified });
+  });
+
+  it("three requestRefresh in a row → one /auth/me in flight, then only one more", async () => {
+    const t = await settled();
+    const before = meCalls(t).length;
+    t.store.requestRefresh();
+    t.store.requestRefresh();
+    t.store.requestRefresh();
+    await flush();
+    expect(meCalls(t)).toHaveLength(before + 1);
+    answerMe(t, USER_A);
+    await flush();
+    expect(meCalls(t)).toHaveLength(before + 2);
+    const verified = { ...USER_A, emailVerified: true };
+    answerMe(t, verified);
+    await flush();
+    expect(meCalls(t)).toHaveLength(before + 2);
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: verified });
+  });
+
+  it("dispose drops the queued re-read", async () => {
+    const t = await settled();
+    const before = meCalls(t).length;
+    t.store.requestRefresh();
+    t.store.requestRefresh();
+    await flush();
+    t.store.dispose();
+    answerMe(t, USER_A);
+    await flush();
+    expect(meCalls(t)).toHaveLength(before + 1);
+  });
+
+  it("signed out → requestRefresh sends nothing", async () => {
+    const { store, http } = setup();
+    await store.hydrate();
+    store.requestRefresh();
+    await flush();
+    expect(http.calls).toHaveLength(0);
   });
 });

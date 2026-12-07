@@ -2,6 +2,7 @@ import type { AuthUser } from "@rastreio/shared";
 import { act, render, screen } from "@testing-library/react-native";
 import * as SplashScreen from "expo-splash-screen";
 import { Text } from "react-native";
+import { captureAppState } from "@/test/app-state";
 import { AuthProvider, SplashGate, useAuth } from "./auth-context";
 import type { AuthState, SessionStore } from "./session-store";
 
@@ -35,6 +36,7 @@ function fakeStore() {
     logout: jest.fn(() => Promise.resolve({ ok: true as const })),
     endSession: jest.fn(() => Promise.resolve()),
     refreshUser: jest.fn(() => Promise.resolve()),
+    requestRefresh: jest.fn(),
     getToken: () => null,
     accountScope: () => null,
     api: { request: jest.fn() },
@@ -70,6 +72,40 @@ describe("AuthProvider", () => {
 
     await act(() => set({ status: "signedOut", notice: "session_expired" }));
     expect(screen.getByText("signedOut")).toBeOnTheScreen();
+  });
+});
+
+describe("AuthProvider: back to the foreground (plan 0017)", () => {
+  it("active → one requestRefresh; background and inactive → none", async () => {
+    const appState = captureAppState();
+    const { store } = fakeStore();
+    await render(
+      <AuthProvider store={store}>
+        <Probe />
+      </AuthProvider>,
+    );
+    appState.emit("background");
+    appState.emit("inactive");
+    expect(store.requestRefresh).not.toHaveBeenCalled();
+    appState.emit("active");
+    expect(store.requestRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("unmounting the provider removes its subscription once", async () => {
+    const appState = captureAppState();
+    const { store } = fakeStore();
+    const { unmount } = await render(
+      <AuthProvider store={store}>
+        <Probe />
+      </AuthProvider>,
+    );
+    const [remove, ...others] = appState.removes();
+    expect(others).toEqual([]);
+    expect(remove).not.toHaveBeenCalled();
+    await unmount();
+    expect(remove).toHaveBeenCalledTimes(1);
+    appState.emit("active");
+    expect(store.requestRefresh).not.toHaveBeenCalled();
   });
 });
 

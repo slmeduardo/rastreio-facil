@@ -37,6 +37,22 @@ export function messageForError(error: ClientError, overrides?: MessageOverrides
   }
 }
 
+/** A failed authenticated action of a screen (plan 0015, `401` contract, item 1). */
+export const SIGNED_IN_ACTION_FAILED = "Não foi possível concluir. Tente de novo.";
+
+/**
+ * The text of a failed authenticated action of a screen (plan 0017): `messageForError` with the
+ * `unauthorized` always neutral, applied last. The session store decides the session (it adopts a
+ * newer one or ends it, and the guard shows "Sua sessão terminou"), so the screen never says it
+ * ended. The type keeps a screen from replacing that text.
+ */
+export function messageForSignedInAction(
+  error: ClientError,
+  overrides?: Omit<MessageOverrides, "unauthorized">,
+): string {
+  return messageForError(error, { ...overrides, unauthorized: SIGNED_IN_ACTION_FAILED });
+}
+
 /** Exhaustive: a code added to the shared package breaks the typecheck until it gets a text. */
 function defaultMessage(code: ApiErrorCode): string {
   switch (code) {
