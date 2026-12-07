@@ -401,3 +401,20 @@ describe("failed account switch (audit 3-4)", () => {
     warn.mockRestore();
   });
 });
+
+describe("every token change drops older answers (replaceToken)", () => {
+  it("a /auth/me in flight before a failed switch → its 200 changes neither state nor storage", async () => {
+    const t = setup({ session: SESSION_A, owner: USER_A.id });
+    await t.store.hydrate();
+    await flush();
+    const meOfA = t.http.calls[0];
+    t.session.storage.failWrite = true;
+    await expect(t.store.signIn(SESSION_B)).resolves.toEqual({ ok: false });
+    t.session.storage.failWrite = false;
+    meOfA?.resolve(json(200, { user: { ...USER_A, emailVerified: true } }));
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+    expect(t.store.getToken()).toBeNull();
+    expect(t.session.current()).toBeNull();
+  });
+});

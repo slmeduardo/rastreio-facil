@@ -72,8 +72,9 @@ const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
 export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const { storage, cleaners } = options;
   let state: AuthState = { status: "loading" };
+  // Assigned only by replaceToken.
   let currentToken: string | null = null;
-  // Bumped by every sign-in, logout and session end: a /auth/me answer of an older generation is
+  // Bumped by every token change (replaceToken): a /auth/me answer of an older generation is
   // dropped, so a late answer of account A never overwrites the session of account B.
   let generation = 0;
   let hydration: Promise<void> | null = null;
@@ -86,6 +87,27 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     for (const listener of listeners) {
       listener();
     }
+  }
+
+  /**
+   * Every token change: a newer generation (drops late /auth/me answers). Always, even to the same
+   * value: bumping more only drops older answers.
+   */
+  function replaceToken(token: string | null): void {
+    currentToken = token;
+    generation += 1;
+  }
+
+  /** Signed in with `token` as `user`. */
+  function enter(token: string, user: AuthUser): void {
+    replaceToken(token);
+    setState({ status: "signedIn", user });
+  }
+
+  /** Signed out in memory; the caller clears the device when it has to. */
+  function leave(notice: SignedOutNotice | null): void {
+    replaceToken(null);
+    setState({ status: "signedOut", notice });
   }
 
   const api = createApiClient({
@@ -119,16 +141,14 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       return;
     }
     // Signed in right away with the stored user: opens offline (rule 10).
-    currentToken = session.token;
-    setState({ status: "signedIn", user: session.user });
+    enter(session.token, session.user);
     void refreshUser();
   }
 
   function hydrate(): Promise<void> {
     hydration ??= hydrateOnce().catch(() => {
       // Never stay in "loading".
-      currentToken = null;
-      setState({ status: "signedOut", notice: null });
+      leave(null);
     });
     return hydration;
   }
@@ -182,9 +202,9 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
 
   async function signIn(response: AuthResponse): Promise<SignInResult> {
     // The previous token stops being current right away: a late 401 or 200 of a request it sent
-    // neither ends nor overwrites the session being written.
-    currentToken = null;
-    generation += 1;
+    // neither ends nor overwrites the session being written. The state stays the previous one
+    // until the write.
+    replaceToken(null);
     await pendingCleanup;
     const userId = response.user.id;
     const previous = await previousOwners();
@@ -205,8 +225,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     } catch {
       return failSignIn(switching ? "account" : "credential");
     }
-    currentToken = response.token;
-    setState({ status: "signedIn", user: response.user });
+    enter(response.token, response.user);
     return { ok: true };
   }
 
@@ -216,8 +235,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
    * already name the new account: the "account" scope removes it.
    */
   async function failSignIn(scope: CleanupScope): Promise<SignInResult> {
-    currentToken = null;
-    setState({ status: "signedOut", notice: null });
+    leave(null);
     const cleanup = clearLocalUserData({ scope, cleaners });
     pendingCleanup = cleanup;
     await cleanup;
@@ -228,9 +246,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     if (state.status !== "signedIn") {
       return; // Idempotent: several 401 at once clear once.
     }
-    currentToken = null;
-    generation += 1;
-    setState({ status: "signedOut", notice });
+    leave(notice);
     const cleanup = clearLocalUserData({ scope: END_SESSION_SCOPE[notice], cleaners });
     pendingCleanup = cleanup;
     await cleanup;
@@ -239,8 +255,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   async function logout(): Promise<LogoutResult> {
     await pendingCleanup;
     const token = currentToken;
-    currentToken = null;
-    generation += 1;
+    // signedOut only at the end: its notice depends on the cleanup.
+    replaceToken(null);
     // The device is cleared before any network wait: closing the app right after leaves nobody in.
     const cleanup = clearDeviceForLogout();
     pendingCleanup = cleanup;
