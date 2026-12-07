@@ -1,4 +1,5 @@
 import {
+  type AccountDeletionRequest,
   type AuthResponse,
   authResponseSchema,
   type EmailVerificationConfirm,
@@ -93,6 +94,25 @@ export function confirmEmailVerification(
     body,
     response: null,
     auth: false,
+  });
+}
+
+/**
+ * Deletes the signed-in account (plan 0018): a `204`, and every session of the account is gone.
+ * Irreversible, so it is never cancelled midway: no `signal` (the screen checks the account after).
+ * The client's 15 s timeout still applies. A `401` goes through the store's "session expired" path.
+ */
+export function deleteAccount(
+  api: ApiClient,
+  token: string,
+  body: AccountDeletionRequest,
+): Promise<ApiResult<undefined>> {
+  return api.request({
+    method: "POST",
+    path: "/auth/account/delete",
+    body,
+    response: null,
+    auth: { token },
   });
 }
 
