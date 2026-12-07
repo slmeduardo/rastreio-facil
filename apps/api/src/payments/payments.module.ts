@@ -2,7 +2,9 @@ import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Env } from "../config/env.js";
 import { FakePixProvider } from "./fake-pix-provider.js";
+import { PixChargesService } from "./pix-charges.service.js";
 import { PixProvider } from "./pix-provider.js";
+import { ShipperCreditService } from "./shipper-credit.service.js";
 
 /** The implementation of `PixProvider` for the env (pure, so the factory is unit tested). */
 export function createPixProvider(
@@ -18,7 +20,7 @@ export function createPixProvider(
   }
 }
 
-/** Provides `PixProvider`, chosen by `PIX_PROVIDER`. */
+/** Pix charges, shipper credit and `PixProvider` (chosen by `PIX_PROVIDER`). */
 @Module({
   providers: [
     {
@@ -31,7 +33,9 @@ export function createPixProvider(
         }),
       inject: [ConfigService],
     },
+    PixChargesService,
+    ShipperCreditService,
   ],
-  exports: [PixProvider],
+  exports: [PixProvider, PixChargesService, ShipperCreditService],
 })
 export class PaymentsModule {}
