@@ -2,21 +2,21 @@
 
 ## Decisão
 
-| Camada                           | Escolha                                                      | Por quê                                                                                                   |
-| -------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| App do motorista (iOS + Android) | **React Native + Expo SDK 58 + TypeScript + Expo Router**    | Você já domina React/TS; um código para as duas lojas; Expo cobre GPS, câmera e SQLite sem código nativo. |
-| Build / publicação               | **EAS Build + EAS Submit** (nuvem)                           | Esta máquina não tem Xcode nem Android SDK e só 8 GB de RAM. O build roda na nuvem.                       |
-| Rastreio                         | `expo-location` + `expo-task-manager` (0027)                 | Ver "Pendências". Fica atrás de uma interface `TrackingService` para poder trocar a implementação.        |
-| Fila offline                     | `expo-sqlite`                                                | Grava pontos e canhoto sem internet e envia depois (seções 6.2 e 6.4).                                    |
-| Canhoto                          | `expo-camera`                                                | Foto com horário e posição.                                                                               |
-| API                              | **NestJS 12 (ESM) + Fastify**                                | Você já usa NestJS; o 12 é ESM nativo, sem remendos de CommonJS.                                          |
-| Banco                            | **PostgreSQL 17 + Drizzle ORM + postgres.js**                | SQL explícito e leve; fácil de ler em revisão.                                                            |
-| Validação                        | **Zod 4** em `packages/shared` e no env da API               | Mesmo contrato na API e no app; a API não sobe com env inválido.                                          |
-| Testes                           | **Vitest 4** (shared, API) + **jest-expo** (componentes RN)  | Vitest para lógica; jest-expo é o caminho suportado para componentes React Native.                        |
-| Orquestração do monorepo         | **pnpm workspaces + catálogo de versões + Turborepo**        | Uma versão por dependência; o Turbo garante a ordem de build (`shared` antes da API) e faz cache.         |
-| Lint / formatação                | **Biome**                                                    | Uma ferramenta só, rápida e leve em RAM.                                                                  |
-| Pagamentos                       | Porta `PixProvider` (0020); simulado em dev e testes         | Provedor real `[A CONFIRMAR]`, em plano próprio antes do deploy. Ver "Pagamentos".                        |
-| Site do embarcador               | Next.js (fase posterior)                                     | Você já conhece.                                                                                          |
+| Camada                           | Escolha                                                     | Por quê                                                                                                   |
+| -------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| App do motorista (iOS + Android) | **React Native + Expo SDK 58 + TypeScript + Expo Router**   | Você já domina React/TS; um código para as duas lojas; Expo cobre GPS, câmera e SQLite sem código nativo. |
+| Build / publicação               | **EAS Build + EAS Submit** (nuvem)                          | Esta máquina não tem Xcode nem Android SDK e só 8 GB de RAM. O build roda na nuvem.                       |
+| Rastreio                         | `expo-location` + `expo-task-manager` (0027)                | Ver "Pendências". Fica atrás de uma interface `TrackingService` para poder trocar a implementação.        |
+| Fila offline                     | `expo-sqlite`                                               | Grava pontos e canhoto sem internet e envia depois (seções 6.2 e 6.4).                                    |
+| Canhoto                          | `expo-camera`                                               | Foto com horário e posição.                                                                               |
+| API                              | **NestJS 12 (ESM) + Fastify**                               | Você já usa NestJS; o 12 é ESM nativo, sem remendos de CommonJS.                                          |
+| Banco                            | **PostgreSQL 17 + Drizzle ORM + postgres.js**               | SQL explícito e leve; fácil de ler em revisão.                                                            |
+| Validação                        | **Zod 4** em `packages/shared` e no env da API              | Mesmo contrato na API e no app; a API não sobe com env inválido.                                          |
+| Testes                           | **Vitest 4** (shared, API) + **jest-expo** (componentes RN) | Vitest para lógica; jest-expo é o caminho suportado para componentes React Native.                        |
+| Orquestração do monorepo         | **pnpm workspaces + catálogo de versões + Turborepo**       | Uma versão por dependência; o Turbo garante a ordem de build (`shared` antes da API) e faz cache.         |
+| Lint / formatação                | **Biome**                                                   | Uma ferramenta só, rápida e leve em RAM.                                                                  |
+| Pagamentos                       | Porta `PixProvider` (0020); simulado em dev e testes        | Provedor real `[A CONFIRMAR]`, em plano próprio antes do deploy. Ver "Pagamentos".                        |
+| Site do embarcador               | Next.js (fase posterior)                                    | Você já conhece.                                                                                          |
 
 ## Como o `shared` é consumido
 
