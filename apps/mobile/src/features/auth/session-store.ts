@@ -318,7 +318,22 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     return { ids, unknown };
   }
 
+  /**
+   * Signing in over another session ends it for real (rule 3, "sair é sair"): the previous token is
+   * revoked on the API, not only dropped from the device, also when the sign-in fails (that account
+   * already left this device). Best effort, like the logout; its 401 is ignored, because the token
+   * is no longer the current one (`onSessionExpired`).
+   */
   async function signInOnce(response: AuthResponse): Promise<SignInResult> {
+    const previousToken = currentToken;
+    const result = await replaceSession(response);
+    if (previousToken !== null && previousToken !== response.token) {
+      void authApi.logout(api, previousToken);
+    }
+    return result;
+  }
+
+  async function replaceSession(response: AuthResponse): Promise<SignInResult> {
     // The previous token stops being current right away: a late 401 or 200 of a request it sent
     // neither ends nor overwrites the session being written. The state stays the previous one
     // until the write.

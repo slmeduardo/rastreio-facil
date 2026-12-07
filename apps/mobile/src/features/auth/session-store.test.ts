@@ -353,6 +353,74 @@ describe("signIn", () => {
   });
 });
 
+describe("signIn over another session revokes it (plan 0014)", () => {
+  /** Signed in as A through the hydrate, its /auth/me answered. */
+  async function settledAsA() {
+    const t = setup({ session: SESSION_A, owner: USER_A.id });
+    await t.store.hydrate();
+    await flush();
+    t.http.calls[0]?.resolve(json(200, { user: USER_A }));
+    await flush();
+    return t;
+  }
+
+  const logoutCalls = (t: ReturnType<typeof setup>) =>
+    t.http.calls.filter((call) => call.url === "http://localhost:3000/auth/logout");
+
+  it("A then signIn(B) → POST /auth/logout with A's token after B's write; its 401 keeps B", async () => {
+    const t = await settledAsA();
+    t.session.storage.hold = true;
+    const signingIn = t.store.signIn(SESSION_B);
+    await flush(); // write(B) issued and held
+    expect(logoutCalls(t)).toHaveLength(0);
+
+    t.session.openGates();
+    await expect(signingIn).resolves.toEqual({ ok: true });
+
+    const [logout] = logoutCalls(t);
+    expect(logoutCalls(t)).toHaveLength(1);
+    expect(logout?.init.method).toBe("POST");
+    expect(logout?.init.headers.Authorization).toBe(`Bearer ${TOKEN_A}`);
+    logout?.resolve(json(401, { code: "unauthorized" }));
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+    expect(t.store.getToken()).toBe(TOKEN_B);
+    expect(t.session.current()).toEqual(SESSION_B);
+  });
+
+  it("signIn without a previous session revokes nothing", async () => {
+    const t = setup();
+    await t.store.hydrate();
+    await expect(t.store.signIn(SESSION_A)).resolves.toEqual({ ok: true });
+    expect(logoutCalls(t)).toHaveLength(0);
+  });
+
+  it("A again with a new token revokes the old one; its 401 changes nothing", async () => {
+    const t = await settledAsA();
+    const newSession: AuthResponse = { token: "N".repeat(43), user: USER_A };
+    await expect(t.store.signIn(newSession)).resolves.toEqual({ ok: true });
+
+    const [logout] = logoutCalls(t);
+    expect(logoutCalls(t)).toHaveLength(1);
+    expect(logout?.init.headers.Authorization).toBe(`Bearer ${TOKEN_A}`);
+    logout?.resolve(json(401, { code: "unauthorized" }));
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    expect(t.store.getToken()).toBe(newSession.token);
+    expect(t.session.current()).toEqual(newSession);
+  });
+
+  it("a signIn(B) that fails on the write also revokes A", async () => {
+    const t = await settledAsA();
+    t.session.storage.failWrite = true;
+    await expect(t.store.signIn(SESSION_B)).resolves.toEqual({ ok: false });
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+    expect(logoutCalls(t).map((call) => call.init.headers.Authorization)).toEqual([
+      `Bearer ${TOKEN_A}`,
+    ]);
+  });
+});
+
 describe("late answers of account A while signIn(B) writes (audit 1-2)", () => {
   async function signedInAsAWithMePending() {
     const t = setup({ session: SESSION_A, owner: USER_A.id });
@@ -465,7 +533,8 @@ describe("account scope (rules 2.6, 4 and 5.1)", () => {
       signal: scope.signal,
     });
     expect(result).toEqual({ ok: false, error: { kind: "network" } });
-    expect(http.calls).toHaveLength(0);
+    // Only the revocation of A by the sign-in of B (plan 0014) went out.
+    expect(http.calls.map((call) => call.url)).toEqual(["http://localhost:3000/auth/logout"]);
   });
 
   it("a request of A already sent carries A's token, and its 401 does not end B", async () => {
