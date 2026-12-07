@@ -27,6 +27,7 @@ export const API_ERROR_CODES = [
   "driver_has_active_load",
   "load_not_cancellable",
   "balance_not_acknowledged",
+  "consent_outdated",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
