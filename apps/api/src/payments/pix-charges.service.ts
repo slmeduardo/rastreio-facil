@@ -107,6 +107,45 @@ export class PixChargesService {
     return rows.length > 0;
   }
 
+  /** Id of the charge the provider calls `providerChargeId`. */
+  async findByProviderId(providerChargeId: string): Promise<string | undefined> {
+    const [charge] = await this.database.db
+      .select({ id: pixCharges.id })
+      .from(pixCharges)
+      .where(
+        and(
+          eq(pixCharges.provider, this.provider.name),
+          eq(pixCharges.providerChargeId, providerChargeId),
+        ),
+      );
+    return charge?.id;
+  }
+
+  /** Null until the provider issues it. */
+  async providerChargeIdOfLoad(loadId: string): Promise<string | null> {
+    const [charge] = await this.database.db
+      .select({ providerChargeId: pixCharges.providerChargeId })
+      .from(pixCharges)
+      .where(eq(pixCharges.loadId, loadId));
+    return charge?.providerChargeId ?? null;
+  }
+
+  /** `FOR UPDATE`: notices and the expiry of one charge happen one at a time. */
+  async lock(tx: DbExecutor, chargeId: string) {
+    const [charge] = await tx
+      .select({
+        id: pixCharges.id,
+        loadId: pixCharges.loadId,
+        status: pixCharges.status,
+        totalCents: pixCharges.totalCents,
+      })
+      .from(pixCharges)
+      .where(eq(pixCharges.id, chargeId))
+      .for("update");
+    if (!charge) throw new Error("charge not found");
+    return charge;
+  }
+
   /** `pending → paid`. False in any other state. The load must still be `awaiting_payment`. */
   async confirm(tx: DbExecutor, chargeId: string): Promise<boolean> {
     const rows = await tx
