@@ -15,7 +15,7 @@ const HOME = /Conclua a carga e receba/;
 const SIGNUP = "POST /auth/signup";
 const TERMS_LABEL = "Li e aceito os termos de uso e a política de privacidade";
 const TERMS_TEXT =
-  "Os termos de uso e a política de privacidade serão publicados antes do lançamento.";
+  "Rascunho não revisado por advogado. O texto ainda vai mudar antes do lançamento.";
 const ROLE_ERROR = "Escolha o tipo de conta.";
 const TERMS_ERROR = "Para criar a conta, aceite os termos.";
 
