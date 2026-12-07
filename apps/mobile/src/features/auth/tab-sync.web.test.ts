@@ -1,6 +1,59 @@
+import type { AuthUser } from "@rastreio/shared";
+import type { FetchLike } from "@/api/client";
+import { createWebSessionStorage } from "./session-storage.web";
+import { type AuthState, createSessionStore, type SessionStore } from "./session-store";
 import { createTabSync, pageEvents, tabSync } from "./tab-sync.web";
 
 // Project `web` (jsdom): real `StorageEvent`, `PageTransitionEvent` and `window`.
+
+const frames: HTMLIFrameElement[] = [];
+const openStores: SessionStore[] = [];
+
+/** Another tab: an iframe without `src` is another window of the same origin (same storage). */
+function otherTabWindow(): Window {
+  const frame = document.createElement("iframe");
+  document.body.appendChild(frame);
+  frames.push(frame);
+  const other = frame.contentWindow;
+  if (other === null) throw new Error("no iframe window");
+  return other;
+}
+
+/** Resolves once `store` reaches a state that passes `predicate`; rejects after 1 s. */
+function waitForState(store: SessionStore, predicate: (state: AuthState) => boolean) {
+  return new Promise<AuthState>((resolve, reject) => {
+    const check = () => {
+      const state = store.getState();
+      if (predicate(state)) {
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(state);
+      }
+    };
+    const timer = setTimeout(() => {
+      unsubscribe();
+      reject(new Error(`state never matched; last: ${store.getState().status}`));
+    }, 1000);
+    const unsubscribe = store.subscribe(check);
+    check();
+  });
+}
+
+beforeEach(() => {
+  // jsdom fires `storage` with a timer of Node itself, outside Jest's fake clock.
+  jest.useRealTimers();
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  for (const store of openStores.splice(0)) {
+    store.dispose();
+  }
+  for (const frame of frames.splice(0)) {
+    frame.remove();
+  }
+  window.localStorage.clear();
+});
 
 function setup() {
   const target = new EventTarget();
@@ -85,5 +138,66 @@ describe("tabSync of the module", () => {
     unsubscribe?.();
     window.dispatchEvent(new StorageEvent("storage", { key: "rastreio.session" }));
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the store with the real browser storage and tab sync (plan 0013)", () => {
+  const USER_A: AuthUser = {
+    id: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+    email: "ana@example.com",
+    role: "driver",
+    emailVerified: false,
+  };
+  const USER_B: AuthUser = {
+    id: "0b7d4c2e-1a3f-4e5d-8c9b-2a1b3c4d5e6f",
+    email: "bia@example.com",
+    role: "shipper",
+    emailVerified: true,
+  };
+
+  /** No network: /auth/me fails, so the store stays on what it read (rule 10). */
+  const offline: FetchLike = () => Promise.reject(new TypeError("Network request failed"));
+
+  async function hydratedStore() {
+    const { session, owner } = createWebSessionStorage(() => window.localStorage);
+    const store = createSessionStore({
+      storage: session,
+      accountOwner: owner,
+      cleaners: [],
+      fetch: offline,
+      baseUrl: "http://localhost:3000",
+      installMarker: { clearIfReinstalled: async () => {} },
+      tabSync,
+    });
+    openStores.push(store);
+    await store.hydrate();
+    return store;
+  }
+
+  it("finding 12c: the other window writes a value outside the format → signedOut, key removed", async () => {
+    window.localStorage.setItem(
+      "rastreio.session",
+      JSON.stringify({ token: "A".repeat(43), user: USER_A }),
+    );
+    const store = await hydratedStore();
+    expect(store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    otherTabWindow().localStorage.setItem("rastreio.session", "x");
+    await waitForState(store, (state) => state.status === "signedOut");
+    expect(store.getState()).toEqual({ status: "signedOut", notice: null });
+    expect(window.localStorage.getItem("rastreio.session")).toBeNull();
+  });
+
+  it("the other window signs in B (owner, then session) → signedIn B", async () => {
+    const store = await hydratedStore();
+    expect(store.getState()).toEqual({ status: "signedOut", notice: null });
+    const other = otherTabWindow();
+    other.localStorage.setItem("rastreio.account-owner", USER_B.id);
+    other.localStorage.setItem(
+      "rastreio.session",
+      JSON.stringify({ token: "B".repeat(43), user: USER_B }),
+    );
+    await waitForState(store, (state) => state.status === "signedIn");
+    expect(store.getState()).toEqual({ status: "signedIn", user: USER_B });
+    expect(store.getToken()).toBe("B".repeat(43));
   });
 });

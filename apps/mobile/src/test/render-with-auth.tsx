@@ -97,10 +97,15 @@ export function scriptedFetch(baseUrl: string) {
 
 const BASE_URL = "http://localhost:3000";
 
-/** A real session store over memory storage, scripted fetch, fake cleaners and no install marker. */
-export function createTestStore(options: { session?: StoredSession | null } = {}) {
+const openStores = new Set<SessionStore>();
+
+/**
+ * A real session store over memory storage, scripted fetch, fake cleaners and no install marker.
+ * `tabs: true` makes it hear `session.otherTab` (another browser tab, plan 0013).
+ */
+export function createTestStore(options: { session?: StoredSession | null; tabs?: boolean } = {}) {
   const initial = options.session ?? null;
-  const session = memorySession(initial);
+  const session = memorySession(initial, { tabs: true });
   const owner = memoryOwner(initial?.user.id ?? null);
   const http = scriptedFetch(BASE_URL);
   const cleaners: LocalDataCleaner[] = [
@@ -114,7 +119,9 @@ export function createTestStore(options: { session?: StoredSession | null } = {}
     fetch: http.fetch,
     baseUrl: BASE_URL,
     installMarker: { clearIfReinstalled: async () => {} },
+    tabSync: options.tabs === true ? session.tabSync : null,
   });
+  openStores.add(store);
   return { store, session, owner, http };
 }
 
@@ -159,6 +166,11 @@ export async function renderWithAuth(
 }
 
 afterEach(() => {
+  // First no store hears another tab any more, so answering the requests below changes nothing.
+  for (const store of openStores) {
+    store.dispose();
+  }
+  openStores.clear();
   // Unanswered requests would keep the client's 15 s timer alive.
   for (const call of [...openCalls]) {
     call.answer("network");

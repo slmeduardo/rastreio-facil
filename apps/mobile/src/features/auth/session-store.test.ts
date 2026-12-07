@@ -1,10 +1,11 @@
-import type { AuthResponse, AuthUser } from "@rastreio/shared";
+import { type AuthResponse, type AuthUser, authUserSchema } from "@rastreio/shared";
 import type { FetchInit, FetchLike, FetchResponseLike } from "@/api/client";
 import { memoryOwner, memorySession } from "@/test/memory-session";
 import type { InstallMarker } from "./install-marker";
 import type { LocalDataCleaner } from "./local-data";
 import type { StoredSession } from "./session-format";
-import { createSessionStore } from "./session-store";
+import { type AuthState, createSessionStore, type SessionStore } from "./session-store";
+import type { TabSync } from "./tab-sync";
 
 jest.mock("expo-secure-store", () => ({ AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 42 }));
 
@@ -41,9 +42,15 @@ type Call = {
 };
 
 const allCalls: Call[] = [];
+const openStores = new Set<SessionStore>();
 
-// Requests left unanswered would keep the client's 15 s timer alive after the test.
 afterEach(() => {
+  // First no store hears another tab any more, so rejecting the requests below changes nothing.
+  for (const store of openStores) {
+    store.dispose();
+  }
+  openStores.clear();
+  // Requests left unanswered would keep the client's 15 s timer alive after the test.
   for (const call of allCalls.splice(0)) {
     call.reject(new Error("test ended"));
   }
@@ -63,8 +70,18 @@ function controlledFetch() {
 
 const noMarker: InstallMarker = { clearIfReinstalled: async () => {} };
 
-function setup(options: { session?: StoredSession | null; owner?: string | null } = {}) {
-  const session = memorySession(options.session ?? null);
+function setup(
+  options: {
+    session?: StoredSession | null;
+    owner?: string | null;
+    /** Hears `session.otherTab` (another browser tab, plan 0013). */
+    tabs?: boolean;
+    /** Replaces the fake of `tabs`. */
+    tabSync?: TabSync;
+    installMarker?: InstallMarker;
+  } = {},
+) {
+  const session = memorySession(options.session ?? null, { tabs: true });
   const owner = memoryOwner(options.owner ?? null);
   const http = controlledFetch();
   const events: string[] = [];
@@ -87,8 +104,10 @@ function setup(options: { session?: StoredSession | null; owner?: string | null 
     cleaners,
     fetch: http.fetch,
     baseUrl: "http://localhost:3000",
-    installMarker: noMarker,
+    installMarker: options.installMarker ?? noMarker,
+    tabSync: options.tabSync ?? (options.tabs === true ? session.tabSync : null),
   });
+  openStores.add(store);
   return { store, session, owner, http, accountData, events };
 }
 
@@ -539,5 +558,532 @@ describe("account scope (rules 2.6, 4 and 5.1)", () => {
     expect(before?.signal.aborted).toBe(true);
     expect(after?.token).toBe(again.token);
     expect(after?.signal.aborted).toBe(false);
+  });
+});
+
+describe("tab sync (plan 0013)", () => {
+  const USER_C: AuthUser = {
+    id: "3a9e5b1c-7d2f-4a6b-8e0c-5f4d3c2b1a09",
+    email: "caio@example.com",
+    role: "driver",
+    emailVerified: true,
+  };
+  const TOKEN_C = "C".repeat(43);
+  const SESSION_C: AuthResponse = { token: TOKEN_C, user: USER_C };
+
+  type T = ReturnType<typeof setup>;
+
+  /** Signed in as A through the hydrate, with its /auth/me still unanswered. */
+  async function signedInAsA() {
+    const t = setup({ session: SESSION_A, owner: USER_A.id, tabs: true });
+    await t.store.hydrate();
+    await flush();
+    const meOfA = t.http.calls[0];
+    if (meOfA === undefined) throw new Error("no /auth/me");
+    return { ...t, meOfA };
+  }
+
+  /** Signed in as A, its /auth/me answered: nothing of the hydrate is left running. */
+  async function settledAsA() {
+    const t = await signedInAsA();
+    t.meOfA.resolve(json(200, { user: USER_A }));
+    await flush();
+    return t;
+  }
+
+  const meCalls = (t: T) => t.http.calls.filter((call) => call.url.endsWith("/auth/me"));
+  const bearer = (call: Call | undefined) => call?.init.headers.Authorization;
+
+  /** Every state the listeners see from now on. */
+  function recordStates(t: T): AuthState[] {
+    const states: AuthState[] = [];
+    t.store.subscribe(() => states.push(t.store.getState()));
+    return states;
+  }
+
+  const isUserOf = (user: AuthUser) => (state: AuthState) =>
+    state.status === "signedIn" && state.user.id === user.id;
+
+  /** A cleaner (or the account data) whose next `clear` waits for `release`. */
+  function holdNextAccountClear(t: T) {
+    let release: () => void = () => {};
+    t.accountData.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    return { release: () => release() };
+  }
+
+  describe("step 3: the other tab signed out", () => {
+    it("signedIn → signedOut without a notice, no cleaner, owner kept, scope aborted", async () => {
+      const t = await signedInAsA();
+      const scope = t.store.accountScope();
+      const clear = jest.spyOn(t.session.storage, "clear");
+      t.session.otherTab.clear();
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      expect(clear).not.toHaveBeenCalled();
+      expect(t.accountData).not.toHaveBeenCalled();
+      expect(t.owner.current()).toBe(USER_A.id);
+      expect(t.store.getToken()).toBeNull();
+      expect(scope?.signal.aborted).toBe(true);
+    });
+
+    it("signedOut with session_expired keeps the notice", async () => {
+      const t = await signedInAsA();
+      await t.store.endSession("session_expired");
+      t.session.otherTab.notify();
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+    });
+  });
+
+  describe("step 4: the other tab signed in", () => {
+    it("signedOut → signedIn as A, and one /auth/me with A's token", async () => {
+      const t = setup({ tabs: true });
+      await t.store.hydrate();
+      await t.owner.storage.write(USER_A.id);
+      t.session.otherTab.write(SESSION_A);
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+      expect(t.store.getToken()).toBe(TOKEN_A);
+      expect(meCalls(t).map(bearer)).toEqual([`Bearer ${TOKEN_A}`]);
+    });
+
+    it.each<[string, (t: T, session: StoredSession) => void]>([
+      ["a storage event", (t, session) => t.session.otherTab.write(session)],
+      [
+        "a pageshow from the bfcache",
+        (t, session) => {
+          t.session.otherTab.write(session, { notify: false });
+          t.session.otherTab.notify();
+        },
+      ],
+    ])(
+      "a new token of the same account (%s) → adopted, old scope aborted, one /auth/me; offline stays in",
+      async (_label, change) => {
+        const t = await settledAsA();
+        const scope = t.store.accountScope();
+        const again: StoredSession = { token: TOKEN_C, user: USER_A };
+        change(t, again);
+        await flush();
+        expect(t.store.getToken()).toBe(TOKEN_C);
+        expect(scope?.signal.aborted).toBe(true);
+        const after = meCalls(t).slice(1);
+        expect(after.map(bearer)).toEqual([`Bearer ${TOKEN_C}`]);
+        after[0]?.reject(new Error("offline"));
+        await flush();
+        expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+        expect(t.session.current()).toEqual(again);
+      },
+    );
+
+    it("A with /auth/me held, the other tab signs in B → B; A's late 200 and 401 change nothing", async () => {
+      const t = await signedInAsA();
+      const otherOfA = t.store.api.request({
+        method: "GET",
+        path: "/x",
+        response: null,
+        auth: true,
+      });
+      await flush();
+      const requestOfA = t.http.calls[1];
+      await t.owner.storage.write(USER_B.id);
+      t.session.otherTab.write(SESSION_B);
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+      t.meOfA.resolve(json(200, { user: { ...USER_A, emailVerified: true } }));
+      await flush();
+      requestOfA?.resolve(json(401, { code: "unauthorized" }));
+      await otherOfA;
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+      expect(t.store.getToken()).toBe(TOKEN_B);
+      expect(t.session.current()).toEqual(SESSION_B);
+      expect(t.owner.current()).toBe(USER_B.id);
+      expect(meCalls(t).map(bearer)).toEqual([`Bearer ${TOKEN_A}`, `Bearer ${TOKEN_B}`]);
+    });
+  });
+
+  describe("contract G: the token this tab ended is never adopted again", () => {
+    it("logout_incomplete, the other tab writes A's token again → still signed out", async () => {
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const t = await settledAsA();
+      t.session.storage.failClear = 2;
+      await expect(t.store.logout()).resolves.toEqual({ ok: false, failed: ["session"] });
+      t.session.otherTab.write({ token: TOKEN_A, user: { ...USER_A, emailVerified: true } });
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: "logout_incomplete" });
+      expect(t.store.getToken()).toBeNull();
+      expect(meCalls(t)).toHaveLength(1);
+      warn.mockRestore();
+    });
+
+    it("a successful logout, the other tab writes the same token of A → still signed out", async () => {
+      const t = await settledAsA();
+      await expect(t.store.logout()).resolves.toEqual({ ok: true });
+      t.session.otherTab.write(SESSION_A);
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      expect(meCalls(t)).toHaveLength(1);
+    });
+
+    it("a 401 whose session cleanup fails, then a re-read → still session_expired", async () => {
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const t = await signedInAsA();
+      t.session.storage.failClear = 1;
+      t.meOfA.resolve(json(401, { code: "unauthorized" }));
+      await flush();
+      expect(t.session.current()).toEqual(SESSION_A); // the dead token stayed on the device
+      t.session.otherTab.notify();
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+      expect(t.store.getToken()).toBeNull();
+      expect(meCalls(t)).toHaveLength(1);
+      warn.mockRestore();
+    });
+
+    it("a later logout that captures no token keeps the guard of the earlier one", async () => {
+      const t = await settledAsA();
+      await t.store.logout();
+      // Signed out already, so this one captures null, like a logout that waited for a 401's cleanup.
+      await t.store.logout();
+      t.session.otherTab.write(SESSION_A);
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      expect(t.store.getToken()).toBeNull();
+    });
+  });
+
+  describe("step 5: same token, the stored user changed", () => {
+    // Typed per key: a new field in the schema breaks tsc until it gets an alternative here.
+    const ALTERNATIVES: { [K in keyof AuthUser]: AuthUser[K] } = {
+      id: USER_C.id,
+      email: "ana.nova@example.com",
+      role: "shipper",
+      emailVerified: true,
+    };
+    const isUserKey = (key: string): key is keyof AuthUser => key in ALTERNATIVES;
+
+    it.each(Object.keys(authUserSchema.shape))(
+      "only %s changes → new user, same token, no /auth/me, scope live",
+      async (key) => {
+        if (!isUserKey(key)) throw new Error(`no alternative for ${key}`);
+        const t = await settledAsA();
+        const scope = t.store.accountScope();
+        const user: AuthUser = { ...USER_A, [key]: ALTERNATIVES[key] };
+        expect(user).not.toEqual(USER_A);
+        t.session.otherTab.write({ token: TOKEN_A, user });
+        await flush();
+        expect(t.store.getState()).toEqual({ status: "signedIn", user });
+        expect(t.store.getToken()).toBe(TOKEN_A);
+        expect(meCalls(t)).toHaveLength(1);
+        expect(scope?.signal.aborted).toBe(false);
+      },
+    );
+
+    it("the same session read again → no notice to listeners, scope live, its 401 still ends the session", async () => {
+      const t = await settledAsA();
+      const listener = jest.fn();
+      t.store.subscribe(listener);
+      const scope = t.store.accountScope();
+      if (scope === null) throw new Error("no scope");
+      t.session.otherTab.notify();
+      await flush();
+      expect(listener).not.toHaveBeenCalled();
+      expect(scope.signal.aborted).toBe(false);
+      const pending = t.store.api.request({
+        method: "GET",
+        path: "/x",
+        response: null,
+        auth: { token: scope.token },
+        signal: scope.signal,
+      });
+      await flush();
+      t.http.calls.at(-1)?.resolve(json(401, { code: "unauthorized" }));
+      await pending;
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+    });
+  });
+
+  describe("local transitions go first", () => {
+    it("an event during signIn(B) with the write held → nothing until the end, then one re-read", async () => {
+      const t = setup({ tabs: true });
+      await t.store.hydrate();
+      t.session.storage.hold = true;
+      const signingIn = t.store.signIn(SESSION_B);
+      await flush(); // write(B) issued and held
+      const read = jest.spyOn(t.session.storage, "read");
+      t.session.otherTab.notify();
+      await flush();
+      expect(read).not.toHaveBeenCalled();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      t.session.openGates();
+      await expect(signingIn).resolves.toEqual({ ok: true });
+      await flush();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+    });
+
+    it("the other tab writes C after B's write, during signIn(B) → C is adopted after it", async () => {
+      const t = setup({ tabs: true });
+      await t.store.hydrate();
+      t.session.storage.hold = true;
+      const signingIn = t.store.signIn(SESSION_B);
+      await flush();
+      await t.owner.storage.write(USER_C.id);
+      t.session.otherTab.write(SESSION_C);
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      t.session.openGates();
+      await signingIn;
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_C });
+      expect(t.store.getToken()).toBe(TOKEN_C);
+    });
+
+    it("the other tab signs in B during a local logout → B is adopted after it", async () => {
+      const t = await settledAsA();
+      const held = holdNextAccountClear(t);
+      const loggingOut = t.store.logout();
+      await flush(); // session and owner cleared, the account data held
+      await t.owner.storage.write(USER_B.id);
+      t.session.otherTab.write(SESSION_B);
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+      held.release();
+      await loggingOut;
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+      expect(t.store.getToken()).toBe(TOKEN_B);
+    });
+
+    it("an event during the hydrate → read right after its final state", async () => {
+      const t = setup({ tabs: true });
+      const states = recordStates(t);
+      const held = t.session.holdNextRead(); // the hydrate's own read: answers "nothing stored"
+      const hydrating = t.store.hydrate();
+      await flush();
+      t.session.otherTab.write(SESSION_A);
+      await flush();
+      held.open();
+      await hydrating;
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      await flush();
+      expect(states).toEqual([
+        { status: "signedOut", notice: null },
+        { status: "signedIn", user: USER_A },
+      ]);
+    });
+
+    it("executor: events during signIn → one re-read after it, never two reads at once", async () => {
+      const t = setup({ tabs: true });
+      await t.store.hydrate();
+      t.session.storage.hold = true;
+      const signingIn = t.store.signIn(SESSION_B);
+      await flush();
+      const read = jest.spyOn(t.session.storage, "read");
+      t.session.otherTab.notify();
+      t.session.otherTab.notify();
+      t.session.otherTab.notify();
+      const held = t.session.holdNextRead();
+      t.session.openGates();
+      await signingIn;
+      await flush();
+      expect(read).toHaveBeenCalledTimes(1); // three events, one re-read (held)
+      t.session.otherTab.notify();
+      t.session.otherTab.notify();
+      await flush();
+      expect(t.session.readsInFlight()).toBe(1);
+      held.open();
+      await flush();
+      expect(read).toHaveBeenCalledTimes(2); // the events during the re-read: one more
+      expect(t.session.maxReadsInFlight()).toBe(1);
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+    });
+  });
+
+  describe("step 2: a re-read older than a local transition is dropped", () => {
+    /** A re-read started (held, with the value stored now), then `transition` runs and ends. */
+    async function staleReadAround(t: T, transition: () => Promise<unknown>) {
+      const held = t.session.holdNextRead();
+      t.session.otherTab.notify();
+      await flush(); // the re-read started and took its snapshot
+      expect(t.session.readsInFlight()).toBe(1);
+      const states = recordStates(t);
+      await transition();
+      const meBefore = meCalls(t).length;
+      held.open();
+      await flush();
+      await flush();
+      return { states, meAfter: meCalls(t).slice(meBefore) };
+    }
+
+    it("(a) signIn(B) in the middle → B, never A again", async () => {
+      const t = await settledAsA();
+      const { states, meAfter } = await staleReadAround(t, () => t.store.signIn(SESSION_B));
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+      expect(t.store.getToken()).toBe(TOKEN_B);
+      expect(states.at(-1)).toEqual({ status: "signedIn", user: USER_B });
+      expect(states.filter(isUserOf(USER_A))).toEqual([]);
+      expect(meAfter.map(bearer)).not.toContain(`Bearer ${TOKEN_A}`);
+    });
+
+    // The stale value is C, written by the other tab: A is already blocked by the ended token.
+    async function settledAsAWithCPending() {
+      const t = await settledAsA();
+      await t.owner.storage.write(USER_C.id);
+      t.session.otherTab.write(SESSION_C, { notify: false });
+      return t;
+    }
+
+    it("(b) logout in the middle → signedOut, never C", async () => {
+      const t = await settledAsAWithCPending();
+      const { states, meAfter } = await staleReadAround(t, () => t.store.logout());
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      expect(t.store.getToken()).toBeNull();
+      expect(states.filter(isUserOf(USER_C))).toEqual([]);
+      expect(meAfter.map(bearer)).not.toContain(`Bearer ${TOKEN_C}`);
+    });
+
+    it("(c) endSession in the middle → session_expired stays, never C", async () => {
+      const t = await settledAsAWithCPending();
+      const { states, meAfter } = await staleReadAround(t, () =>
+        t.store.endSession("session_expired"),
+      );
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+      expect(t.store.getToken()).toBeNull();
+      expect(states.filter(isUserOf(USER_C))).toEqual([]);
+      expect(meAfter.map(bearer)).not.toContain(`Bearer ${TOKEN_C}`);
+    });
+  });
+
+  describe("contract C: refreshUser never writes over another tab", () => {
+    it("A's /auth/me held, the other tab signs out quietly, then the 200 → nothing written back", async () => {
+      const t = await signedInAsA();
+      t.session.otherTab.clear({ notify: false });
+      t.meOfA.resolve(json(200, { user: { ...USER_A, emailVerified: true } }));
+      await flush();
+      expect(t.session.current()).toBeNull();
+      t.session.otherTab.notify();
+      await flush();
+      expect(t.session.current()).toBeNull();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      expect(t.owner.current()).toBe(USER_A.id);
+    });
+
+    it("A's /auth/me held, the other tab signs in B quietly, then the 200 → B stays and is adopted", async () => {
+      const t = await signedInAsA();
+      await t.owner.storage.write(USER_B.id);
+      t.session.otherTab.write(SESSION_B, { notify: false });
+      t.meOfA.resolve(json(200, { user: { ...USER_A, emailVerified: true } }));
+      await flush();
+      t.session.otherTab.notify();
+      await flush();
+      expect(t.session.current()).toEqual(SESSION_B);
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+      expect(t.owner.current()).toBe(USER_B.id);
+    });
+
+    it("the read before the write rejects → no write, the state of before", async () => {
+      const t = await signedInAsA();
+      t.session.storage.failRead = true;
+      t.events.length = 0;
+      t.meOfA.resolve(json(200, { user: { ...USER_A, emailVerified: true } }));
+      await flush();
+      expect(t.events).not.toContain("write session");
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+      expect(t.session.current()).toEqual(SESSION_A);
+    });
+  });
+
+  describe("hydrate and the subscription", () => {
+    it("clearIfReinstalled rejects while the other tab signs in B → B", async () => {
+      let fail: (error: Error) => void = () => {};
+      const t = setup({
+        tabs: true,
+        installMarker: {
+          clearIfReinstalled: () =>
+            new Promise<void>((_resolve, reject) => {
+              fail = reject;
+            }),
+        },
+      });
+      const hydrating = t.store.hydrate();
+      await t.owner.storage.write(USER_B.id);
+      t.session.otherTab.write(SESSION_B);
+      await flush();
+      fail(new Error("keystore"));
+      await hydrating;
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+      expect(t.store.getToken()).toBe(TOKEN_B);
+    });
+
+    it("a tabSync.subscribe that throws → hydrate resolves signed in with the stored session", async () => {
+      const t = setup({
+        session: SESSION_A,
+        tabSync: {
+          subscribe: () => {
+            throw new Error("no page");
+          },
+        },
+      });
+      await expect(t.store.hydrate()).resolves.toBeUndefined();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    });
+
+    it("a re-read that rejects changes nothing; the next notice tries again", async () => {
+      const t = await settledAsA();
+      t.session.storage.failRead = true;
+      await t.owner.storage.write(USER_B.id);
+      t.session.otherTab.write(SESSION_B);
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+      t.session.storage.failRead = false;
+      t.session.otherTab.notify();
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+    });
+
+    it("hydrate twice subscribes once; dispose unsubscribes and later events change nothing", async () => {
+      const t = setup({ tabs: true });
+      await Promise.all([t.store.hydrate(), t.store.hydrate()]);
+      await t.store.hydrate();
+      expect(t.session.listenerCount()).toBe(1);
+      t.store.dispose();
+      expect(t.session.listenerCount()).toBe(0);
+      t.session.otherTab.write(SESSION_A);
+      t.session.otherTab.notify();
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+    });
+
+    it("without tabSync the hydrate is the native one and nothing is heard", async () => {
+      const t = setup({ session: SESSION_A });
+      await t.store.hydrate();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+      expect(t.session.listenerCount()).toBe(0);
+      t.session.otherTab.write(SESSION_B);
+      await flush();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    });
+  });
+
+  it("decision F: after adopting C, signIn(B) clears the account data once and writes B", async () => {
+    const t = setup({ tabs: true });
+    await t.store.hydrate();
+    await t.owner.storage.write(USER_C.id);
+    t.session.otherTab.write(SESSION_C);
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_C });
+    await expect(t.store.signIn(SESSION_B)).resolves.toEqual({ ok: true });
+    expect(t.accountData).toHaveBeenCalledTimes(1);
+    expect(t.owner.current()).toBe(USER_B.id);
+    expect(t.session.current()).toEqual(SESSION_B);
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
   });
 });

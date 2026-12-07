@@ -31,7 +31,8 @@
           "<rootDir>/jest.setup.ts"
         ],
         "testMatch": [
-          "<rootDir>/src/**/*.web.test.ts?(x)"
+          "<rootDir>/src/**/*.web.test.ts?(x)",
+          "<rootDir>/src/**/*.test.web.ts?(x)"
         ]
       }
     ]
