@@ -373,7 +373,7 @@ Base das telas de conta (plano 0009); login, sair e rotas protegidas (0010); cad
 navegação zerada na troca de conta (0011); base da sincronização entre abas (escopo da conta, porta
 `TabSync`, projeto jest web: 0012); sincronização da sessão entre abas no web (0013); captura do
 token dos links do e-mail e sessão na troca de senha (0014); nova senha e módulo das telas de link
-(0015). Esqueci a senha (0016) e confirmar e-mail e minha conta (0017) vêm depois.
+(0015); esqueci a senha (0016). Confirmar e-mail e minha conta (0017) vêm depois.
 
 - **URL da API:** `EXPO_PUBLIC_API_URL` (`apps/mobile/.env.example`; copiar para `.env.local`), lida
   estaticamente em `src/config/api-url.ts`. Só uma origem (sem caminho nem `/` no fim), `https://`
@@ -515,9 +515,12 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   aparecer com B (critério do item E do 0012, conferido no roteiro manual 2 do 0013, em "Testes
   manuais" do plano). Contrato para as rotas de recurso por id (0018 em diante; nenhuma existe hoje): a API responde
   `404` à conta errada e a tela trata. Nomes de rota usados em ações ficam
-  em `src/navigation/route-names.ts` (o `typedRoutes` não os confere). `(auth)/_layout.tsx` usa
-  `unstable_settings.anchor = "login"` (o `initialRouteName` está obsoleto na SDK 58): `/signup`
-  aberto direto fica com o login embaixo. Fora dos dois grupos, abertas com ou sem sessão: `/terms`
+  em `src/navigation/route-names.ts` (o `typedRoutes` não os confere). O `typedRoutes` confere os
+  `href` só localmente, com o `.expo/types/router.d.ts` (ignorado pelo git) regenerado depois de
+  uma rota nova; na CI o `Href` é largo, e a guarda são os testes de `pathname` das telas.
+  `(auth)/_layout.tsx` usa `unstable_settings.anchor = "login"` (o `initialRouteName` está obsoleto
+  na SDK 58): `/signup` e `/forgot-password` (0016) abertos direto ficam com o login embaixo; uma
+  navegação de fora do grupo só põe o login embaixo com `withAnchor`. Fora dos dois grupos, abertas com ou sem sessão: `/terms`
   (regra 13; provisória até o 0026) e `/reset-password` (0015) e `/verify-email` (0017), com o token
   do fragmento capturado antes do roteador (abaixo). Essas rotas desenham `ExitToStart`
   (`src/navigation/exit-to-start.tsx`): sem nada embaixo na pilha raiz (aberta direto, ou a sessão
@@ -536,8 +539,10 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   o `organizeImports` do Biome não os reordena). `src/links/` fica fora de `features/` porque é
   código de boot: os **arquivos de boot** (`link-token.ts`, `link-token-capture.ts` e `.web.ts`)
   só importam `@rastreio/shared` e `./link-token`, nada de `features/`, React ou armazenamento
-  (`src/entry.test.ts` confere a ordem, o `main` e essa lista). O resto da pasta (telas do 0015 e
-  do 0017) pode usar React, mas nenhum arquivo de boot o importa. `createLinkTokenStore()` devolve
+  (`src/entry.test.ts` confere a ordem, o `main` e essa regra). O resto da pasta (telas do 0015 e
+  do 0017) pode usar React, mas nenhum arquivo de boot o importa. O `entry.test.ts` acha os
+  arquivos de boot pela listagem de `src/links/` (qualquer extensão `.[cm]?[jt]sx?`, menos os
+  testes) menos `LINK_SCREEN_FILES`: um arquivo novo na pasta é de boot até entrar nessa lista. `createLinkTokenStore()` devolve
   `{ capture(env), get(path), forget(path), subscribe }`, com o token **só em memória** (recarregar
   perde o token; o link continua valendo); `linkTokens` é a instância do app, e as telas chamam
   `forget` só depois do resultado final. `capture` só age num caminho de `LINK_TOKEN_PATHS` (sem
@@ -549,7 +554,12 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   importa: numa navegação só de fragmento (link colado numa aba já em `/reset-password`) o navegador
   o dispara antes do `hashchange`, e o roteador também o ouve e devolveria o `#token` à barra; como
   o ouvinte da captura é registrado antes, ele roda primeiro e o roteador lê a URL já sem o hash.
-  Nenhum log. Plataforma por arquivo: `link-token-capture.web.ts` chama a captura;
+  Nenhum log. A captura compara o `pathname` exato (sem a `/` final): `/Reset-Password`, um
+  caminho com `%` ou o app servido sob um subcaminho não são capturados, e o token fica na barra.
+  É seguro hoje porque a API só gera os caminhos exatos sobre `APP_URL`, que é uma origem; se o
+  site um dia tiver `baseUrl`, a captura precisa dele. O `replaceState(null, "", pathname)`
+  descarta também a query (ex.: `?utm=…` de um provedor de e-mail), de propósito. Plataforma por
+  arquivo: `link-token-capture.web.ts` chama a captura;
   `link-token-capture.ts` (nativo) é vazio até o 0026 (o link `https://` abre no navegador do
   celular). **Documento web:** `web.output: "single"` explícito no `app.config.ts` (só ele usa o
   `public/index.html`), e o `public/index.html` (do `expo customize`) tem `<meta name="referrer"
@@ -564,7 +574,10 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   `StrictMode`). `forgetIfCurrent(store, path, token)` esquece só se o caminho ainda guarda aquele
   token: a resposta de um token antigo nunca derruba um link novo. `LinkProblem` (`kind` `none`,
   `malformed` ou `invalid`, `platform` como prop e `message` que substitui o texto) desenha o texto
-  e o `ExitToStart`, sem pedido e sem tocar no store. Os textos ficam em `link-messages.ts`, dono
+  e o `ExitToStart`, sem pedido e sem tocar no store. Com `requestHref` e `canRequestNew` (0016),
+  desenha também "Pedir um novo link" (`<Link replace withAnchor>`: a tela do link sai da pilha e
+  o login fica embaixo); a Nova senha passa `/forgot-password` e só mostra o link sem sessão (o
+  guarda do `(auth)` mandaria quem está entrado para `/`). Os textos ficam em `link-messages.ts`, dono
   dos literais (`noLinkMessage(platform)`: o do web pede para abrir o link de novo, porque
   recarregar perde o token; os outros pedem o navegador do celular); o `invalid_token` do
   `messageForError` usa o mesmo `LINK_INVALID_MESSAGE`. **Nova senha**
@@ -589,7 +602,9 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   `secureToggle` ("Mostrar senha"), que fixa `autoCorrect={false}`, `autoCapitalize="none"` e
   `spellCheck={false}`. `SubmitButton` (`busy`/`disabled` no `accessibilityState`, altura mínima
   48) e `FormAlert` (`accessibilityRole="alert"`; no iOS também
-  `AccessibilityInfo.announceForAccessibility`, porque o VoiceOver não tem live region). Com a
+  `AccessibilityInfo.announceForAccessibility`, porque o VoiceOver não tem live region; `tone`
+  `error`, o padrão, em `colors.danger`, ou `info`, em `colors.label`, para avisos como o do
+  "Esqueci a senha", com o mesmo papel e anúncio). Com a
   senha visível, o Android usa `keyboardType="visible-password"`. Sem `requestSubmit` (Safari < 16),
   o formulário web chama o envio direto. `CheckboxField` é um `Pressable` com
   `accessibilityRole="checkbox"` (no web, `role="checkbox"` com `aria-checked`, Tab e Enter), sem
@@ -605,7 +620,15 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   (`features/legal/terms-version.ts`) e o link "Ler os termos". Valida com o `signupRequestSchema`;
   o primeiro erro na ordem da tela recebe o foco (e-mail/senha) ou é anunciado (papel/termos; no web,
   foco no primeiro cartão ou na caixa). `409 email_taken` mostra "Ir para o login"
-  (`<Link dismissTo>`); editar o e-mail tira o alerta.
+  (`<Link dismissTo>`) e "Esqueci a senha" (0016); editar o e-mail tira o alerta e os dois links.
+- **Esqueci a senha** (0016; `features/auth/forgot-password-screen.tsx`, rota `/forgot-password` no
+  `(auth)`): aberta pelo link "Esqueci a senha" do login (abaixo da senha) e do `email_taken` do
+  cadastro, sem `params` (o e-mail digitado lá não vai junto). Pede o link com
+  `requestPasswordReset` (`POST /auth/password-reset/request`, sempre `202`); o aviso é o mesmo
+  com ou sem conta. Um `FormAlert` só: o erro do envio vence o aviso do último `202` (`tone`
+  `info`). Depois do `202`, "Enviar de novo" fica desligado 60 s enquanto o campo for o mesmo
+  e-mail normalizado (`emailSchema`); outro e-mail religa na hora, e editar não religa um
+  `429`/`503`.
 - **Envio** (`src/hooks/use-submit.ts`): `useSubmit()` faz um envio por vez (ref, não só estado) e
   nunca repete sozinho; `429` desliga o botão pelo `Retry-After` (60 s sem o header) e limpa a
   mensagem ao religar; `503` desliga por `max(Retry-After, 1)` s e a mensagem fica. Antes, a tela
@@ -616,7 +639,11 @@ token dos links do e-mail e sessão na troca de senha (0014); nova senha e módu
   senha do 0015) usam `useAuthSubmit()` (`src/features/auth/use-auth-submit.ts`): `submitAndSignIn`
   grava a sessão dentro do envio (o botão fica ocupado até gravar) e devolve `skipped`, `signedIn`,
   `storeFailed` (texto `STORE_FAILED`, limpo no próximo envio) ou `failed`. `withoutField` limpa só o
-  erro do campo editado.
+  erro do campo editado. **Espera depois de um sucesso** (`src/hooks/use-resend-cooldown.ts`, 0016):
+  `useResendCooldown()` desliga por `RESEND_COOLDOWN_SECONDS` (60 s) depois de um `202`, separado
+  do `useSubmit` (que só desliga por erro); `isCoolingDown()` é uma ref para o envio, e a tela
+  decide a qual e-mail a espera vale (só desliga quando o campo é o mesmo e-mail normalizado). A
+  espera vive na montagem da tela; o limite de verdade é o da API. O 0017 reusa o hook.
 - **Tokens** (`src/theme.ts`): `colors` com o `Color` do `expo-router` (`Color.ios.*`,
   `Color.android.dynamic.*`, hex no web), `spacing`, `radius`, `type` e `FORM_MAX_WIDTH`.
 - **Testes:** jest-expo para todo o app, inclusive a lógica pura (um runner por pacote); Vitest
@@ -730,7 +757,7 @@ apps/mobile/src
   links/          token dos links do e-mail (boot: só importam o shared) e módulo das telas de link
   navigation/     raiz do app (AppRoot), guardas por estado e a pilha por conta
   components/     componentes de formulário reutilizáveis (FormScreen, TextField…)
-  hooks/          hooks reutilizáveis (useSubmit)
+  hooks/          hooks reutilizáveis (useSubmit, useResendCooldown)
   features/       uma pasta por domínio (auth, home, legal, load, tracking, receipt…)
   api/            cliente tipado, rotas e mensagens de erro
   test/           só para testes (render-with-auth)

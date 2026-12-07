@@ -283,6 +283,85 @@ describe("another tab (plan 0013)", () => {
     expect(screen.getByText(SHIPPER_HOME)).toBeOnTheScreen();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  describe("a password change in the other tab: this tab's 401 comes before `storage` (plan 0016)", () => {
+    // The API ended every session of the account and the other tab stored the new one; the event
+    // of that write is still pending (`notify: false`) when this tab's old token gets a 401.
+    const NEW_TOKEN = "N".repeat(43);
+    const ME = "GET /auth/me";
+
+    /** Every state this tab goes through, from now on. */
+    function recordStates(store: ReturnType<typeof createTestStore>["store"]) {
+      const statuses: string[] = [];
+      const unsubscribe = store.subscribe(() => statuses.push(store.getState().status));
+      return { statuses, unsubscribe };
+    }
+
+    it("of A, signed in as A → /draft and its text stay, with the new token", async () => {
+      const t = await draftOfDriver();
+      const recorded = recordStates(t.store);
+      try {
+        t.session.otherTab.write({ token: NEW_TOKEN, user: DRIVER }, { notify: false });
+        t.http.script(
+          ME,
+          { status: 401, body: { code: "unauthorized" } },
+          { status: 200, body: { user: DRIVER } },
+        );
+        await fromOutside(() => t.store.refreshUser());
+        expect(recorded.statuses).not.toContain("signedOut");
+        expect(screen).toHavePathname("/draft");
+        expect(screen.getByLabelText("Rascunho")).toHaveDisplayValue("carga de A");
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(t.session.current()?.token).toBe(NEW_TOKEN);
+        // The hydration (held, never answered), the 401 with A, the 200 after the adoption.
+        expect(t.http.callsTo(ME).map((call) => call.init.headers.Authorization)).toEqual([
+          `Bearer ${DRIVER_SESSION.token}`,
+          `Bearer ${DRIVER_SESSION.token}`,
+          `Bearer ${NEW_TOKEN}`,
+        ]);
+
+        // The held answer of the hydration is about the old token: it changes nothing.
+        const hydration = t.http.callsTo(ME)[0];
+        if (hydration === undefined) throw new Error("no hydration request");
+        await fromOutside(async () => hydration.answer({ status: 200, body: { user: DRIVER } }));
+        expect(t.session.current()?.token).toBe(NEW_TOKEN);
+
+        // The pending `storage` event finds the same token: nothing changes.
+        await fromOutside(async () => t.session.otherTab.notify());
+        expect(screen).toHavePathname("/draft");
+        expect(screen.getByLabelText("Rascunho")).toHaveDisplayValue("carga de A");
+        expect(t.session.current()?.token).toBe(NEW_TOKEN);
+        expect(recorded.statuses).not.toContain("signedOut");
+        expect(t.http.callsTo(ME)).toHaveLength(3);
+      } finally {
+        recorded.unsubscribe();
+      }
+    });
+
+    it("of B, who signed in there → B's / with nothing of A drawn for B", async () => {
+      const t = await draftOfDriver();
+      const recorded = recordStates(t.store);
+      try {
+        await t.owner.storage.write(SHIPPER.id);
+        t.session.otherTab.write({ token: NEW_TOKEN, user: SHIPPER }, { notify: false });
+        t.http.script(
+          ME,
+          { status: 401, body: { code: "unauthorized" } },
+          { status: 200, body: { user: SHIPPER } },
+        );
+        await fromOutside(() => t.store.refreshUser());
+        expect(recorded.statuses).not.toContain("signedOut");
+        expect(screen).toHavePathname("/");
+        expect(router.canGoBack()).toBe(false);
+        expect(screen.queryByLabelText("Rascunho")).toBeNull();
+        expect(screen.getByText(SHIPPER_HOME)).toBeOnTheScreen();
+        expect(draftRenders).not.toContain(SHIPPER.id);
+        expect(t.session.current()?.user).toEqual(SHIPPER);
+      } finally {
+        recorded.unsubscribe();
+      }
+    });
+  });
 });
 
 describe("/reset-password (plan 0015)", () => {

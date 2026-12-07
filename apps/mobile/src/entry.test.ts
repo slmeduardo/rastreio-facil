@@ -1,7 +1,10 @@
-// The app has no Node types (it is not a Node package): the one fs call used here, typed locally.
-type Fs = { readFileSync(path: string, encoding: "utf8"): string };
+// The app has no Node types (it is not a Node package): the fs calls used here, typed locally.
+type Fs = {
+  readFileSync(path: string, encoding: "utf8"): string;
+  readdirSync(path: string): string[];
+};
 declare const __dirname: string;
-const { readFileSync } = jest.requireActual<Fs>("node:fs");
+const { readFileSync, readdirSync } = jest.requireActual<Fs>("node:fs");
 
 const read = (path: string) => readFileSync(`${__dirname}/${path}`, "utf8");
 
@@ -12,15 +15,19 @@ function importsOf(source: string): string[] {
   return [...source.matchAll(pattern)].map((match) => match[1] ?? match[2] ?? "");
 }
 
+/** The screen files of src/links/ (plan 0015): React allowed, and no boot file imports them. */
+const LINK_SCREEN_FILES = ["link-messages.ts", "link-problem.tsx", "use-link-token.ts"];
 /**
  * The boot files run before the router (plan 0014): they import nothing of `features/`, React or
  * storage, so `src/entry.ts` loads nothing heavy or with effects before the token leaves the URL.
+ * Every other source file of src/links/ is a boot file: a new one is checked without editing this.
  */
-const BOOT_FILES = [
-  "links/link-token.ts",
-  "links/link-token-capture.ts",
-  "links/link-token-capture.web.ts",
-];
+const BOOT_FILES = readdirSync(`${__dirname}/links`)
+  .filter(
+    (name) =>
+      /\.[cm]?[jt]sx?$/.test(name) && !name.includes(".test.") && !LINK_SCREEN_FILES.includes(name),
+  )
+  .map((name) => `links/${name}`);
 const BOOT_ALLOWED_IMPORTS = ["@rastreio/shared", "./link-token"];
 
 describe("entry", () => {
@@ -34,6 +41,20 @@ describe("entry", () => {
   it("is the main of the app", () => {
     const manifest: unknown = JSON.parse(read("../package.json"));
     expect(manifest).toEqual(expect.objectContaining({ main: "./src/entry.ts" }));
+  });
+
+  it.each(LINK_SCREEN_FILES)("lists %s, a file that exists in src/links/", (name) => {
+    expect(readdirSync(`${__dirname}/links`)).toContain(name);
+  });
+
+  it("finds the three boot files (canary of a filter that takes out too much)", () => {
+    expect(BOOT_FILES).toEqual(
+      expect.arrayContaining([
+        "links/link-token.ts",
+        "links/link-token-capture.ts",
+        "links/link-token-capture.web.ts",
+      ]),
+    );
   });
 
   it.each(BOOT_FILES)("lets %s import only the allowed modules", (file) => {

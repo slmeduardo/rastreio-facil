@@ -195,6 +195,25 @@ describe("SignupScreen: sending", () => {
     await fireEvent.changeText(screen.getByLabelText("E-mail"), "ana2@example.com");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("Ir para o login")).toBeNull();
+    expect(screen.queryByText("Esqueci a senha")).toBeNull();
+  });
+
+  it("409 email_taken: Esqueci a senha opens the empty screen over the signup (plan 0016)", async () => {
+    const { http, result } = await openSignup();
+    expect(screen.queryByText("Esqueci a senha")).toBeNull();
+    http.script(SIGNUP, { status: 409, body: { code: "email_taken" } });
+    await fillAll();
+    await pressCreate();
+    await fireEvent.press(screen.getByText("Esqueci a senha"));
+    await flush();
+    expect(screen).toHavePathname("/forgot-password");
+    expect(screen).toHaveSearchParams({});
+    expect(JSON.stringify(result.getRouterState())).not.toContain("ana@example.com");
+    expect(screen.getByLabelText("E-mail")).toHaveDisplayValue("");
+    await fireEvent.press(screen.getByText("Voltar para o login"));
+    await flush();
+    expect(screen).toHavePathname("/login");
+    expect(router.canGoBack()).toBe(false);
   });
 
   it("409 terms_outdated: the default text, and the box stays checked", async () => {
@@ -206,6 +225,7 @@ describe("SignupScreen: sending", () => {
       "Os termos de uso mudaram. Atualize o app (ou recarregue a página) para ver a versão nova.",
     );
     expect(termsBox()).toBeChecked();
+    expect(screen.queryByText("Esqueci a senha")).toBeNull();
   });
 
   it("400 invalid_body with fields: role → the text under the cards", async () => {
