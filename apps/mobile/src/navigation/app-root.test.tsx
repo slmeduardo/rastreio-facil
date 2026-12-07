@@ -22,7 +22,7 @@ import { RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE } from "./route-names";
 const HOME = /Conclua a carga e receba/;
 const SHIPPER_HOME = "As telas do embarcador ficam no site.";
 const TERMS_TEXT =
-  "Os termos de uso e a política de privacidade serão publicados antes do lançamento.";
+  "Rascunho não revisado por advogado. O texto ainda vai mudar antes do lançamento.";
 const EXIT = "Ir para o início";
 
 describe("AppRoot guards", () => {
