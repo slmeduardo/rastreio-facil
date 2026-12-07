@@ -1,28 +1,10 @@
-import {
-  createContext,
-  type ReactNode,
-  type SubmitEvent,
-  useContext,
-  useMemo,
-  useRef,
-} from "react";
+import { type SubmitEvent, useMemo, useRef } from "react";
 import { ScrollView, View } from "react-native";
 import { colors, FORM_MAX_WIDTH, spacing } from "@/theme";
+import { type FormScreenProps, type FormSubmit, FormSubmitContext } from "./form-submit-context";
 
 // Same API as form-screen.tsx. A real <form> makes Chrome, Safari and Firefox offer to save the
 // password: Safari and Firefox watch the `submit` event, which react-native-web never fires.
-
-export type FormSubmit = {
-  requestSubmit(): void;
-};
-
-const FormSubmitContext = createContext<FormSubmit | null>(null);
-
-export function useFormSubmit(): FormSubmit | null {
-  return useContext(FormSubmitContext);
-}
-
-export type FormScreenProps = { onSubmit: () => void; children: ReactNode };
 
 export function FormScreen({ onSubmit, children }: FormScreenProps) {
   const formRef = useRef<HTMLFormElement>(null);

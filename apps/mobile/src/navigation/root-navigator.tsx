@@ -1,10 +1,13 @@
 import { Stack } from "expo-router";
 import { useAuth } from "@/features/auth/auth-context";
+import { APP_GROUP } from "./route-names";
 
 /**
- * Who sees what is decided only here: signing in or out changes the session store, and the guard
- * navigates (no `router.replace` in the screens). SplashGate never lets this see "loading". The
- * links of plan 0012 (/reset-password, /verify-email) go outside both groups.
+ * The guard decides which group is shown; on an account switch, `AccountStack` resets the
+ * navigation state of the signed-in area. Signing in or out changes the session store, and the
+ * guard navigates (no `router.replace` in the screens). SplashGate never lets this see "loading".
+ * Outside both groups, open signed in or out: /terms (rule 13) and the links of plan 0013
+ * (/reset-password, /verify-email).
  *
  * `redirectTo` is explicit: by default a guard sends to the first allowed child of the navigator,
  * the "(auth)" group itself, which has no route of its own (no index) and ends in "not found".
@@ -15,11 +18,12 @@ export function RootNavigator() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={signedIn} redirectTo="/login">
-        <Stack.Screen name="(app)" />
+        <Stack.Screen name={APP_GROUP} />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn} redirectTo="/">
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
+      <Stack.Screen name="terms" options={{ headerShown: true }} />
     </Stack>
   );
 }

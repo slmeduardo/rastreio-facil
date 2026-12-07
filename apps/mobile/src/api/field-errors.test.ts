@@ -1,10 +1,12 @@
-import { loginRequestSchema, PASSWORD_MAX_LENGTH } from "@rastreio/shared";
+import { loginRequestSchema, PASSWORD_MAX_LENGTH, signupRequestSchema } from "@rastreio/shared";
 import { loginFieldMessages } from "@/features/auth/login-field-messages";
+import { signupFieldMessages } from "@/features/auth/signup-field-messages";
 import {
   type FieldIssue,
   type FieldMessages,
   fieldErrorsFrom,
   fieldErrorsFromApi,
+  withoutField,
 } from "./field-errors";
 
 const testMessages: FieldMessages<"a" | "b"> = {
@@ -42,6 +44,15 @@ describe("fieldErrorsFromApi", () => {
   });
 });
 
+describe("withoutField", () => {
+  it("removes only the field asked and keeps the input as it was", () => {
+    const errors = { a: "a text", b: "b text" };
+    expect(withoutField(errors, "a")).toEqual({ b: "b text" });
+    expect(withoutField(errors, "b")).toEqual({ a: "a text" });
+    expect(errors).toEqual({ a: "a text", b: "b text" });
+  });
+});
+
 describe("loginFieldMessages with real loginRequestSchema issues", () => {
   function errorsFor(input: { email: string; password: string }) {
     const parsed = loginRequestSchema.safeParse(input);
@@ -71,5 +82,56 @@ describe("loginFieldMessages with real loginRequestSchema issues", () => {
     expect(
       errorsFor({ email: "ana@example.com", password: "x".repeat(PASSWORD_MAX_LENGTH + 1) }),
     ).toEqual({ password: "A senha precisa ter de 8 a 128 caracteres." });
+  });
+});
+
+describe("signupFieldMessages with real signupRequestSchema issues (plan 0011, decision 7)", () => {
+  const valid = {
+    email: "ana@example.com",
+    password: "segredo-123",
+    role: "driver",
+    acceptedTermsVersion: "draft",
+  };
+
+  function errorsFor(input: Record<string, unknown>) {
+    const parsed = signupRequestSchema.safeParse(input);
+    if (parsed.success) {
+      throw new Error("expected a failure");
+    }
+    return fieldErrorsFrom(parsed.error.issues, signupFieldMessages);
+  }
+
+  it("empty form → the four texts", () => {
+    expect(
+      errorsFor({ email: "", password: "", role: undefined, acceptedTermsVersion: "" }),
+    ).toEqual({
+      email: "Digite um e-mail válido.",
+      password: "A senha precisa ter pelo menos 8 caracteres.",
+      role: "Escolha o tipo de conta.",
+      acceptedTermsVersion: "Para criar a conta, aceite os termos.",
+    });
+  });
+
+  it("password of 7 → the minimum; of 129 → the maximum", () => {
+    expect(errorsFor({ ...valid, password: "x".repeat(7) })).toEqual({
+      password: "A senha precisa ter pelo menos 8 caracteres.",
+    });
+    expect(errorsFor({ ...valid, password: "x".repeat(PASSWORD_MAX_LENGTH + 1) })).toEqual({
+      password: "A senha pode ter no máximo 128 caracteres.",
+    });
+  });
+
+  it("an unknown role and an empty version → their texts", () => {
+    expect(errorsFor({ ...valid, role: "admin" })).toEqual({ role: "Escolha o tipo de conta." });
+    expect(errorsFor({ ...valid, acceptedTermsVersion: "" })).toEqual({
+      acceptedTermsVersion: "Para criar a conta, aceite os termos.",
+    });
+  });
+
+  it("fields of a 400 invalid_body → the API texts", () => {
+    expect(fieldErrorsFromApi(["password", "role"], signupFieldMessages)).toEqual({
+      password: "Confira a senha.",
+      role: "Escolha o tipo de conta.",
+    });
   });
 });

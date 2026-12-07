@@ -1,6 +1,6 @@
 import { ActivityIndicator, Pressable, Text } from "react-native";
 import { colors, continuousCorners, radius, spacing, type } from "@/theme";
-import { useFormSubmit } from "./form-screen";
+import { useFormSubmit } from "./form-submit-context";
 
 export type SubmitButtonProps = {
   label: string;

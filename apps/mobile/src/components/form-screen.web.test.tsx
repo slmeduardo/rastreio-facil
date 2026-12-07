@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Pressable, Text } from "react-native";
 // The preset is iOS: the web file is imported by its explicit path.
-import { FormScreen, useFormSubmit } from "./form-screen.web";
+import { FormScreen } from "./form-screen.web";
+import { useFormSubmit } from "./form-submit-context";
 
 function Submit() {
   const form = useFormSubmit();

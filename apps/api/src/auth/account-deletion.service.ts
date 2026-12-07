@@ -146,7 +146,7 @@ export class AccountDeletionService {
    * The first thing that keeps the account from being deleted, or null. Today only an active load
    * (decision 7): as shipper, any of `ACTIVE_LOAD_STATUSES_BY_ROLE.shipper`; as driver, `linked` or
    * `tracking`. Runs inside the deletion's transaction, after the `users` row is locked. The money
-   * plans (0015, 0020) append their blockers here (decision 8).
+   * plans (0016, 0021) append their blockers here (decision 8).
    */
   async findBlocker(
     executor: DbExecutor,
