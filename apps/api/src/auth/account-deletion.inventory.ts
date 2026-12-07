@@ -49,7 +49,7 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "shipper_credit_entries.shipper_id": { onDelete: "kept", guard: true },
     // Written only by the ledger trigger, which is already guarded.
     "shipper_credit_balances.shipper_id": { onDelete: "kept", guard: false },
-    "loads.driver_id": { onDelete: "kept", guard: false }, // guard in 0025
-    "load_codes.used_by": { onDelete: "kept", guard: false }, // guard in 0025
+    "loads.driver_id": { onDelete: "kept", guard: true },
+    "load_codes.used_by": { onDelete: "kept", guard: true },
   },
 } as const satisfies AccountDeletionInventory;

@@ -23,26 +23,31 @@ export const API_ERROR_CODES = [
   "pix_unavailable",
   "quote_changed",
   "too_many_pending_loads",
+  "invalid_code",
+  "driver_has_active_load",
+  "load_not_cancellable",
+  "balance_not_acknowledged",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
 /** Codes that carry a field besides `code`. */
-type CodeWithFields = "invalid_body" | "active_load";
+type CodeWithFields = "invalid_body" | "active_load" | "balance_not_acknowledged";
 
 /**
- * Only two codes carry more than `code`: `invalid_body` has `fields` (the paths of the invalid
- * fields, never their values), and `active_load` (`409` of the account deletion, plan 0008) has the
- * `loadStatus` that blocks it.
+ * Only three codes carry more than `code`: `invalid_body` has `fields` (the paths of the invalid
+ * fields, never their values); the `409`s of the account deletion have the `loadStatus` that blocks
+ * it (`active_load`) or the credit that would be lost (`balance_not_acknowledged`).
  */
 export type ApiError =
   | { code: "invalid_body"; fields: string[] }
   | { code: "active_load"; loadStatus: AccountDeletionBlockingStatus }
+  | { code: "balance_not_acknowledged"; balanceCents: number }
   | { code: Exclude<ApiErrorCode, CodeWithFields> };
 
 const OTHER_CODES = API_ERROR_CODES.filter(
   (code): code is Exclude<ApiErrorCode, CodeWithFields> =>
-    code !== "invalid_body" && code !== "active_load",
+    code !== "invalid_body" && code !== "active_load" && code !== "balance_not_acknowledged",
 );
 
 /** Strict: nothing besides `code` and its own field. Used by the API filter, the tests and the app. */
@@ -51,6 +56,10 @@ export const apiErrorSchema: z.ZodType<ApiError> = z.discriminatedUnion("code", 
   z.strictObject({
     code: z.literal("active_load"),
     loadStatus: z.enum(ACCOUNT_DELETION_BLOCKING_STATUSES),
+  }),
+  z.strictObject({
+    code: z.literal("balance_not_acknowledged"),
+    balanceCents: z.int().positive(),
   }),
   z.strictObject({ code: z.enum(OTHER_CODES) }),
 ]);

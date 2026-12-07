@@ -5,14 +5,15 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  NotFoundException,
   type OnApplicationBootstrap,
   UnauthorizedException,
 } from "@nestjs/common";
 import { type ApiError, type CreateLoadRequest, type LoadQuote, RULES } from "@rastreio/shared";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
-import { loads, pixCharges, users } from "../db/schema.js";
+import { loadCodes, loads, pixCharges, users } from "../db/schema.js";
 import { PixChargesService } from "../payments/pix-charges.service.js";
 import { PixProviderRejectedError, PixProviderUnavailableError } from "../payments/pix-errors.js";
 import {
@@ -93,6 +94,47 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
   }
 
   /**
+   * `paid`/`linked → closed (cancelled)`, giving the price back as credit in the same transaction
+   * (rule 5.5). Repeating it changes nothing. A load whose Pix was returned gives no credit (rule
+   * 2.3): that case goes to support.
+   */
+  async cancel(shipperId: string, loadId: string): Promise<void> {
+    await this.database.db.transaction(async (tx) => {
+      await this.lockShipper(tx, shipperId);
+      const [load] = await tx
+        .select({ status: loads.status, outcome: loads.outcome, priceCents: loads.priceCents })
+        .from(loads)
+        .where(and(eq(loads.id, loadId), eq(loads.shipperId, shipperId)))
+        .for("update");
+      if (!load) {
+        const body: ApiError = { code: "not_found" };
+        throw new NotFoundException(body);
+      }
+      if (load.outcome === "cancelled") return;
+      if (
+        (load.status !== "paid" && load.status !== "linked") ||
+        (await this.records.wasReturned(tx, loadId))
+      ) {
+        const body: ApiError = { code: "load_not_cancellable" };
+        throw new ConflictException(body);
+      }
+      await tx
+        .update(loads)
+        .set({ status: "closed", outcome: "cancelled", closedAt: sql`now()` })
+        .where(eq(loads.id, loadId));
+      await tx
+        .update(loadCodes)
+        .set({ status: "revoked" })
+        .where(and(eq(loadCodes.loadId, loadId), eq(loadCodes.status, "active")));
+      await this.credit.grantForCancelledLoad(tx, {
+        id: loadId,
+        shipperId,
+        priceCents: load.priceCents,
+      });
+    });
+  }
+
+  /**
    * A webhook is only a notice: the state and the amount come from the provider. Repeated, unknown
    * or already applied notices change nothing; a failure throws, so the provider sends it again.
    * Throws `PixWebhookSignatureError`.
@@ -138,15 +180,7 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
   private save(shipperId: string, request: CreateLoadRequest): Promise<CreatedLoad> {
     return this.database.db.transaction(async (tx) => {
       // Serializes the creations of one shipper, so the cap and the balance read stay true.
-      const [user] = await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(and(eq(users.id, shipperId), isNull(users.deletedAt)))
-        .for("no key update");
-      if (!user) {
-        const body: ApiError = { code: "unauthorized" };
-        throw new UnauthorizedException(body);
-      }
+      await this.lockShipper(tx, shipperId);
 
       const [existing] = await tx
         .select({ id: loads.id })
@@ -205,6 +239,19 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
       }
       return { loadId: load.id, created: true };
     });
+  }
+
+  /** The first lock of every flow that moves the shipper's money. `401` once deleted. */
+  private async lockShipper(tx: DbExecutor, shipperId: string): Promise<void> {
+    const [user] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, shipperId), isNull(users.deletedAt)))
+      .for("no key update");
+    if (!user) {
+      const body: ApiError = { code: "unauthorized" };
+      throw new UnauthorizedException(body);
+    }
   }
 
   /** A provider failure undoes the load; `create` then answers from the state of the charge. */

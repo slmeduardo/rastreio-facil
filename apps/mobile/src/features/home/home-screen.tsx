@@ -1,9 +1,10 @@
-import { type AuthUser, formatCents, RULES } from "@rastreio/shared";
+import type { AuthUser } from "@rastreio/shared";
 import { Link } from "expo-router";
 import { Text } from "react-native";
 import { ContentPage } from "@/components/content-page";
 import { useAuth } from "@/features/auth/auth-context";
 import { LogoutButton } from "@/features/auth/logout-button";
+import { DriverLoad } from "@/features/load/driver-load";
 import { LoadList } from "@/features/load/load-list";
 import { colors, type } from "@/theme";
 
@@ -44,14 +45,7 @@ function RoleContent({ role, web }: { role: AuthUser["role"]; web: boolean }) {
           O rastreio funciona no app do celular.
         </Text>
       ) : (
-        <>
-          <Text style={[type.title, { color: colors.label }]}>
-            Conclua a carga e receba {formatCents(RULES.DRIVER_REWARD_CENTS)}
-          </Text>
-          <Text style={[type.body, { color: colors.secondaryLabel }]}>
-            Em breve: colar o código da carga.
-          </Text>
-        </>
+        <DriverLoad />
       );
     case "shipper":
       return web ? (
