@@ -353,6 +353,74 @@ describe("signIn", () => {
   });
 });
 
+describe("signIn over another session revokes it (plan 0014)", () => {
+  /** Signed in as A through the hydrate, its /auth/me answered. */
+  async function settledAsA() {
+    const t = setup({ session: SESSION_A, owner: USER_A.id });
+    await t.store.hydrate();
+    await flush();
+    t.http.calls[0]?.resolve(json(200, { user: USER_A }));
+    await flush();
+    return t;
+  }
+
+  const logoutCalls = (t: ReturnType<typeof setup>) =>
+    t.http.calls.filter((call) => call.url === "http://localhost:3000/auth/logout");
+
+  it("A then signIn(B) → POST /auth/logout with A's token after B's write; its 401 keeps B", async () => {
+    const t = await settledAsA();
+    t.session.storage.hold = true;
+    const signingIn = t.store.signIn(SESSION_B);
+    await flush(); // write(B) issued and held
+    expect(logoutCalls(t)).toHaveLength(0);
+
+    t.session.openGates();
+    await expect(signingIn).resolves.toEqual({ ok: true });
+
+    const [logout] = logoutCalls(t);
+    expect(logoutCalls(t)).toHaveLength(1);
+    expect(logout?.init.method).toBe("POST");
+    expect(logout?.init.headers.Authorization).toBe(`Bearer ${TOKEN_A}`);
+    logout?.resolve(json(401, { code: "unauthorized" }));
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+    expect(t.store.getToken()).toBe(TOKEN_B);
+    expect(t.session.current()).toEqual(SESSION_B);
+  });
+
+  it("signIn without a previous session revokes nothing", async () => {
+    const t = setup();
+    await t.store.hydrate();
+    await expect(t.store.signIn(SESSION_A)).resolves.toEqual({ ok: true });
+    expect(logoutCalls(t)).toHaveLength(0);
+  });
+
+  it("A again with a new token revokes the old one; its 401 changes nothing", async () => {
+    const t = await settledAsA();
+    const newSession: AuthResponse = { token: "N".repeat(43), user: USER_A };
+    await expect(t.store.signIn(newSession)).resolves.toEqual({ ok: true });
+
+    const [logout] = logoutCalls(t);
+    expect(logoutCalls(t)).toHaveLength(1);
+    expect(logout?.init.headers.Authorization).toBe(`Bearer ${TOKEN_A}`);
+    logout?.resolve(json(401, { code: "unauthorized" }));
+    await flush();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    expect(t.store.getToken()).toBe(newSession.token);
+    expect(t.session.current()).toEqual(newSession);
+  });
+
+  it("a signIn(B) that fails on the write also revokes A", async () => {
+    const t = await settledAsA();
+    t.session.storage.failWrite = true;
+    await expect(t.store.signIn(SESSION_B)).resolves.toEqual({ ok: false });
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+    expect(logoutCalls(t).map((call) => call.init.headers.Authorization)).toEqual([
+      `Bearer ${TOKEN_A}`,
+    ]);
+  });
+});
+
 describe("late answers of account A while signIn(B) writes (audit 1-2)", () => {
   async function signedInAsAWithMePending() {
     const t = setup({ session: SESSION_A, owner: USER_A.id });
@@ -465,7 +533,8 @@ describe("account scope (rules 2.6, 4 and 5.1)", () => {
       signal: scope.signal,
     });
     expect(result).toEqual({ ok: false, error: { kind: "network" } });
-    expect(http.calls).toHaveLength(0);
+    // Only the revocation of A by the sign-in of B (plan 0014) went out.
+    expect(http.calls.map((call) => call.url)).toEqual(["http://localhost:3000/auth/logout"]);
   });
 
   it("a request of A already sent carries A's token, and its 401 does not end B", async () => {
@@ -1070,6 +1139,144 @@ describe("tab sync (plan 0013)", () => {
       t.session.otherTab.write(SESSION_B);
       await flush();
       expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    });
+  });
+
+  describe("plan 0014: a 401 of an old token adopts another tab's newer session", () => {
+    const NEW_TOKEN_A = "N".repeat(43);
+
+    /** An authenticated request of this tab, answered with a 401 by the API. */
+    async function answer401(t: T) {
+      const request = t.store.api.request({
+        method: "GET",
+        path: "/x",
+        response: null,
+        auth: true,
+      });
+      await flush();
+      const call = t.http.calls.find((candidate) => candidate.url.endsWith("/x"));
+      if (call === undefined) throw new Error("no request");
+      expect(bearer(call)).toBe(`Bearer ${TOKEN_A}`);
+      call.resolve(json(401, { code: "unauthorized" }));
+      await request;
+      await flush();
+    }
+
+    /** Nothing in between: never signed out, never the session_expired notice. */
+    const neverSignedOut = (states: AuthState[]) => {
+      expect(states.length).toBeGreaterThan(0);
+      for (const state of states) {
+        expect(state.status).toBe("signedIn");
+      }
+    };
+
+    it("same account: the other tab changed the password → the new token, nothing cleared", async () => {
+      const t = await settledAsA();
+      const states = recordStates(t);
+      const clearSession = jest.spyOn(t.session.storage, "clear");
+      // The `storage` event has not arrived yet when the 401 does.
+      t.session.otherTab.write({ token: NEW_TOKEN_A, user: USER_A }, { notify: false });
+
+      await answer401(t);
+
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+      expect(t.store.getToken()).toBe(NEW_TOKEN_A);
+      expect(t.session.current()).toEqual({ token: NEW_TOKEN_A, user: USER_A });
+      expect(clearSession).not.toHaveBeenCalled();
+      expect(t.accountData).not.toHaveBeenCalled();
+      neverSignedOut(states);
+
+      // The refused token is never adopted again, even if something writes it back.
+      t.session.otherTab.write(SESSION_A);
+      await flush();
+      expect(t.store.getToken()).toBe(NEW_TOKEN_A);
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    });
+
+    it("other account: the other tab signed in C → C, no cleaner run by this tab", async () => {
+      const t = await settledAsA();
+      const states = recordStates(t);
+      const clearSession = jest.spyOn(t.session.storage, "clear");
+      const clearOwner = jest.spyOn(t.owner.storage, "clear");
+      await t.owner.storage.write(USER_C.id);
+      t.session.otherTab.write(SESSION_C, { notify: false });
+
+      await answer401(t);
+
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_C });
+      expect(t.store.getToken()).toBe(TOKEN_C);
+      expect(t.session.current()).toEqual(SESSION_C);
+      expect(t.owner.current()).toBe(USER_C.id);
+      expect(clearSession).not.toHaveBeenCalled();
+      expect(clearOwner).not.toHaveBeenCalled();
+      expect(t.accountData).not.toHaveBeenCalled();
+      neverSignedOut(states);
+    });
+
+    it.each<[string, (t: T) => void]>([
+      ["the key is empty", (t) => t.session.otherTab.clear({ notify: false })],
+      ["the key has the same token", () => {}],
+      [
+        "the read rejects",
+        (t) => {
+          t.session.storage.failRead = true;
+        },
+      ],
+    ])("%s → signedOut with the notice and the credential cleanup", async (_label, arrange) => {
+      const t = await settledAsA();
+      const clearSession = jest.spyOn(t.session.storage, "clear");
+      arrange(t);
+
+      await answer401(t);
+
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+      expect(t.store.getToken()).toBeNull();
+      expect(clearSession).toHaveBeenCalledTimes(1);
+      expect(t.accountData).not.toHaveBeenCalled();
+    });
+
+    it("a signIn(B) while the 401's read is held → B stays signed in and stored", async () => {
+      const t = await settledAsA();
+      const read = t.session.holdNextRead();
+      await answer401(t); // the 401 waits for its read of the key (still A)
+
+      await expect(t.store.signIn(SESSION_B)).resolves.toEqual({ ok: true });
+      read.open();
+      await flush();
+
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+      expect(t.store.getToken()).toBe(TOKEN_B);
+      expect(t.session.current()).toEqual(SESSION_B);
+    });
+
+    it("a logout while the 401's read is held → signed out without session_expired", async () => {
+      const t = await settledAsA();
+      const states = recordStates(t);
+      const read = t.session.holdNextRead();
+      await answer401(t);
+      const clear = holdNextAccountClear(t);
+      const loggingOut = t.store.logout();
+      await flush(); // the logout holds the cleanup, still signedIn with no token
+
+      read.open();
+      await flush();
+      clear.release();
+      await expect(loggingOut).resolves.toEqual({ ok: true });
+
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+      expect(states.some((state) => state.status === "signedOut" && state.notice !== null)).toBe(
+        false,
+      );
+    });
+
+    it("endSession called directly still ends, even with a newer session stored", async () => {
+      const t = await settledAsA();
+      t.session.otherTab.write({ token: NEW_TOKEN_A, user: USER_A }, { notify: false });
+
+      await t.store.endSession("session_expired");
+
+      expect(t.store.getState()).toEqual({ status: "signedOut", notice: "session_expired" });
+      expect(t.store.getToken()).toBeNull();
     });
   });
 

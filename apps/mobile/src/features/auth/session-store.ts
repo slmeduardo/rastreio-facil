@@ -21,7 +21,7 @@ import {
 } from "./session-storage";
 import { type TabSync, tabSync } from "./tab-sync";
 
-/** Why the session ended, shown by the login screen. Plan 0015 adds "account_deleted". */
+/** Why the session ended, shown by the login screen. Plan 0016 adds "account_deleted". */
 export type SessionEndNotice = "session_expired";
 
 /** Also shown by the login: the logout could not delete the device session (plan 0010). */
@@ -73,7 +73,7 @@ export type SessionStoreOptions = {
   tabSync?: TabSync | null;
 };
 
-/** A `401` keeps the account data (resumed by the same account); plan 0015 maps its notice. */
+/** A `401` keeps the account data (resumed by the same account); plan 0016 maps its notice. */
 const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
   session_expired: "credential",
 };
@@ -85,13 +85,13 @@ function sameUser(a: AuthUser, b: AuthUser): boolean {
 }
 
 /**
- * Owner of the session outside React: the background tasks of plan 0018 run without the tree and
+ * Owner of the session outside React: the background tasks of plan 0019 run without the tree and
  * need the same token, client and "session expired" path. React only observes it (auth-context).
  *
  * The state may go from signedIn (A) straight to signedIn (B), without signedOut in between (a
  * sign-in over another account's session). AccountStack then starts the signed-in area over:
  * its components (mounted again) and its navigation (back to "/"). Any in-memory cache per account
- * (from plan 0016 on) must also be reset when `user.id` changes, not only on signedOut.
+ * (from plan 0017 on) must also be reset when `user.id` changes, not only on signedOut.
  *
  * On the web another tab may sign in or out (plan 0013): `tabSync` asks for a re-read of the stored
  * session, which runs only between local transitions (sign-in, logout, session end, hydrate) and
@@ -115,6 +115,9 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   let transitionsInFlight = 0;
   // The token this tab ended (logout or 401): a re-read never adopts it again (contract G).
   let endedToken: string | null = null;
+  // The token the API refused (401) while another tab had already stored a newer session: still
+  // the current one until the re-read adopts that session, and never adopted again (plan 0014).
+  let deadToken: string | null = null;
   let unsubscribeTabs: () => void = () => {};
   const runner = createCoalescedRunner(applyStoredSession, () => transitionsInFlight === 0);
 
@@ -168,7 +171,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     onSessionExpired: (sentToken) => {
       // A 401 of a request sent with a previous token never ends the current session.
       if (sentToken === currentToken) {
-        void endSession("session_expired");
+        void handleExpiredToken(sentToken);
       }
     },
   });
@@ -232,9 +235,13 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       }
       return; // signedOut keeps its notice (session_expired)
     }
-    if (stored.token !== currentToken && stored.token !== endedToken) {
+    if (
+      stored.token !== currentToken &&
+      stored.token !== endedToken &&
+      stored.token !== deadToken
+    ) {
       // No local cleanup: every device cleaner was reviewed for the adoption
-      // (`ADOPTION_REVIEWED_CLEANERS` in local-data-coverage.test.ts). Plan 0016 hooks
+      // (`ADOPTION_REVIEWED_CLEANERS` in local-data-coverage.test.ts). Plan 0017 hooks
       // `onAccountChange` here and in `signIn`.
       enter(stored.token, stored.user);
       // The stored value may be old (a page back from the bfcache): the API confirms the account.
@@ -311,7 +318,22 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     return { ids, unknown };
   }
 
+  /**
+   * Signing in over another session ends it for real (rule 3, "sair é sair"): the previous token is
+   * revoked on the API, not only dropped from the device, also when the sign-in fails (that account
+   * already left this device). Best effort, like the logout; its 401 is ignored, because the token
+   * is no longer the current one (`onSessionExpired`).
+   */
   async function signInOnce(response: AuthResponse): Promise<SignInResult> {
+    const previousToken = currentToken;
+    const result = await replaceSession(response);
+    if (previousToken !== null && previousToken !== response.token) {
+      void authApi.logout(api, previousToken);
+    }
+    return result;
+  }
+
+  async function replaceSession(response: AuthResponse): Promise<SignInResult> {
     // The previous token stops being current right away: a late 401 or 200 of a request it sent
     // neither ends nor overwrites the session being written. The state stays the previous one
     // until the write.
@@ -367,6 +389,28 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     await cleanup;
   }
 
+  /**
+   * The API refused the current token. Another tab may have stored a newer session in the meantime
+   * (a password change there ends every session of the account and writes the new one): then this
+   * tab adopts it through the re-read, without clearing anything or signing out. Otherwise (nothing
+   * stored, the same token, or a read that fails) the session ends as before.
+   *
+   * Transitions are not serialized (`inTransition` only counts them): a sign-in or a logout may run
+   * while this one waits, so the token is checked again after every `await`.
+   */
+  async function handleExpiredTokenOnce(sentToken: string): Promise<void> {
+    const stored = await readSessionQuietly();
+    if (currentToken !== sentToken) {
+      return; // the token changed meanwhile: whoever changed it decided, this 401 is about an old one
+    }
+    if (stored !== null && stored.token !== sentToken && stored.token !== endedToken) {
+      deadToken = sentToken;
+      runner.request(); // runs after this transition
+      return;
+    }
+    await endSessionOnce("session_expired");
+  }
+
   async function logoutOnce(): Promise<LogoutResult> {
     await pendingCleanup;
     const token = currentToken;
@@ -395,6 +439,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const signIn = (response: AuthResponse) => inTransition(() => signInOnce(response));
   const logout = () => inTransition(logoutOnce);
   const endSession = (notice: SessionEndNotice) => inTransition(() => endSessionOnce(notice));
+  const handleExpiredToken = (sentToken: string) =>
+    inTransition(() => handleExpiredTokenOnce(sentToken));
 
   /** Clears everything; the session cleaner gets one more try. Returns what still failed. */
   async function clearDeviceForLogout(): Promise<string[]> {

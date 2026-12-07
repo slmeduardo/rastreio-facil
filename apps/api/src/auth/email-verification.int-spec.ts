@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Logger } from "@nestjs/common";
-import { meResponseSchema } from "@rastreio/shared";
+import { meResponseSchema, VERIFY_EMAIL_PATH } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
 import {
   afterAll,
@@ -30,7 +30,7 @@ import {
   uniqueIp,
 } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
-import { EMAIL_TOKEN_TTL_MINUTES, THROTTLE_RULES, VERIFY_EMAIL_PATH } from "./auth.constants.js";
+import { EMAIL_TOKEN_TTL_MINUTES, THROTTLE_RULES } from "./auth.constants.js";
 import { EmailTokenService } from "./email-token.service.js";
 import { EMAIL_VERIFICATION_SUBJECT } from "./email-verification.mail.js";
 import { EmailVerificationService } from "./email-verification.service.js";
