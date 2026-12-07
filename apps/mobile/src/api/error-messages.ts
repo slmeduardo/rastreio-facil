@@ -1,4 +1,5 @@
 import type { ApiErrorCode } from "@rastreio/shared";
+import { LINK_INVALID_MESSAGE } from "@/links/link-messages";
 import type { ClientError } from "./client";
 import { formatRetryAfter } from "./retry-after";
 
@@ -48,7 +49,7 @@ function defaultMessage(code: ApiErrorCode): string {
     case "too_many_attempts":
       return "Muitas tentativas. Tente de novo {wait}.";
     case "invalid_token":
-      return "Este link não vale mais: já foi usado, venceu ou veio incompleto. Peça um novo.";
+      return LINK_INVALID_MESSAGE; // one source with the link screens
     case "service_unavailable":
       return "O serviço está ocupado. Tente de novo em alguns segundos.";
     case "active_load":
