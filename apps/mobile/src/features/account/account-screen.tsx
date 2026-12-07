@@ -19,9 +19,9 @@ export const ROLE_LABEL: Record<AuthUser["role"], string> = {
 
 /**
  * Minha conta (plan 0017; rules 3, 4.5, 11 and 13): the account's email and role, the driver's email
- * confirmation and the terms. Re-reads the account on every focus (an email confirmed in the
- * browser shows up without signing in again); the way back to the foreground is the
- * `AuthProvider`'s. The email is the viewer's own, shown whole, and is never put in a route.
+ * confirmation, the terms and the way to delete the account (plan 0018). Re-reads the account on
+ * every focus (an email confirmed in the browser shows up without signing in again); the way back
+ * to the foreground is the `AuthProvider`'s. The email is the viewer's own, shown whole, and is never put in a route.
  */
 export function AccountScreen() {
   const { state, requestRefresh } = useAuth();
@@ -50,6 +50,10 @@ function AccountContent({ user }: { user: AuthUser }) {
       <EmailVerificationStatus user={user} />
       <Link href="/terms" style={[type.body, { color: colors.tint }]}>
         <Text>Termos de uso e privacidade</Text>
+      </Link>
+      {/* Plan 0018: pushed, so "back" returns here. */}
+      <Link href="/delete-account" style={[type.body, { color: colors.danger }]}>
+        <Text>Excluir conta</Text>
       </Link>
     </ContentPage>
   );

@@ -33,6 +33,23 @@ export function noticeMessage(notice: SignedOutNotice, platform: string | undefi
       return platform === "web"
         ? "Não foi possível apagar a sessão deste aparelho. Feche esta aba e abra o site de novo."
         : "Não foi possível apagar a sessão deste aparelho. Feche o app e abra de novo.";
+    case "account_deleted":
+      return "Sua conta foi excluída.";
+    default: {
+      const _exhaustive: never = notice;
+      return _exhaustive;
+    }
+  }
+}
+
+/** The color of the notice: a deleted account is information, not an error (plan 0018). */
+export function noticeTone(notice: SignedOutNotice): "error" | "info" {
+  switch (notice) {
+    case "account_deleted":
+      return "info";
+    case "session_expired":
+    case "logout_incomplete":
+      return "error";
     default: {
       const _exhaustive: never = notice;
       return _exhaustive;
@@ -82,7 +99,10 @@ export function LoginScreen() {
   return (
     <FormScreen onSubmit={() => void send()}>
       <Stack.Title>{TITLE}</Stack.Title>
-      <FormAlert message={notice === null ? null : noticeMessage(notice, process.env.EXPO_OS)} />
+      <FormAlert
+        message={notice === null ? null : noticeMessage(notice, process.env.EXPO_OS)}
+        tone={notice === null ? "error" : noticeTone(notice)}
+      />
       <Text style={[type.body, { color: colors.secondaryLabel }]}>
         Entre com o e-mail e a senha da sua conta.
       </Text>

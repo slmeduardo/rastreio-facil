@@ -10,6 +10,8 @@ export type SubmitButtonProps = {
   disabled?: boolean;
   /** Buttons outside a form ("Sair"); inside a `FormScreen` the press submits the form. */
   onPress?: () => void;
+  /** An action that cannot be undone ("Excluir conta", plan 0018): the danger color. */
+  destructive?: boolean;
 };
 
 export function SubmitButton({
@@ -18,6 +20,7 @@ export function SubmitButton({
   busy = false,
   disabled = false,
   onPress,
+  destructive = false,
 }: SubmitButtonProps) {
   const form = useFormSubmit();
   const off = busy || disabled;
@@ -43,7 +46,7 @@ export function SubmitButton({
           gap: spacing.sm,
           paddingHorizontal: spacing.lg,
           borderRadius: radius.md,
-          backgroundColor: colors.tint,
+          backgroundColor: destructive ? colors.danger : colors.tint,
           opacity: off ? 0.5 : pressed ? 0.8 : 1,
         },
       ]}

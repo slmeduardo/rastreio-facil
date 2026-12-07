@@ -270,13 +270,26 @@ recusam a rodar.
     `awaiting_payment`, `paid`, `linked` ou `tracking`; motorista com `linked` ou `tracking`. `closed`
     e `payment_expired` não bloqueiam, e a carga fica como está. A tela do 0018 mostra, por papel e
     `loadStatus`, a ação no próprio app e o prazo máximo (tabela da decisão 7 do plano 0008).
-  - **Contrato da tela (0018):** antes do campo de senha, dizer o que é apagado (e-mail, senha,
-    acesso em todos os aparelhos), o que fica (cargas e registros financeiros, ligados a um
-    identificador interno e não ao e-mail, pelo prazo da lei), que não dá para desfazer e que o
-    e-mail fica livre. `403` → "senha incorreta"; `429` → "tente de novo em N minutos"; `204` →
-    `clearLocalUserData({ scope: "account" })` (sessão, dono dos dados e, a partir do 0021/0023, a
-    fila de pontos e as fotos do canhoto, com a coleta parada antes; usada também pelo logout; ver
-    "App") e voltar ao início, sem chamar `/auth/logout`.
+  - **Contrato da tela (0018):** rota `/delete-account` no `(app)`, aberta pelo link "Excluir conta"
+    (vermelho, o último da Minha conta). Antes do campo de senha, dizer o que é apagado (e-mail,
+    senha, acesso em todos os aparelhos), o que fica (cargas e registros financeiros, ligados a um
+    identificador interno e não ao e-mail, pelo prazo da lei), que não dá para desfazer, que o
+    e-mail fica livre e que chega um e-mail de aviso (`DELETION_NOTICE_LINES`). `403` → "Senha
+    incorreta."; `409` → `activeLoadMessage(role, loadStatus)`
+    (`features/account/active-load-message.ts`: por papel e status, a ação que destrava e o prazo);
+    `429` → "tente de novo em N minutos"; `401` → o texto neutro (o store decide a sessão); rede ou
+    resposta inesperada (timeout de 15 s, `502` de proxy) → "Não foi possível confirmar a
+    exclusão…" e `requestRefresh()` (a exclusão pode ter acontecido: o `401` do `/auth/me` encerra
+    a sessão). `204` → `endDeletedAccount(scope)` do store, sem chamar `/auth/logout`: lê a sessão
+    guardada **antes** de limpar; se a conta atual é a excluída e a sessão guardada é de outro
+    `user.id` (outra aba entrou em B e esta ainda não releu), não limpa nada e a releitura adota B;
+    senão limpa o escopo `account` (`clearAccountData()`: sessão, dono dos dados e, a partir do
+    0021/0023, a fila de pontos e as fotos do canhoto, com a coleta parada antes; nova tentativa do
+    cleaner `session`, como no logout) **antes** do `signedOut` com o aviso `account_deleted` ("Sua
+    conta foi excluída.", tom `info`). Um `session_expired` do mesmo token (um `401` concorrente
+    chegou antes) é promovido a `account_deleted` e o escopo `account` é limpo; depois de um
+    `logout` ou com outra conta, nada. As outras abas na mesma conta saem pela chave vazia
+    (releitura, passo 3), sem aviso.
   - **Contrato de dinheiro (0019, 0020, 0025):** Pix atrasado ou duplicado de conta excluída é
     **devolvido** pelo Pix e registrado como lançamento próprio, nunca vira crédito; a cobrança vence
     com os 30 min da carga. Crédito do embarcador > 0 não bloqueia, mas exige
@@ -293,24 +306,24 @@ recusam a rodar.
   - **Inventário** (o que acontece com cada dado pessoal; base legal pela LGPD, art. 7 e 16; prazos
     `[A CONFIRMAR]` na consulta jurídica e contábil):
 
-    | Dado                                                         | Na exclusão                                                                           | Base legal                            | Prazo                                                                                                                   | Dono               |
-    | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------ |
-    | `users.email`                                                | `deleted-<id>@invalid`                                                                | —                                     | apagado na hora                                                                                                         | 0008               |
-    | `users.password_hash`                                        | `'!'` (nunca confere)                                                                 | —                                     | apagado na hora                                                                                                         | 0008               |
-    | `users.email_verified_at`, `password_changed_at`             | `NULL`                                                                                | —                                     | apagado na hora                                                                                                         | 0008               |
-    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                 | art. 16 I e art. 7 VI                 | até não haver FK apontando (0026)                                                                                       | 0008 / 0026        |
-    | `sessions`, `email_tokens`                                   | apagados (`email_tokens` antes)                                                       | —                                     | apagados na hora                                                                                                        | 0008               |
-    | `terms_acceptances`                                          | mantidos                                                                              | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0026        |
-    | `auth_throttles` com e-mail na chave (5 escopos)             | `clear` depois do commit                                                              | art. 7 IX                             | apagado na hora (exceção: pedido de verificação em voo, até a janela)                                                   | 0008               |
-    | `auth_throttles` por IP e `login_email_ip` de outros IPs     | sem e-mail em claro (HMAC)                                                            | art. 7 IX                             | janela + 10 min (expurgo)                                                                                               | 0004               |
-    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                  | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0019 / 0026        |
-    | `tracking_points`                                            | mantidos                                                                              | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0022 / 0026        |
-    | Crédito, carteira, saque, CPF                                | contrato de dinheiro acima                                                            | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0020 / 0025        |
-    | Provedor de e-mail                                           | nada a apagar hoje; o plano do provedor decide apagar o contato e avisar (art. 18 §6) | art. 7 V                              | retenção do provedor                                                                                                    | plano do provedor  |
-    | PSP (pagador do Pix)                                         | definido no 0019; aviso da eliminação (art. 18 §6) se compartilhar dado da conta      | art. 16 I (do lado do PSP)            | definido no 0019                                                                                                        | 0019               |
-    | Aparelho (sessão, dono dos dados, filas offline)             | apagado pelo app no `204`                                                             | —                                     | apagado na hora                                                                                                         | 0009 / 0021 / 0023 |
-    | Logs da API                                                  | nada de e-mail nem senha; fica `account deleted <uuid>`                               | art. 7 II e VI                        | retenção dos logs ≥ retenção dos backups                                                                                | 0008 / deploy      |
-    | Backups                                                      | ficam até o prazo do backup; restaurar reaplica a exclusão                            | art. 7 IX                             | prazo do backup (deploy)                                                                                                | deploy             |
+    | Dado                                                         | Na exclusão                                                                                                                                                                                                                                                                                                                                                                                                                            | Base legal                            | Prazo                                                                                                                   | Dono                      |
+    | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+    | `users.email`                                                | `deleted-<id>@invalid`                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                     | apagado na hora                                                                                                         | 0008                      |
+    | `users.password_hash`                                        | `'!'` (nunca confere)                                                                                                                                                                                                                                                                                                                                                                                                                  | —                                     | apagado na hora                                                                                                         | 0008                      |
+    | `users.email_verified_at`, `password_changed_at`             | `NULL`                                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                     | apagado na hora                                                                                                         | 0008                      |
+    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                                                                                                                                                                                                                                                                                                                                                                  | art. 16 I e art. 7 VI                 | até não haver FK apontando (0026)                                                                                       | 0008 / 0026               |
+    | `sessions`, `email_tokens`                                   | apagados (`email_tokens` antes)                                                                                                                                                                                                                                                                                                                                                                                                        | —                                     | apagados na hora                                                                                                        | 0008                      |
+    | `terms_acceptances`                                          | mantidos                                                                                                                                                                                                                                                                                                                                                                                                                               | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0026               |
+    | `auth_throttles` com e-mail na chave (5 escopos)             | `clear` depois do commit                                                                                                                                                                                                                                                                                                                                                                                                               | art. 7 IX                             | apagado na hora (exceção: pedido de verificação em voo, até a janela)                                                   | 0008                      |
+    | `auth_throttles` por IP e `login_email_ip` de outros IPs     | sem e-mail em claro (HMAC)                                                                                                                                                                                                                                                                                                                                                                                                             | art. 7 IX                             | janela + 10 min (expurgo)                                                                                               | 0004                      |
+    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                                                                                                                                                                                                                                                                                                                                                                   | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0019 / 0026               |
+    | `tracking_points`                                            | mantidos                                                                                                                                                                                                                                                                                                                                                                                                                               | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0022 / 0026               |
+    | Crédito, carteira, saque, CPF                                | contrato de dinheiro acima                                                                                                                                                                                                                                                                                                                                                                                                             | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0020 / 0025               |
+    | Provedor de e-mail                                           | nada a apagar hoje; o plano do provedor decide apagar o contato e avisar (art. 18 §6)                                                                                                                                                                                                                                                                                                                                                  | art. 7 V                              | retenção do provedor                                                                                                    | plano do provedor         |
+    | PSP (pagador do Pix)                                         | definido no 0019; aviso da eliminação (art. 18 §6) se compartilhar dado da conta                                                                                                                                                                                                                                                                                                                                                       | art. 16 I (do lado do PSP)            | definido no 0019                                                                                                        | 0019                      |
+    | Aparelho (sessão, dono dos dados, filas offline)             | no `204`, escopo `account` (sessão, dono, filas), antes do `signedOut`; quando o aparelho não recebe o `204` (resposta perdida, sessão já encerrada por `logout`, outro aparelho da conta), sai por `401` com escopo `credential` e o dono (e, a partir do 0021/0023, a fila e as fotos) fica até o próximo `signIn` de outro `user.id`; o 0021 e o 0023 decidem o destino da fila e das fotos de uma conta excluída em outro aparelho | —                                     | apagado na hora                                                                                                         | 0009 / 0018 / 0021 / 0023 |
+    | Logs da API                                                  | nada de e-mail nem senha; fica `account deleted <uuid>`                                                                                                                                                                                                                                                                                                                                                                                | art. 7 II e VI                        | retenção dos logs ≥ retenção dos backups                                                                                | 0008 / deploy             |
+    | Backups                                                      | ficam até o prazo do backup; restaurar reaplica a exclusão                                                                                                                                                                                                                                                                                                                                                                             | art. 7 IX                             | prazo do backup (deploy)                                                                                                | deploy                    |
 
     **Regra:** todo plano que cria coluna com dado pessoal, FK para `users` ou envio de dado para
     terceiro acrescenta sua linha a esta tabela **e** ao `ACCOUNT_DELETION_INVENTORY`
@@ -375,8 +388,7 @@ Base das telas de conta (plano 0009); login, sair e rotas protegidas (0010); cad
 navegação zerada na troca de conta (0011); base da sincronização entre abas (escopo da conta, porta
 `TabSync`, projeto jest web: 0012); sincronização da sessão entre abas no web (0013); captura do
 token dos links do e-mail e sessão na troca de senha (0014); nova senha e módulo das telas de link
-(0015); esqueci a senha (0016); confirmar e-mail e minha conta (0017). Excluir conta (0018) vem
-depois.
+(0015); esqueci a senha (0016); confirmar e-mail e minha conta (0017); excluir conta (0018).
 
 - **URL da API:** `EXPO_PUBLIC_API_URL` (`apps/mobile/.env.example`; copiar para `.env.local`), lida
   estaticamente em `src/config/api-url.ts`. Só uma origem (sem caminho nem `/` no fim), `https://`
@@ -396,7 +408,7 @@ depois.
   `redirect: "error"`; timeout de 15 s; **nenhuma repetição automática** (regra 11: `429`/`503`
   devolvem o `Retry-After` e a tela desliga o botão até lá); **nenhum log**. Um `401 unauthorized`
   chama `onSessionExpired(tokenEnviado)`, e só encerra a sessão se o token ainda é o atual;
-  `sessionExpiry: "return"` (logout, exclusão) só devolve o erro. `signal?` (o do escopo da conta,
+  `sessionExpiry: "return"` (logout) só devolve o erro. `signal?` (o do escopo da conta,
   abaixo): já abortado, o pedido não sai; abortado durante, o pedido é cancelado (o mesmo
   `AbortController` do timeout); nos dois casos devolve `network`, sem `ClientError` novo. Rotas em
   `src/api/auth-api.ts`.
@@ -444,8 +456,12 @@ depois.
   cada etapa que não é pedido (navegar, gravar estado local). Depois de uma troca de conta a etapa
   seguinte não sai; se já saiu, vai com o token de A, e um `401` dela não encerra B. O `userId` diz a
   uma ação abortada se a conta ainda é a mesma (um token novo da mesma conta não remonta a tela).
-  Primeiros consumidores: 0017 (pedido de verificação), 0018 (exclusão) e 0019 (Pix). **Sincronização entre abas** (web, 0013; no nativo `tabSync` é
-  `null`): `signIn`, `logout`, `endSession`, `handleExpiredToken` e o `hydrate` inteiro são
+  Primeiros consumidores: 0017 (pedido de verificação), 0018 (exclusão) e 0019 (Pix). **Exceção:
+  ação irreversível** (a exclusão, 0018): o pedido vai com `scope.token` mas **sem** `signal`, para
+  uma troca de token não descartar um `204` que já chegou; o timeout de 15 s do cliente continua
+  valendo, e o store confere a conta depois (`endDeletedAccount`). **Sincronização entre abas** (web, 0013; no nativo `tabSync` é
+  `null`): `signIn`, `logout`, `endSession`, `endDeletedAccount` (0018), `handleExpiredToken` e o
+  `hydrate` inteiro são
   **transições** (`transitionsInFlight`); o `refreshUser` não é. O `hydrate()` assina o `tabSync`
   uma vez (um `subscribe` que lança só deixa a aba sem sincronização), e cada aviso pede ao executor uma
   releitura (`applyStoredSession`), que só roda sem transição em andamento. A releitura espera a
@@ -477,7 +493,7 @@ depois.
   ao mesmo tempo: vence a última escrita. `dispose()` desfaz a assinatura e as releituras na fila; só
   os testes chamam. O `AuthProvider`
   (`auth-context.tsx`) expõe o estado por `useSyncExternalStore` (o `useAuth` também traz
-  `accountScope` e `requestRefresh`) e **relê a conta a cada volta ao primeiro plano** (0017):
+  `accountScope`, `requestRefresh` e `endDeletedAccount`, este só para a tela de exclusão) e **relê a conta a cada volta ao primeiro plano** (0017):
   `AppState` `"change"` → `store.requestRefresh()` só em `"active"` (no web, o `react-native-web`
   liga isso ao `visibilitychange`), para o app inteiro (o saque do 0025 herda). Fica no
   `AuthProvider` e não no store: as tarefas de segundo plano usam o store sem árvore. O papel guardado escolhe a
@@ -495,7 +511,8 @@ depois.
   toque seguinte nunca envie para a conta adotada o que foi digitado para a anterior (regra 13).
   (3) O teste dessa tela usa o store real (`renderWithAuth` com `{ tabs: true }`), não um escopo
   falso, para pegar a ordem dos `await`. O texto do (1) é o `messageForSignedInAction(error,
-  overrides?)` (`api/error-messages.ts`): o `messageForError` com o `unauthorized` sempre trocado
+  overrides?)` (`api/error-messages.ts`; a exclusão, 0018, usa o `sessionExpiry` padrão e troca só o
+  `invalid_credentials` por "Senha incorreta."): o `messageForError` com o `unauthorized` sempre trocado
   por `SIGNED_IN_ACTION_FAILED`, aplicado por último, e o tipo dos `overrides` não deixa uma tela
   trocá-lo. Toda ação autenticada de tela usa essa função. **Escopo abortado da mesma conta**
   (outra aba entrou de novo, ou a adoção depois de um `401`): o pedido volta `network`, e a tela
@@ -654,7 +671,8 @@ depois.
   sessão → `hint` "Para pedir outro link, entre no app e abra Minha conta."; senão `null`.
 - **Minha conta** (0017; `features/account/account-screen.tsx`, rota `/account` no `(app)`, aberta
   pelo link "Minha conta" da inicial, acima de "Você entrou como"): e-mail inteiro, tipo de conta
-  (`ROLE_LABEL`), a confirmação do e-mail e o link "Termos de uso e privacidade" (regra 13).
+  (`ROLE_LABEL`), a confirmação do e-mail, o link "Termos de uso e privacidade" (regra 13) e, por
+  último, o link "Excluir conta" em `colors.danger` (0018, os dois papéis).
   `emailVerificationOf(user)` (`features/account/email-verification.ts`, puro): embarcador →
   `notApplicable` (nada), motorista → `verified` ("E-mail confirmado.") ou `pending`
   (`EmailVerificationSection`, montada só nesse caso: some com o estado do envio quando a conta é
@@ -665,6 +683,15 @@ depois.
   `requestRefresh()`: uma conta já confirmada recebe `202` sem e-mail, e a releitura corrige a tela.
   **Releitura no foco** (`useFocusEffect` → `requestRefresh()`); a volta ao primeiro plano é do
   `AuthProvider`. Nenhum dado novo no aparelho (nenhum cleaner novo).
+- **Excluir conta** (0018; `features/account/delete-account-screen.tsx`, rota `/delete-account` no
+  `(app)`): os textos do contrato da tela ("Exclusão de conta", acima) antes do campo "Senha"
+  (`current-password`) e do `SubmitButton` `destructive` "Excluir conta"/"Excluindo…"; sem diálogo
+  a mais. Validação local com o `accountDeletionRequestSchema` e as mensagens da senha do login
+  (vazio → "Digite a senha.", nada enviado). O envio captura o `accountScope()`, manda
+  `deleteAccount(api, scope.token, body)` e, **dentro** da ação do `useSubmit`, chama
+  `endDeletedAccount` no `204` ou `requestRefresh()` em rede/inesperado. O texto geral é
+  `deletionErrorMessage(error, role)` (puro); `invalid_body` vai para o campo. Quem navega é o
+  guarda. A senha só existe no estado da tela e no corpo do `POST`.
 - **Formulários** (`src/components/`): `FormScreen` (`ScrollView` com inset automático do teclado e
   largura máxima `FORM_MAX_WIDTH`); no web, `form-screen.web.tsx` envolve o conteúdo num `<form>` do
   DOM e envia com `requestSubmit()`, para Chrome, Safari e Firefox oferecerem salvar a senha. O
@@ -674,7 +701,7 @@ depois.
   embaixo (o `accessibilityHint` é o erro ou a ajuda) e
   `secureToggle` ("Mostrar senha"), que fixa `autoCorrect={false}`, `autoCapitalize="none"` e
   `spellCheck={false}`. `SubmitButton` (`busy`/`disabled` no `accessibilityState`, altura mínima
-  48) e `FormAlert` (`accessibilityRole="alert"`; no iOS também
+  48; `destructive` troca o fundo `colors.tint` por `colors.danger`, 0018) e `FormAlert` (`accessibilityRole="alert"`; no iOS também
   `AccessibilityInfo.announceForAccessibility`, porque o VoiceOver não tem live region; `tone`
   `error`, o padrão, em `colors.danger`, ou `info`, em `colors.label`, para avisos como o do
   "Esqueci a senha", com o mesmo papel e anúncio). Com a
