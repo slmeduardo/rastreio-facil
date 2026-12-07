@@ -12,7 +12,7 @@ import {
 
 export type { AccountOwnerStorage, SessionStorage, StoredSession } from "./session-format";
 
-// Readable with the screen locked (background upload of plan 0019); never restored on another
+// Readable with the screen locked (background upload of plan 0020); never restored on another
 // device from a backup.
 const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
