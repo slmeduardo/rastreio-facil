@@ -304,7 +304,7 @@ describe("account deletion (plan 0008)", () => {
     });
   });
 
-  it("still allows a DELETE of a deleted row nothing points to (purge of plan 0021)", async () => {
+  it("still allows a DELETE of a deleted row nothing points to (purge of plan 0022)", async () => {
     await inRollback(async (tx) => {
       await deleteAccount(tx, DRIVER);
       const deleted = await tx
