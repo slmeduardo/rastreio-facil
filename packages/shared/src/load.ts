@@ -73,6 +73,19 @@ export const driverLoadSchema = z.strictObject({
 });
 export type DriverLoad = z.infer<typeof driverLoadSchema>;
 
-/** The active load of the driver, if any. */
-export const driverActiveLoadSchema = z.object({ load: driverLoadSchema.nullable() });
+/** How the last tracked load of the driver ended (section 8). */
+export const driverLoadResultSchema = z.strictObject({
+  loadId: z.uuid(),
+  outcome: z.enum(["completed", "low_coverage", "unproven_delivery"]),
+  /** Zero unless completed. */
+  rewardCents: z.int().nonnegative(),
+  dropoffAddress: z.string(),
+});
+export type DriverLoadResult = z.infer<typeof driverLoadResultSchema>;
+
+/** The active load of the driver, if any; without one, the result of the last tracked load. */
+export const driverActiveLoadSchema = z.object({
+  load: driverLoadSchema.nullable(),
+  lastResult: driverLoadResultSchema.optional(),
+});
 export type DriverActiveLoad = z.infer<typeof driverActiveLoadSchema>;

@@ -11,6 +11,7 @@ const REQUIRED = {
   MAIL_TRANSPORT: "console",
   PIX_PROVIDER: "fake",
   GEOCODER: "fake",
+  RECEIPT_STORAGE: "local",
   NODE_ENV: "development",
 };
 const TERMS_PUBLISHED = "2027-01-01";
@@ -29,6 +30,8 @@ function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "c
     MAIL_TRANSPORT: mailTransport,
     PIX_PROVIDER: "fake",
     GEOCODER: "fake",
+    RECEIPT_STORAGE: "local",
+    RECEIPT_STORAGE_DIR: ".data/receipts",
     SUPPORT_EMAIL,
   };
 }
@@ -397,6 +400,8 @@ describe("readBootEnv", () => {
       MAIL_TRANSPORT: "console",
       PIX_PROVIDER: "fake",
       GEOCODER: "fake",
+      RECEIPT_STORAGE: "local",
+      RECEIPT_STORAGE_DIR: ".data/receipts",
     });
   });
 

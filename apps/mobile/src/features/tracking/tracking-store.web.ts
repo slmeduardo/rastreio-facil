@@ -7,5 +7,8 @@ export const trackingStore: TrackingStore = {
   add: async () => {},
   oldest: async () => [],
   remove: async () => {},
+  setReceipt: async () => {},
+  getReceipt: async () => null,
+  removeReceipt: async () => {},
   clear: async () => {},
 };

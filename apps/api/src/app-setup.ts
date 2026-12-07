@@ -3,7 +3,12 @@ import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fa
 import type { ApiError } from "@rastreio/shared";
 import { describeError } from "./common/safe-exception.filter.js";
 import { type Env, validateEnv } from "./config/env.js";
-import { TRACKING_POINTS_BODY_LIMIT, TRACKING_POINTS_PATH } from "./loads/tracking-limits.js";
+import {
+  RECEIPT_BODY_LIMIT,
+  RECEIPT_PATH,
+  TRACKING_POINTS_BODY_LIMIT,
+  TRACKING_POINTS_PATH,
+} from "./loads/tracking-limits.js";
 import {
   keepRawBody,
   PIX_WEBHOOK_BODY_LIMIT,
@@ -77,7 +82,7 @@ function frameworkErrorResponse(error: unknown): { status: number; body: ApiErro
  * together with `APP_OPTIONS.bodyParser = false`, only `application/json` bodies are accepted
  * (plan 0007), so every other type, or a body without Content-Type, answers `415`.
  * Only the Pix webhook keeps the raw bytes of its body, with a lower limit (plan 0022); the point
- * uploads have their own limit too (plan 0026).
+ * uploads (plan 0026) and the receipt photo (plan 0028) have their own limit too.
  */
 export function createFastifyAdapter(env: Pick<Env, "TRUST_PROXY">): FastifyAdapter {
   const adapter = new FastifyAdapter({
@@ -87,6 +92,7 @@ export function createFastifyAdapter(env: Pick<Env, "TRUST_PROXY">): FastifyAdap
   adapter.getInstance().removeContentTypeParser("text/plain");
   adapter.getInstance().addHook("onRoute", (route) => {
     if (route.url === TRACKING_POINTS_PATH) route.bodyLimit = TRACKING_POINTS_BODY_LIMIT;
+    if (route.url === RECEIPT_PATH) route.bodyLimit = RECEIPT_BODY_LIMIT;
     if (route.url !== PIX_WEBHOOK_PATH) return;
     route.bodyLimit = PIX_WEBHOOK_BODY_LIMIT;
     route.preParsing = keepRawBody;

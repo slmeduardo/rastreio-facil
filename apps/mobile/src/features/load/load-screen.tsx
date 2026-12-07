@@ -47,6 +47,20 @@ export function LoadScreen() {
   const simulation = useSubmit<undefined>();
   const cancellation = useSubmit<Load>();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const closing = useSubmit<Load>();
+  const [confirmingClose, setConfirmingClose] = useState(false);
+
+  async function close(): Promise<void> {
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    const result = await closing.submit(() => loadApi.closeLoad(api, scope, id));
+    if (result !== null) {
+      setConfirmingClose(false);
+      reload();
+    }
+  }
 
   async function simulate(): Promise<void> {
     const scope = accountScope();
@@ -71,7 +85,7 @@ export function LoadScreen() {
     }
   }
 
-  const failure = cancellation.error ?? simulation.error ?? error;
+  const failure = closing.error ?? cancellation.error ?? simulation.error ?? error;
   const line = [type.body, { color: colors.label }];
 
   return (
@@ -111,6 +125,28 @@ export function LoadScreen() {
           busyLabel="Cancelando…"
           onPress={() => setConfirmingCancel(true)}
           destructive
+        />
+      )}
+      {load?.status !== "tracking" ? null : confirmingClose ? (
+        <>
+          <Text style={line}>
+            Encerrar confirma que você recebeu a carga e não pode ser desfeito. O rastreio termina
+            agora, e a cobertura decide o resultado.
+          </Text>
+          <SubmitButton
+            label="Confirmar encerramento"
+            busyLabel="Encerrando…"
+            busy={closing.busy}
+            disabled={closing.coolingDown}
+            onPress={() => void close()}
+            destructive
+          />
+        </>
+      ) : (
+        <SubmitButton
+          label="Encerrar carga"
+          busyLabel="Encerrando…"
+          onPress={() => setConfirmingClose(true)}
         />
       )}
       {load === null && error !== null ? (

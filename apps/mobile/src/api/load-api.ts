@@ -11,6 +11,7 @@ import {
   loadSchema,
   type PlaceSearchResponse,
   placeSearchResponseSchema,
+  type ReceiptRequest,
   type SendPointsResponse,
   type StartTrackingRequest,
   type TrackingPoint,
@@ -202,6 +203,37 @@ export function getLoadTracking(
     method: "GET",
     path: `/loads/${encodeURIComponent(id)}/tracking`,
     response: loadTracking,
+    ...inScope(scope),
+  });
+}
+
+/** Closes the load (section 6.4). */
+export function sendReceipt(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+  body: ReceiptRequest,
+): Promise<ApiResult<DriverActiveLoad>> {
+  return api.request({
+    method: "POST",
+    path: `/driver/loads/${encodeURIComponent(id)}/receipt`,
+    body,
+    response: driverActiveLoadSchema,
+    timeoutMs: 120_000,
+    ...inScope(scope),
+  });
+}
+
+/** The shipper confirms the delivery. */
+export function closeLoad(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<Load>> {
+  return api.request({
+    method: "POST",
+    path: `/loads/${encodeURIComponent(id)}/close`,
+    response: loadSchema,
     ...inScope(scope),
   });
 }
