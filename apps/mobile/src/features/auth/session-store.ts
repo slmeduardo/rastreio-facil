@@ -65,9 +65,9 @@ const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
  * need the same token, client and "session expired" path. React only observes it (auth-context).
  *
  * The state may go from signedIn (A) straight to signedIn (B), without signedOut in between (a
- * sign-in over another account's session). The signed-in screens are mounted again by the
- * AccountStack key; any in-memory cache per account (from plan 0014 on) must also be reset when
- * `user.id` changes, not only on signedOut.
+ * sign-in over another account's session). AccountStack then starts the signed-in area over:
+ * its components (mounted again) and its navigation (back to "/"). Any in-memory cache per account
+ * (from plan 0014 on) must also be reset when `user.id` changes, not only on signedOut.
  */
 export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const { storage, cleaners } = options;
