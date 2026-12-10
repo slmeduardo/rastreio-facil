@@ -48,7 +48,7 @@ const setKey = (token: string, body: object) =>
     pixKey: "motorista@example.com",
     ...body,
   });
-const withdrawal = (amountCents = 700, requestId: string = randomUUID()) => ({
+const withdrawal = (amountCents = 1400, requestId: string = randomUUID()) => ({
   requestId,
   amountCents,
   feeCents: 100,
@@ -72,7 +72,7 @@ async function passPeriods(driverId: string) {
   });
 }
 
-/** A verified driver with one completed load (R$ 7, still in the safety period). */
+/** A verified driver with two completed loads (R$ 14, still in the safety period). */
 async function driverWithReward() {
   const shipper = await createUserWithSession(testApp.app, { role: "shipper" });
   const driver = await createUserWithSession(testApp.app, { role: "driver" });
@@ -80,11 +80,13 @@ async function driverWithReward() {
     .update(users)
     .set({ emailVerifiedAt: sql`now()` })
     .where(eq(users.id, driver.user.id));
-  const loadId = await insertLoad(testApp.db, {
+  const completed = {
     shipperId: shipper.user.id,
     driverId: driver.user.id,
     status: "closed",
-  });
+  } as const;
+  const loadId = await insertLoad(testApp.db, completed);
+  await insertLoad(testApp.db, completed);
   return { ...driver, id: driver.user.id, loadId };
 }
 
@@ -139,7 +141,7 @@ describe("withdrawals (money integrity)", () => {
   it("holds the reward, pays once per requestId and refuses to overdraw", async () => {
     const driver = await driverWithReward();
     await setKey(driver.token, { cpf: syntheticCpf() });
-    expect(await wallet(driver.token)).toMatchObject({ availableCents: 0, pendingCents: 700 });
+    expect(await wallet(driver.token)).toMatchObject({ availableCents: 0, pendingCents: 1400 });
     await passPeriods(driver.id);
 
     const body = withdrawal();
@@ -153,7 +155,7 @@ describe("withdrawals (money integrity)", () => {
       .select()
       .from(withdrawals)
       .where(eq(withdrawals.driverId, driver.id));
-    expect(rows).toMatchObject([{ status: "paid", amountCents: 700, feeCents: 100 }]);
+    expect(rows).toMatchObject([{ status: "paid", amountCents: 1400, feeCents: 100 }]);
     expect(await wallet(driver.token)).toMatchObject({ availableCents: 0, pendingCents: 0 });
     expectApiError(await withdraw(driver.token), 409, "insufficient_balance");
   });
@@ -170,9 +172,9 @@ describe("withdrawals (money integrity)", () => {
     const insert = (amountCents: number) =>
       testApp.db.insert(withdrawals).values({ ...values, requestId: randomUUID(), amountCents });
 
-    await expect(insert(701)).rejects.toMatchObject(constraint("driver_wallet_no_overdraw"));
-    await insert(700);
-    await expect(insert(700)).rejects.toBeDefined();
+    await expect(insert(1401)).rejects.toMatchObject(constraint("driver_wallet_no_overdraw"));
+    await insert(1400);
+    await expect(insert(1400)).rejects.toBeDefined();
     const entries = eq(driverWalletEntries.driverId, driver.id);
     await expect(
       testApp.db.update(driverWalletEntries).set({ amountCents: 9999 }).where(entries),
@@ -198,7 +200,7 @@ describe("withdrawals (money integrity)", () => {
     const rejected = await readyDriver();
     provider().failNext("rejected");
     expect((await withdraw(rejected.token)).statusCode).toBe(200);
-    expect(await wallet(rejected.token)).toMatchObject({ availableCents: 700 });
+    expect(await wallet(rejected.token)).toMatchObject({ availableCents: 1400 });
 
     const unknown = await readyDriver();
     provider().failNext("unavailable");
