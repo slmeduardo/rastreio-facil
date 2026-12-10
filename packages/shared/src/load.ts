@@ -41,6 +41,8 @@ export const loadSchema = z.object({
   paidAt: z.string().nullable(),
   /** Set when the shipper closed the load; while it is still `tracking` the result is pending. */
   shipperClosedAt: z.string().optional(),
+  /** Present when the closed load has a delivery receipt to show. */
+  receiptTakenAt: z.string().optional(),
   /** The code for the driver (section 5.2): only while the load is paid and the code is valid. */
   code: z.string().nullable(),
   /** Null when the credit covered the whole price. */

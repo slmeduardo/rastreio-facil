@@ -16,3 +16,10 @@ export const receiptRequestSchema = z.object({
     .max(Math.ceil(RECEIPT_MAX_BYTES / 3) * 4),
 });
 export type ReceiptRequest = z.infer<typeof receiptRequestSchema>;
+
+/** The receipt as its shipper reads it. */
+export const loadReceiptSchema = z.strictObject({
+  takenAt: z.string(),
+  photoBase64: z.string().min(1),
+});
+export type LoadReceipt = z.infer<typeof loadReceiptSchema>;
