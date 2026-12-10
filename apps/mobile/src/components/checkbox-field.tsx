@@ -32,7 +32,7 @@ export function CheckboxField({
   testID,
   ref,
 }: CheckboxFieldProps) {
-  const border = error === undefined ? (value ? colors.tint : colors.separator) : colors.danger;
+  const border = error === undefined ? (value ? colors.tint : colors.fieldBorder) : colors.danger;
   return (
     <View style={{ gap: spacing.xs }}>
       <Pressable

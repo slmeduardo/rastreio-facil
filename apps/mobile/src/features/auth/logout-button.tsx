@@ -13,6 +13,7 @@ export function LogoutButton() {
     <SubmitButton
       label="Sair"
       busyLabel="Saindo…"
+      variant="secondary"
       busy={busy}
       onPress={() => {
         setBusy(true);

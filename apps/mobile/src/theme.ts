@@ -17,12 +17,14 @@ export const colors = {
   ),
   separator: platformColor(Color.ios.separator, Color.android.dynamic.outlineVariant, "#c6c6c8"),
   background: platformColor(Color.ios.systemBackground, Color.android.dynamic.surface, "#ffffff"),
+  // At least 3:1 on the background, so the edge of a field is visible.
+  fieldBorder: platformColor(Color.ios.systemGray, Color.android.dynamic.outline, "#86868b"),
   fieldBackground: platformColor(
     Color.ios.secondarySystemBackground,
     Color.android.dynamic.surfaceContainerHighest,
     "#f2f2f7",
   ),
-  tint: platformColor(Color.ios.systemBlue, Color.android.dynamic.primary, "#007aff"),
+  tint: platformColor(Color.ios.systemBlue, Color.android.dynamic.primary, "#0062cc"),
   onTint: platformColor("#ffffff", Color.android.dynamic.onPrimary, "#ffffff"),
   danger: platformColor(Color.ios.systemRed, Color.android.dynamic.error, "#d70015"),
 } as const;

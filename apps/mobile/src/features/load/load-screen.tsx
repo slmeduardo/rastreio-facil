@@ -5,14 +5,18 @@ import { Linking, Text } from "react-native";
 import type { ApiClient, RequestScope } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
+import { Card } from "@/components/card";
 import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
+import { LinkButton } from "@/components/link-button";
+import { Loading } from "@/components/loading";
 import { SubmitButton } from "@/components/submit-button";
 import { useAuth } from "@/features/auth/auth-context";
 import { ShipperTracking } from "@/features/tracking/shipper-tracking";
 import { useApiQuery } from "@/hooks/use-api-query";
 import { useSubmit } from "@/hooks/use-submit";
 import { colors, type } from "@/theme";
+import { LoadProgress } from "./load-progress";
 import { loadStatusLabel } from "./load-status";
 
 export const LOAD_POLL_MS = 5_000;
@@ -90,12 +94,16 @@ export function LoadScreen() {
 
   return (
     <ContentPage title="Carga">
+      {load === null && error === null ? <Loading /> : null}
       {load === null ? null : (
         <>
           <Text style={[type.title, { color: colors.label }]}>{loadStatusLabel(load)}</Text>
-          <Text style={line}>Coleta: {load.pickup.address}</Text>
-          <Text style={line}>Entrega: {load.dropoff.address}</Text>
-          <Text style={line}>Preço da carga: {formatCents(load.priceCents)}</Text>
+          <LoadProgress load={load} />
+          <Card>
+            <Text style={line}>Coleta: {load.pickup.address}</Text>
+            <Text style={line}>Entrega: {load.dropoff.address}</Text>
+            <Text style={line}>Preço da carga: {formatCents(load.priceCents)}</Text>
+          </Card>
           {load.status === "awaiting_payment" && load.pix !== null ? (
             <PixPayment pix={load.pix} />
           ) : null}
@@ -125,6 +133,13 @@ export function LoadScreen() {
             onPress={() => void cancel()}
             destructive
           />
+          <SubmitButton
+            label="Voltar"
+            busyLabel="Voltar"
+            variant="secondary"
+            disabled={cancellation.busy}
+            onPress={() => setConfirmingCancel(false)}
+          />
         </>
       ) : (
         <SubmitButton
@@ -132,6 +147,7 @@ export function LoadScreen() {
           busyLabel="Cancelando…"
           onPress={() => setConfirmingCancel(true)}
           destructive
+          variant="secondary"
         />
       )}
       {load?.status !== "tracking" ||
@@ -149,6 +165,13 @@ export function LoadScreen() {
             onPress={() => void close()}
             destructive
           />
+          <SubmitButton
+            label="Voltar"
+            busyLabel="Voltar"
+            variant="secondary"
+            disabled={closing.busy}
+            onPress={() => setConfirmingClose(false)}
+          />
         </>
       ) : (
         <SubmitButton
@@ -157,12 +180,16 @@ export function LoadScreen() {
           onPress={() => setConfirmingClose(true)}
         />
       )}
+      {load?.status === "closed" || load?.status === "payment_expired" ? (
+        <LinkButton href="/loads/new" label="Criar nova carga" />
+      ) : null}
       {load === null && error !== null ? (
         <SubmitButton label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
       ) : null}
       {__DEV__ && load?.status === "awaiting_payment" ? (
         <SubmitButton
           label="Simular pagamento"
+          variant="secondary"
           busyLabel="Pagando…"
           busy={simulation.busy}
           disabled={simulation.coolingDown}
@@ -174,12 +201,13 @@ export function LoadScreen() {
 }
 
 /** Copies on the web; elsewhere, and if refused, the text stays selectable. */
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, variant }: { text: string; variant?: "secondary" }) {
   const [copied, setCopied] = useState(false);
   const clipboard = process.env.EXPO_OS === "web" ? globalThis.navigator?.clipboard : undefined;
   return clipboard === undefined ? null : (
     <SubmitButton
       label={copied ? "Código copiado" : "Copiar código"}
+      variant={variant}
       busyLabel="Copiando…"
       onPress={() =>
         void clipboard.writeText(text).then(
@@ -201,7 +229,7 @@ function LoadCode({ code }: { code: string }) {
       <Text selectable style={[type.title, { color: colors.label }]}>
         {shown}
       </Text>
-      <CopyButton text={shown} />
+      <CopyButton text={shown} variant="secondary" />
       <SubmitButton
         label="Enviar pelo WhatsApp"
         busyLabel="Abrindo…"
