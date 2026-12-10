@@ -39,7 +39,7 @@ export function WalletScreen() {
           </Text>
           {data.pendingCents > 0 ? (
             <Text style={body}>
-              Liberando ({RULES.REWARD_HOLD_HOURS} h após a conclusão):{" "}
+              Liberando ({RULES.REWARD_HOLD_HOURS / 24} dias após a conclusão):{" "}
               {formatCents(data.pendingCents)}
             </Text>
           ) : null}
