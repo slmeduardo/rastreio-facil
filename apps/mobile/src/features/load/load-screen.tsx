@@ -18,6 +18,7 @@ import { useSubmit } from "@/hooks/use-submit";
 import { colors, type } from "@/theme";
 import { LoadProgress } from "./load-progress";
 import { loadStatusLabel } from "./load-status";
+import { ReceiptView } from "./receipt-view";
 
 export const LOAD_POLL_MS = 5_000;
 
@@ -108,6 +109,9 @@ export function LoadScreen() {
             <PixPayment pix={load.pix} />
           ) : null}
           {load.code === null ? null : <LoadCode code={load.code} />}
+          {load.receiptTakenAt === undefined ? null : (
+            <ReceiptView loadId={load.id} takenAt={load.receiptTakenAt} />
+          )}
           {load.status !== "tracking" ? null : load.shipperClosedAt === undefined ? (
             <ShipperTracking loadId={load.id} />
           ) : (

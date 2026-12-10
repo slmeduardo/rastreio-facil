@@ -17,6 +17,7 @@ import {
   type Load,
   type LoadList,
   type LoadQuote,
+  type LoadReceipt,
   type LoadTracking,
 } from "@rastreio/shared";
 import { Roles } from "../auth/access.decorators.js";
@@ -78,6 +79,16 @@ export class LoadsController {
   @Header("Cache-Control", "no-store")
   get(@CurrentAuth() auth: AuthContext, @Param("id", loadIdPipe) id: string): Promise<Load> {
     return this.loads.get(auth.user.id, id);
+  }
+
+  /** `404` for another account's load, an open one and one without a receipt. */
+  @Get(":id/receipt")
+  @Header("Cache-Control", "no-store")
+  receipt(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+  ): Promise<LoadReceipt> {
+    return this.loads.receipt(auth.user.id, id);
   }
 
   /** `404` for another account's load and outside tracking. */

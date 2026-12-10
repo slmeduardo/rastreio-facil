@@ -75,6 +75,23 @@ async function trackedLoad() {
 }
 
 describe("closing a load (rules 6.4, 7 and 8)", () => {
+  it("shows the receipt only to the shipper of the closed load", async () => {
+    const { shipper, driver, id } = await trackedLoad();
+    const read = (token: string) => call(token, "GET", `/loads/${id}/receipt`);
+
+    expectApiError(await read(shipper.token), 404, "not_found");
+    expect((await deliver(driver.token, id)).statusCode).toBe(200);
+    expectApiError(await read((await newUser("shipper")).token), 404, "not_found");
+    expectApiError(await read(driver.token), 403, "forbidden");
+
+    const answer = await read(shipper.token);
+    expect(answer.statusCode).toBe(200);
+    expect(answer.headers["cache-control"]).toBe("no-store");
+    expect(answer.json()).toMatchObject({ photoBase64: JPEG });
+    const load = (await call(shipper.token, "GET", `/loads/${id}`)).json<Load>();
+    expect(load.receiptTakenAt).toBe(answer.json().takenAt);
+  });
+
   it("accepts the receipt only from the linked driver, near the destination, as a small JPEG", async () => {
     const { shipper, driver, id } = await trackedLoad();
     const other = await newUser("driver");
