@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
+import { Card, cardStyle } from "@/components/card";
 import { FormAlert } from "@/components/form-alert";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
@@ -40,14 +41,18 @@ export function PlaceSearch({
 
   if (selected !== null) {
     return (
-      <View style={{ gap: spacing.xs }}>
+      <Card>
         <Text style={[type.body, { color: colors.label }]}>
           {label}: {selected.label}
         </Text>
-        <Pressable accessibilityRole="button" onPress={() => onSelect(null)}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onSelect(null)}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
           <Text style={[type.body, { color: colors.tint }]}>Trocar {lower}</Text>
         </Pressable>
-      </View>
+      </Card>
     );
   }
 
@@ -66,6 +71,7 @@ export function PlaceSearch({
       <SubmitButton
         label={`Buscar ${lower}`}
         busyLabel="Buscando…"
+        variant="secondary"
         busy={search.busy}
         disabled={search.coolingDown}
         onPress={() => void run()}
@@ -75,7 +81,12 @@ export function PlaceSearch({
         <Text style={[type.body, { color: colors.secondaryLabel }]}>Nenhum endereço achado.</Text>
       ) : null}
       {results?.map((place) => (
-        <Pressable key={place.label} accessibilityRole="button" onPress={() => onSelect(place)}>
+        <Pressable
+          key={place.label}
+          accessibilityRole="button"
+          onPress={() => onSelect(place)}
+          style={[cardStyle, { minHeight: 48, justifyContent: "center" }]}
+        >
           <Text style={[type.body, { color: colors.tint }]}>{place.label}</Text>
         </Pressable>
       ))}

@@ -14,7 +14,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
 import { useAuth } from "@/features/auth/auth-context";
 import { useSubmit } from "@/hooks/use-submit";
-import { colors, spacing, type } from "@/theme";
+import { colors, radius, spacing, type } from "@/theme";
 
 export const PIX_KEY_LABEL: Record<PixKeyType, string> = {
   cpf: "CPF",
@@ -75,19 +75,33 @@ export function PixKeyForm({ askCpf, onSaved }: { askCpf: boolean; onSaved(): vo
           autoCorrect={false}
         />
       ) : null}
-      <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: spacing.md }}>
+      <View
+        accessibilityRole="radiogroup"
+        style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}
+      >
         {PIX_KEY_TYPES.map((option) => (
           <Pressable
             key={option}
             accessibilityRole="radio"
             accessibilityState={{ checked: option === pixKeyType }}
             onPress={() => setPixKeyType(option)}
-            hitSlop={spacing.sm}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: spacing.md,
+              borderRadius: radius.md,
+              // Thickness and weight mark the choice, not only the color.
+              borderWidth: option === pixKeyType ? 3 : 1,
+              borderColor: option === pixKeyType ? colors.tint : colors.fieldBorder,
+            }}
           >
             <Text
               style={[
                 type.body,
-                { color: option === pixKeyType ? colors.tint : colors.secondaryLabel },
+                {
+                  color: colors.label,
+                  fontWeight: option === pixKeyType ? "700" : "400",
+                },
               ]}
             >
               {PIX_KEY_LABEL[option]}

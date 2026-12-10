@@ -4,8 +4,10 @@ import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as walletApi from "@/api/wallet-api";
+import { Card } from "@/components/card";
 import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
+import { Loading } from "@/components/loading";
 import { SubmitButton } from "@/components/submit-button";
 import { useAuth } from "@/features/auth/auth-context";
 import { useApiQuery } from "@/hooks/use-api-query";
@@ -18,7 +20,14 @@ const TITLE = "Carteira";
 const body = [type.body, { color: colors.label }];
 const note = [type.footnote, { color: colors.secondaryLabel }];
 
-const dateTime = (iso: string) => new Date(iso).toLocaleString("pt-BR");
+const dateTime = (iso: string) =>
+  new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 /** The driver wallet (rules 4.4 and 4.5): balance, withdrawal, Pix key and history. */
 export function WalletScreen() {
@@ -28,22 +37,25 @@ export function WalletScreen() {
   return (
     <ContentPage title={TITLE}>
       <FormAlert message={error === null ? null : messageForSignedInAction(error)} />
+      {data === null && error === null ? <Loading /> : null}
       {data === null ? (
         error === null ? null : (
           <SubmitButton label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
         )
       ) : (
         <>
-          <Text style={[type.title, { color: colors.label }]}>
-            Disponível: {formatCents(data.availableCents)}
-          </Text>
-          {data.pendingCents > 0 ? (
-            <Text style={body}>
-              Liberando ({RULES.REWARD_HOLD_HOURS / 24} dias após a conclusão):{" "}
-              {formatCents(data.pendingCents)}
+          <Card>
+            <Text style={[type.title, { color: colors.label }]}>
+              Disponível: {formatCents(data.availableCents)}
             </Text>
-          ) : null}
-          <Text style={body}>A receber se concluir: {formatCents(data.expectedCents)}</Text>
+            {data.pendingCents > 0 ? (
+              <Text style={body}>
+                Liberando ({RULES.REWARD_HOLD_HOURS / 24} dias após a conclusão):{" "}
+                {formatCents(data.pendingCents)}
+              </Text>
+            ) : null}
+            <Text style={body}>A receber se concluir: {formatCents(data.expectedCents)}</Text>
+          </Card>
           <Withdraw wallet={data} onDone={reload} />
           {data.payout ? (
             <Text style={body}>

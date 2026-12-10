@@ -117,6 +117,9 @@ describe("paid load", () => {
 
     await press("Cancelar carga");
     expect(http.callsTo(`POST /loads/${LOAD.id}/cancel`)).toHaveLength(0);
+    await press("Voltar");
+    expect(screen.queryByRole("button", { name: "Confirmar cancelamento" })).toBeNull();
+    await press("Cancelar carga");
     await press("Confirmar cancelamento");
 
     expect(http.callsTo(`POST /loads/${LOAD.id}/cancel`)).toHaveLength(1);
