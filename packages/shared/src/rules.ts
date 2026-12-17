@@ -23,6 +23,12 @@ export const RULES = {
   CODE_VALID_DAYS: 30,
   /** How long a load closed by the shipper waits for the driver's phone to sync (plan 0030b). */
   SYNC_DEADLINE_HOURS: 96,
+  /** Longest tracking without a receipt or the shipper's confirmation (section 6.4) [A CONFIRMAR]. */
+  TRACKING_MAX_HOURS: 96,
+  /** Extra wait for a receipt taken within that maximum and uploaded later [A CONFIRMAR]. */
+  UNPROVEN_SYNC_HOURS: 96,
+  /** Raw tracking points are deleted this long after the load ends (section 6.3). */
+  POINTS_RETENTION_DAYS: 90,
   /** Pix payment validity (section 4.2). */
   PIX_VALID_MINUTES: 30,
   /** Safety period between the conclusion and the withdrawal (section 4.4) [A CONFIRMAR]. */

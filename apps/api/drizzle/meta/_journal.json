@@ -176,6 +176,20 @@
       "when": 1796676875976,
       "tag": "0024_pending_close_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796677240403,
+      "tag": "0025_route_summaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796677451791,
+      "tag": "0026_tracking_limit_guards",
+      "breakpoints": true
     }
   ]
 }

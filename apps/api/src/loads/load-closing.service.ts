@@ -19,6 +19,7 @@ import {
   RULES,
 } from "@rastreio/shared";
 import { and, eq, getTableColumns, gt, isNull, lte, sql } from "drizzle-orm";
+import { BATCH_SIZE, drainInBatches } from "../common/drain-in-batches.js";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { describeError } from "../common/safe-exception.filter.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
@@ -29,6 +30,10 @@ import { ReceiptStorage } from "./receipt-storage.js";
 import { TRACKING_CLOCK_SKEW_MS } from "./tracking-limits.js";
 
 const OVERDUE_EVERY_MS = 5 * 60_000;
+
+/** Where tracking stops counting (section 6.4): no photo or confirmation after it. */
+export const trackingLimit = (startedAt: Date) =>
+  startedAt.getTime() + RULES.TRACKING_MAX_HOURS * 3_600_000;
 
 type TrackedLoad = typeof loads.$inferSelect & { trackingStartedAt: Date; now: number };
 
@@ -59,7 +64,10 @@ const isJpeg = (photo: Buffer) => photo[0] === 0xff && photo[1] === 0xd8 && phot
 export class LoadClosingService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger(LoadClosingService.name);
   private readonly overdue = new PeriodicTask(
-    () => this.decideOverdue(),
+    async () => {
+      await this.decideOverdue();
+      await this.closeUnproven();
+    },
     OVERDUE_EVERY_MS,
     this.logger,
   );
@@ -104,6 +112,7 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
         const startedAt = tracked.trackingStartedAt.getTime();
         if (
           takenAt < startedAt - TRACKING_CLOCK_SKEW_MS ||
+          takenAt > trackingLimit(tracked.trackingStartedAt) ||
           takenAt > tracked.now + TRACKING_CLOCK_SKEW_MS
         ) {
           throw invalidReceipt();
@@ -150,6 +159,9 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
       if (load.status === "closed" && load.closedBy !== null) return;
       if (load.status !== "tracking") throw notClosable();
       if (load.shipperClosedAt) return;
+      if (load.trackingStartedAt && load.now > trackingLimit(load.trackingStartedAt)) {
+        throw notClosable();
+      }
       // The database stamps its own time over this one.
       const [pending] = await tx
         .update(loads)
@@ -189,6 +201,37 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
         this.logger.error(describeError(error)); // one load never holds back the others
       }
     }
+  }
+
+  /**
+   * No receipt nor confirmation within the maximum tracking: `unproven_delivery`, ending at that
+   * limit (section 6.4). It is only decided after the sync window, so a photo taken in time and
+   * uploaded late still counts (offline first). A load the shipper closed is not one of these:
+   * `decideOverdue` judges it.
+   */
+  async closeUnproven(): Promise<void> {
+    const decideAfterHours = RULES.TRACKING_MAX_HOURS + RULES.UNPROVEN_SYNC_HOURS;
+    const unproven = and(
+      eq(loads.status, "tracking"),
+      isNull(loads.shipperClosedAt),
+      lte(loads.trackingStartedAt, sql`now() - make_interval(hours => ${decideAfterHours})`),
+    );
+    await drainInBatches(
+      () => this.database.db.select({ id: loads.id }).from(loads).where(unproven).limit(BATCH_SIZE),
+      ({ id }) =>
+        this.database.db.transaction(async (tx) => {
+          // Read again under the lock: a receipt or a confirmation may have come meanwhile.
+          const load = await this.lock(tx, and(eq(loads.id, id), unproven));
+          if (!load?.trackingStartedAt) return;
+          const end = new Date(trackingLimit(load.trackingStartedAt));
+          await this.discardPointsAfter(tx, id, end);
+          await tx
+            .update(loads)
+            .set({ status: "closed", outcome: "unproven_delivery", closedAt: end })
+            .where(eq(loads.id, id));
+        }),
+      this.logger,
+    );
   }
 
   private async decideShipperClose(tx: DbExecutor, load: TrackedLoad, synced: boolean) {

@@ -488,6 +488,13 @@ e as rotas de carga (0021).
   motorista ocupado). O desfecho sai no `POST /driver/loads/:id/sync-complete` (ou no canhoto) ou
   96 h depois, por um job; o banco recusa decidir antes (`drizzle/0024`). O app descobre o
   encerramento quando volta a ter rede, para o GPS, envia a fila e confirma.
+- **Rotinas** (0031, `PeriodicTask`, em lotes, com trava de linha para mais de uma instância): código
+  sem uso vira `code_expired` + crédito (60 s; Pix devolvido: só o código expira e vai ao suporte);
+  sem canhoto nem confirmação em 96 h de rastreio vira `unproven_delivery` só depois de mais 96 h de
+  janela de envio `[A CONFIRMAR]` (5 min; nunca sobre um encerramento pendente): canhoto fotografado
+  dentro das 96 h ainda vale; foto, ponto e confirmação posteriores não (`drizzle/0026`); 90 dias após o fim, os pontos viram `route_summaries` (1 h; até 50 posições
+  com 2 casas `[A CONFIRMAR]`); cobranças e livros de crédito saem depois de `financial_retention()`
+  (24 h), com as travas ligadas.
 
 ## App
 
@@ -984,7 +991,7 @@ apps/api/src
                   guarda global e marcas de acesso
   common/         filtro de erros, pipe do Zod, leitura de erros do banco e semáforo
   config/         validação do env
-  loads/          rotas de carga, pagamento e expiração do Pix
+  loads/          rotas de carga, pagamento, encerramento e as rotinas de prazo da carga
   places/         busca de endereço (porta Geocoder)
   payments/       dinheiro: porta PixProvider, cobranças Pix, crédito e sua conferência
   mail/           interface Mailer e transportes de dev/teste (console, memória); link do app

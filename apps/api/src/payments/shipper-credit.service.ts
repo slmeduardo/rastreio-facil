@@ -55,6 +55,19 @@ export class ShipperCreditService {
     });
   }
 
+  /** The load must already be closed as `code_expired`: its whole price comes back (rule 5.2). */
+  async grantForExpiredCode(
+    tx: DbExecutor,
+    load: { id: string; shipperId: string; priceCents: number },
+  ): Promise<void> {
+    await tx.insert(shipperCreditEntries).values({
+      shipperId: load.shipperId,
+      loadId: load.id,
+      kind: "code_expired",
+      amountCents: load.priceCents,
+    });
+  }
+
   /** Records the loss of the whole balance. The caller holds the lock of the `users` row. */
   async forfeitOnAccountDeletion(tx: DbExecutor, shipperId: string): Promise<void> {
     const balanceCents = await this.balance(tx, shipperId);

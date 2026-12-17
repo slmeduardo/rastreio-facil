@@ -10,7 +10,8 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { type ApiError, type CreateLoadRequest, type LoadQuote, RULES } from "@rastreio/shared";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, count, eq, isNull, lte, sql } from "drizzle-orm";
+import { BATCH_SIZE, drainInBatches } from "../common/drain-in-batches.js";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { loadCodes, loads, pixCharges, users } from "../db/schema.js";
@@ -51,7 +52,10 @@ export interface CreatedLoad {
 export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger(LoadPaymentsService.name);
   private readonly expiry = new PeriodicTask(
-    () => this.expireUnpaid(),
+    async () => {
+      await this.expireUnpaid();
+      await this.expireUnusedCodes();
+    },
     EXPIRY_EVERY_MS,
     new Logger(LoadPaymentsService.name),
   );
@@ -175,6 +179,67 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
         return loadIds.length;
       });
     } while (expired > 0);
+  }
+
+  /**
+   * `paid → closed (code_expired)` for the codes nobody used in time, giving the price back as
+   * credit in the same transaction (rule 5.2). As in `cancel`, a load whose Pix was returned gives
+   * no credit: only its code expires and the load goes to support.
+   */
+  async expireUnusedCodes(): Promise<void> {
+    const due = and(
+      eq(loads.status, "paid"),
+      eq(loadCodes.status, "active"),
+      lte(loadCodes.expiresAt, sql`now()`),
+    );
+    await drainInBatches(
+      () =>
+        this.database.db
+          .select({ id: loads.id, shipperId: loads.shipperId })
+          .from(loads)
+          .innerJoin(loadCodes, eq(loadCodes.loadId, loads.id))
+          .where(due)
+          .limit(BATCH_SIZE),
+      ({ id, shipperId }) => this.expireCode(shipperId, id),
+      this.logger,
+    );
+  }
+
+  private async expireCode(shipperId: string, loadId: string): Promise<void> {
+    const returned = await this.database.db.transaction(async (tx) => {
+      await this.lockShipper(tx, shipperId);
+      // A driver linking or a cancellation holds this lock; the status is read after it.
+      const [load] = await tx
+        .select({ priceCents: loads.priceCents })
+        .from(loads)
+        .where(and(eq(loads.id, loadId), eq(loads.status, "paid")))
+        .for("update");
+      if (!load) return false;
+      const expired = await tx
+        .update(loadCodes)
+        .set({ status: "expired" })
+        .where(
+          and(
+            eq(loadCodes.loadId, loadId),
+            eq(loadCodes.status, "active"),
+            lte(loadCodes.expiresAt, sql`now()`),
+          ),
+        )
+        .returning({ id: loadCodes.id });
+      if (expired.length === 0) return false;
+      if (await this.records.wasReturned(tx, loadId)) return true;
+      await tx
+        .update(loads)
+        .set({ status: "closed", outcome: "code_expired", closedAt: sql`now()` })
+        .where(eq(loads.id, loadId));
+      await this.credit.grantForExpiredCode(tx, {
+        id: loadId,
+        shipperId,
+        priceCents: load.priceCents,
+      });
+      return false;
+    });
+    if (returned) this.logger.warn(`Code expired on a returned Pix, for support: load=${loadId}`);
   }
 
   private save(shipperId: string, request: CreateLoadRequest): Promise<CreatedLoad> {

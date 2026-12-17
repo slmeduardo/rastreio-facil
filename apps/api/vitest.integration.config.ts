@@ -8,6 +8,9 @@ export default defineConfig({
   test: {
     include: ["src/**/*.int-spec.ts"],
     globalSetup: ["src/db/test-database.ts"],
+    // One file at a time: they share the database, and every app sweeps it at boot (`PeriodicTask`),
+    // taking rows from another file's test (the expiry skips rows locked by another sweeper).
+    fileParallelism: false,
     // Set before any test file imports the AppModule (ConfigModule reads process.env on import).
     // Never depends on apps/api/.env, which CI does not have.
     // TRUST_PROXY stays at its default (false).

@@ -6,6 +6,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   real,
@@ -30,7 +31,7 @@ import {
  * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql; the driver link guards in drizzle/0015_load_code_guards.sql
  * and 0016_load_code_guards_swap.sql; the tracking consent guard in drizzle/0018_tracking_consent_guard.sql; the closing and receipt guards in
  * drizzle/0020_load_closing_guards.sql; the wallet guards (ledger, withdrawals, payout profiles) in
- * drizzle/0022_wallet_guards.sql.
+ * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -404,7 +405,7 @@ export const loadCodes = pgTable(
  * GPS points sent in batches by the app (section 6.2).
  * `recordedAt` is the device time and is what coverage uses (section 7);
  * the primary key (load, recorded time) makes retried batch uploads idempotent.
- * Raw points are deleted after 90 days (section 6.3).
+ * Raw points are deleted 90 days after the load ends (section 6.3; `route_summaries`).
  */
 export const trackingPoints = pgTable(
   "tracking_points",
@@ -430,6 +431,30 @@ export const trackingPoints = pgTable(
     check(
       "tracking_points_accuracy_non_negative",
       sql`${t.accuracyMeters} is null or (${t.accuracyMeters} >= 0 and ${t.accuracyMeters} < 'Infinity')`,
+    ),
+  ],
+);
+
+/** What stays of a route after its raw points are deleted (section 6.3): coarse positions only. */
+export const routeSummaries = pgTable(
+  "route_summaries",
+  {
+    loadId: uuid()
+      .primaryKey()
+      .references(() => loads.id),
+    pointCount: integer().notNull(),
+    mockedCount: integer().notNull(),
+    firstRecordedAt: timestamp({ withTimezone: true }).notNull(),
+    lastRecordedAt: timestamp({ withTimezone: true }).notNull(),
+    distanceMeters: integer().notNull(),
+    /** `[lat, lng]` with 2 decimal places, in time order. */
+    path: jsonb().$type<[number, number][]>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "route_summaries_counts_valid",
+      sql`${t.pointCount} > 0 and ${t.mockedCount} between 0 and ${t.pointCount} and ${t.distanceMeters} >= 0`,
     ),
   ],
 );
