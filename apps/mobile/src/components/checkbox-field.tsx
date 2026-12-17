@@ -39,7 +39,7 @@ export function CheckboxField({
         ref={ref}
         testID={testID}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: value, disabled }}
+        aria-checked={value}
         accessibilityLabel={label}
         disabled={disabled}
         onPress={() => onValueChange(!value)}

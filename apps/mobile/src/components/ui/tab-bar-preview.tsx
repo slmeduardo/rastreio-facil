@@ -25,7 +25,7 @@ export function TabBarPreview({ tabs, active, onChange }: TabBarPreviewProps) {
           <Pressable
             key={tab}
             accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
+            aria-selected={on}
             onPress={() => onChange?.(index)}
             style={{
               flex: 1,
