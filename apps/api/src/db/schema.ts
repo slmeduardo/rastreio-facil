@@ -17,7 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * Database schema. Section numbers refer to REGRAS_DE_NEGOCIO.md.
+ * Database schema. Section numbers refer to docs/product/business-rules.md.
  * Column names are camelCase here and snake_case in Postgres (`casing: "snake_case"`).
  * Business invariants that must never break are enforced by the database itself
  * (checks and partial unique indexes), not only by application code.

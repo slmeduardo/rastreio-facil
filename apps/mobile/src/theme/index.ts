@@ -2,7 +2,7 @@ import type { TextStyle, ViewStyle } from "react-native";
 import { fonts } from "./fonts";
 import { palette } from "./palette";
 
-export { fonts, useAppFonts } from "./fonts";
+export { useAppFonts } from "./fonts";
 export { palette } from "./palette";
 
 // Semantic names used by the screens. They all point at the "Luz de Posto" palette (DESIGN.md).

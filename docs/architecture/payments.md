@@ -1,0 +1,95 @@
+# Pagamentos, crédito e carteira
+
+Como o dinheiro entra (Pix), vira crédito do embarcador, vira prêmio do motorista e sai (saque).
+Regras: seções 4, 8 e 11 de [business-rules.md](../product/business-rules.md). Hoje todo provedor é
+simulado ([ADR 0019](../decisions/0019-simulated-providers-behind-ports.md)). O desenho original está em
+[0019](../archive/plans/0019-payments-foundation.md).
+
+## Direção dos módulos
+
+**Direção dos módulos:** `loads → payments`, nunca o contrário. `payments/` é dono de `pix_charges`
+(`PixChargesService`), do livro de crédito (`ShipperCreditService`) e da porta `PixProvider`, e não
+importa `loads/` nem `auth/`; `loads/` é dono do estado da carga e muda os três na mesma transação
+(`loads/load-payments.*`). Só as fixtures de teste (`test/load-fixtures.ts`) escrevem fora dos serviços.
+
+## Porta `PixProvider`
+
+**Porta `PixProvider`** (0020): a taxa fica atrás dela e `quoteLoad` calcula em centavos inteiros.
+`PIX_PROVIDER` é obrigatório; `fake` (único hoje, nenhum dinheiro circula) exige `NODE_ENV`
+`development`/`test` escrito no ambiente e banco local, e produção o recusa.
+
+## Tabelas
+
+**Tabelas:** `pix_charges` (uma cobrança por carga: `base_cents` + `fee_cents` = `total_cents`, sem
+dado do pagador), `shipper_credit_entries` (livro do crédito, só de inclusão) e
+`shipper_credit_balances` (saldo, escrito só pelo gatilho do lançamento; é a linha que dois usos
+simultâneos disputam). Em `loads`: `credit_applied_cents` e `create_request_id` (idempotência).
+
+## O que o banco recusa
+
+**O banco recusa** (`drizzle/0010_payments_guards.sql`):
+
+- cobrança que não é "preço − crédito usado" de uma carga aguardando pagamento, que muda os termos,
+  que sai de `paid`/`expired`/`failed` ou que vira `paid` com a carga já encerrada;
+- no `COMMIT`, carga com parte em Pix sem cobrança, crédito usado sem lançamento, ou carga paga sem
+  cobrança paga nem crédito integral (`loads_payment_consistent`, trava diferida);
+- crédito acima do saldo; lançamento com dono ou valor diferente do que a carga diz (a perda na
+  exclusão é o saldo inteiro); a mesma carga gerando crédito duas vezes;
+- carga, cobrança ou lançamento novo de conta excluída.
+
+## O que o banco não garante
+
+**O banco não garante** (os serviços garantem, com teste): as transições entre os estados abertos da
+cobrança, a devolução do crédito na expiração e a emissão do código quando a carga é paga.
+
+## Limite das travas
+
+**Limite:** a API conecta como dono das tabelas, e nenhuma trava vale para o dono. Separar o papel é
+pré-requisito do deploy ([checklist](../product/launch-checklist.md#6-pré-requisitos-do-primeiro-deploy)).
+
+## Expiração do Pix
+
+**Expiração:** a cada 60 s, 5 min de carência após o prazo `[A CONFIRMAR]`; devolve o crédito usado.
+O banco só deixa expirar carga ainda não paga (`drizzle/0011_loads_expiry_guard.sql`).
+
+## Webhook
+
+**Webhook** (0022): `POST /webhooks/pix`, sem sessão, autenticado pela assinatura
+`X-Pix-Signature: t=<unix>,v1=<hex>` (HMAC-SHA256 de `<t>.<corpo cru>`, tolerância de 5 min). Só essa
+rota guarda o corpo cru, com limite de 64 KB. É só um aviso: estado e valor vêm de `getCharge`.
+Idempotente por `pix_webhook_events` (apagados após 30 dias `[A CONFIRMAR]`).
+
+## Registros do dinheiro
+
+**Registros do dinheiro** (só de inclusão, sem dado do pagador): `pix_payments` (todo Pix recebido;
+`disposition` diferente de `applied`, isto é, atrasado, duplicado ou valor diferente, é caso de suporte
+e nunca vira crédito) e `pix_charge_reversals` (MED e devoluções; `paid` continua final).
+
+## Simulação de pagamento
+
+**Simulação:** `POST /dev/pix/loads/:id/pay` (dono da carga), só existe com `PIX_PROVIDER=fake`. O
+segredo do simulado é aleatório por processo; `PIX_WEBHOOK_SECRET` (e a rotação) fica para o plano do
+provedor real.
+
+## Carteira e saque
+
+**Carteira e saque** (0030): `GET /driver/wallet`, `POST /driver/wallet/pix-key` (pede a senha de
+novo; `wallet_password_email`, 5 em 60 min) e `POST /driver/wallet/withdrawals` (idempotente por
+`requestId`). `driver_wallet_entries` é um livro só de inclusão, escrito por gatilhos
+(`drizzle/0022`): carga `completed` credita o prêmio (liberado 7 dias depois do encerramento no
+servidor), o saque debita e a falha devolve; o banco recusa saque acima do disponível e muda o
+desfecho do saque uma única vez. Porta `PayoutProvider`: a simulada segue `PIX_PROVIDER=fake`;
+resultado desconhecido fica `processing` e é reenviado com o mesmo id. CPF e chave só saem
+mascarados e nunca vão para log. Mínimo R$ 14, taxa simulada R$ 1 e bloqueio de 24 h
+após trocar senha ou chave `[A CONFIRMAR]`.
+
+## Conferência de caixa
+
+**Conferência de caixa** (regra 11): `findCreditBalanceMismatches`
+(`payments/credit-reconciliation.ts`) devolve os saldos diferentes da soma do livro.
+
+## Retenção
+
+**Retenção** (5 anos `[A CONFIRMAR]`, `financial_retention()`; mudar o prazo é migration nova):
+cobrança só sai em estado final e vencido o prazo; o livro de um embarcador só sai inteiro, com saldo
+zero, e depois o saldo. `TRUNCATE` é recusado nas três tabelas (e em `loads` com `CASCADE`).

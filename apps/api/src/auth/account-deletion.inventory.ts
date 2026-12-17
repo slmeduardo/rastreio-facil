@@ -1,8 +1,8 @@
 /**
  * What the account deletion (plan 0008) does with each column of `users` and each foreign key that
- * points to `users`. The legal basis and the retention of each item are in docs/STACK.md ("Exclusão
+ * points to `users`. The legal basis and the retention of each item are in docs/architecture/auth.md ("Exclusão
  * de conta"). schema.int-spec.ts compares this map with the database (exact equality): a new column
- * or FK fails until its plan declares what happens to it here and in the table of the STACK.md.
+ * or FK fails until its plan declares what happens to it here and in the table of that document.
  */
 
 /**

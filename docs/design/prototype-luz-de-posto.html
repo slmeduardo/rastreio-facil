@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luz de Posto · todos os fluxos</title>
+<meta name="claude:search" content="Protótipo navegável do app de rastreio de cargas na identidade Luz de Posto: grafite e âmbar, com um totem de números grandes como o de preços de posto de estrada. Mostra o embarcador e o motorista no celular, com mapa em tela cheia e painel inferior, e o site do embarcador no computador, com lista de cargas ativas e mapa. Cada tela tem botões que avançam o fluxo e uma lista de passos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--g:#1F2326;--g2:#353A3D;--a:#F2A516;--bg:#F3F3F0;--line:#E0E2DD;--mut:#5E6461;--fog:#A9AEAB;--ok:#2E7D4F;--err:#B3261E;--num:"Archivo Narrow","Arial Narrow",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--g);font:16px/1.5 -apple-system,"SF Pro Text",Roboto,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.n{font-family:var(--num);font-variant-numeric:tabular-nums}
+.top{background:var(--g);color:#fff;border-bottom:5px solid var(--a)}
+.top div{max-width:1240px;margin:0 auto;padding:26px max(4vw,16px) 22px}
+.top h1{margin:0;font-size:clamp(26px,3.6vw,40px);line-height:1.1;letter-spacing:-.01em}
+.top p{margin:8px 0 0;color:#D0D3D1;max-width:76ch}
+.top small{display:block;margin-top:6px;color:var(--fog);font-size:13px}
+.sec{max-width:1240px;margin:0 auto;padding:28px max(4vw,16px) 8px}
+.sec>h2{margin:0;font-size:24px}
+.sec>p{margin:4px 0 0;color:var(--mut)}
+.flows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px;padding:18px 0 24px}
+@media(max-width:860px){.flows{grid-template-columns:minmax(0,1fr)}}
+.flow{display:flex;flex-direction:column;align-items:center;gap:14px}
+.flow h3{margin:0;font-size:20px;align-self:stretch;max-width:400px;margin-inline:auto;width:100%}
+.flow h3 span{display:block;font-size:14px;font-weight:400;color:var(--mut)}
+.rail{display:flex;flex-wrap:wrap;gap:6px;max-width:400px;width:100%}
+.rail.wide{max-width:none}
+.rail button{border:1px solid var(--line);background:#fff;border-radius:999px;min-height:36px;padding:0 12px;font-size:13px}
+.rail button[aria-current=step]{background:var(--g);color:#fff;border-color:var(--g);font-weight:600}
+
+/* ---------- phone ---------- */
+.phone{width:100%;max-width:400px;border-radius:52px;padding:11px;background:#111;box-shadow:0 30px 70px rgba(0,0,0,.22),inset 0 0 0 2px #2a2a2a}
+.scr{position:relative;border-radius:42px;overflow:hidden;aspect-ratio:378/800;background:var(--bg);color:var(--g);isolation:isolate}
+.sb{position:absolute;top:0;left:0;right:0;z-index:9;display:flex;justify-content:space-between;padding:14px 30px 0;font-size:14px;font-weight:600;pointer-events:none;color:#fff}
+.map{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* the canopy: graphite app bar with the amber fascia stripe, on every screen */
+.appbar{position:absolute;z-index:7;top:0;left:0;right:0;background:var(--g);color:#fff;padding:46px 16px 12px;border-bottom:5px solid var(--a)}
+.appbar .bar{display:flex;align-items:center;gap:10px;min-height:40px}
+.appbar h2{margin:0;font-size:19px;font-weight:800;flex:1;line-height:1.2}
+.appbar h2 small{display:block;font-size:12px;font-weight:500;color:var(--fog)}
+.appbar .r{font-family:var(--num);color:var(--fog);font-size:15px;letter-spacing:.06em;font-weight:600}
+.appbar .r b{color:var(--a);font-size:22px;letter-spacing:0}
+.appbar .ext{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.ib{width:40px;height:40px;flex:none;border-radius:10px;border:0;background:var(--g2);color:#fff;display:grid;place-items:center}
+.ib svg{width:22px;height:22px}
+.ain{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;border:0;border-radius:10px;background:#fff;color:var(--g);padding:0 14px;font:inherit;font-size:16px;text-align:left}
+.ain svg{width:20px;height:20px;flex:none;color:var(--mut)}
+.ain span{flex:1;color:var(--mut)}
+.ain.on{box-shadow:inset 0 0 0 2px var(--a)}
+.ain.on span{color:var(--g);font-weight:600}
+.ain i{width:10px;height:10px;border-radius:50%;background:var(--g);flex:none}
+.ain i.sq{border-radius:2px}
+.codein{width:100%;min-height:62px;border:0;border-radius:10px;background:#fff;color:var(--g);font-family:var(--num);font-size:32px;font-weight:700;letter-spacing:.1em;text-align:center;text-transform:uppercase}
+.mbtn{position:absolute;z-index:4;right:14px;width:44px;height:44px;border-radius:12px;border:0;background:var(--g);color:#fff;display:grid;place-items:center;box-shadow:0 4px 14px rgba(31,35,38,.3)}
+.mbtn svg{width:22px;height:22px}
+.pin-lbl{position:absolute;z-index:4;left:50%;transform:translateX(-50%);background:var(--g);color:#fff;border-radius:10px;padding:6px 12px;font-size:13px;font-weight:700;white-space:nowrap;border-bottom:3px solid var(--a)}
+.sheet{position:absolute;z-index:6;left:0;right:0;bottom:0;background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -6px 24px rgba(31,35,38,.2);max-height:61%;overflow-y:auto;padding:0 0 22px}
+.sheet.full{top:0;max-height:none;border-radius:0;box-shadow:none;padding-top:0}
+.sheet.withtabs{bottom:76px;padding-bottom:12px}
+.sh{padding:16px 16px 10px;font-size:19px;font-weight:800;line-height:1.2}
+.sh small{display:block;font-size:13px;font-weight:500;color:var(--mut);margin-top:2px}
+.grab{display:block;width:36px;height:5px;border-radius:3px;background:#C9CCC7;margin:8px auto 0}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;margin:0 16px 10px;overflow:hidden}
+.card .it{display:flex;align-items:center;gap:12px;padding:12px 14px;width:100%;border:0;background:none;text-align:left;font-size:15px}
+.card .it + .it{border-top:1px solid #EEF0EC}
+.card .it>div{flex:1}
+.card .it small{display:block;color:var(--mut);font-size:13px}
+.card .it svg{width:20px;height:20px;flex:none;color:var(--g)}
+.card .it .act{font-weight:700;font-size:14px;flex:none;text-decoration:underline;text-underline-offset:3px}
+.card .it .big{font-family:var(--num);font-size:28px;font-weight:700;line-height:1;text-align:right;flex:none}
+.card .it .big small{font-family:-apple-system,system-ui,sans-serif;font-size:11px;font-weight:500}
+.card .it .big.q{color:#7A807D}
+.card .it.sel{box-shadow:inset 4px 0 0 var(--a)}
+.card .kv{display:flex;justify-content:space-between;gap:12px;padding:9px 14px;font-size:15px}
+.card .kv + .kv{border-top:1px solid #EEF0EC}
+.card .kv span{color:var(--mut)}
+.card .kv b{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.card .tx{padding:12px 14px;font-size:14px;color:#454B48}
+.card .tx b{display:block;color:var(--g);font-size:15px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border-radius:10px;border:0;background:var(--a);color:var(--g);font-weight:800;font-size:17px;padding:0 16px}
+.btn.soft{background:#fff;border:1.5px solid #C9CCC7;color:var(--g);font-weight:700}
+.btn.dark{background:var(--g);color:#fff}
+.btn.sim{background:transparent;border:1.5px dashed #AEB3AF;color:var(--mut);font-weight:600;font-size:14px;min-height:42px}
+.btn.out{background:transparent;border:1.5px solid #B9BEBA;color:#3E4442;font-weight:600;min-height:46px;font-size:15px}
+.btn svg{width:20px;height:20px}
+.stack{display:flex;flex-direction:column;gap:10px;padding:0 16px}
+.danger{margin-top:16px;padding:14px 16px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.danger small{color:var(--mut);font-size:12px;text-align:center}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:10px;padding:0 16px}
+.sq{min-height:52px;border-radius:10px;border:1.5px solid #C9CCC7;background:#fff;display:grid;place-items:center}
+.sq svg{width:22px;height:22px}
+.segs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:12px 16px 4px}
+.segs i{height:6px;background:#DCDEDA;overflow:hidden;position:relative}
+.segs i:first-child{border-radius:3px 0 0 3px}.segs i:last-child{border-radius:0 3px 3px 0}
+.segs i.on{background:var(--g)}
+.segs i.run{background:#F8E2B0}
+.segs i.run::after{content:"";position:absolute;inset:0;background:var(--a);transform-origin:left;animation:fill 1.8s ease-in-out infinite}
+.seglbl{display:grid;grid-template-columns:repeat(4,1fr);padding:0 16px 12px;font-size:11px;color:var(--mut)}
+.seglbl span:nth-child(2),.seglbl span:nth-child(3){text-align:center}.seglbl span:last-child{text-align:right}
+@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.code{display:flex;justify-content:center;gap:8px;padding:4px 16px 8px}
+.code span{background:var(--g);color:#fff;font-family:var(--num);font-weight:700;font-size:28px;letter-spacing:.08em;border-radius:8px;padding:4px 12px;line-height:1.2}
+.cd{font-size:12px;font-weight:700;letter-spacing:1.2px;color:var(--mut)}
+/* the totem: the load's live numbers, amber on graphite */
+.totem{background:var(--g);color:#fff;border-radius:20px 20px 0 0;padding:8px 18px 14px}
+.totem::before{content:"";display:block;width:36px;height:5px;border-radius:3px;background:#4A5053;margin:0 auto 8px}
+.totem.flat{border-radius:14px;margin:12px 16px;padding-top:14px}
+.totem.flat::before{display:none}
+.totem .hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;color:var(--fog)}
+.totem .hd b{color:#fff;font-size:16px}
+.totem .cells{display:grid;grid-template-columns:repeat(var(--c,3),1fr);margin-top:6px}
+.totem .cells div{font-size:12px;color:#C4C8C5}
+.totem .cells div+div{border-left:1px solid var(--g2);padding-left:12px}
+.totem .cells b{display:block;font-family:var(--num);font-size:34px;line-height:1.05;color:var(--a);font-weight:700;white-space:nowrap}
+.totem .cells b.q{color:#C4C8C5}
+.totem .cells b.xl{font-size:50px}
+.totem .ft{font-size:12px;color:var(--fog);margin-top:8px;padding-top:8px;border-top:1px solid var(--g2)}
+.totem .code{justify-content:flex-start;padding:6px 0 2px}
+.totem .code span{background:transparent;border:1.5px solid #4A5053;color:var(--a);font-size:30px;padding:2px 10px}
+.drv{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.av{width:44px;height:44px;border-radius:12px;background:var(--g);color:var(--a);display:grid;place-items:center;font-family:var(--num);font-weight:700;font-size:22px;flex:none}
+.drv small{display:block;color:var(--mut);font-size:13px}
+.inp{width:100%;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;background:#fff;min-height:46px;padding:0 12px;color:var(--g)}
+.inp.focus{box-shadow:inset 0 0 0 2px var(--a);border-color:var(--a)}
+.qr{display:grid;place-items:center;padding:12px 0 8px}
+.qr svg{width:140px;height:140px}
+.pix{font-size:12px;color:var(--mut);background:var(--bg);border-radius:8px;padding:8px 10px;word-break:break-all;margin:0 14px 12px}
+.toast{position:absolute;z-index:7;left:14px;right:14px;background:#fff;color:var(--g);border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.14);padding:12px 14px;font-size:14px;display:flex;gap:10px;align-items:flex-start;border-left:4px solid #9EA4A1}
+.toast svg{width:18px;height:18px;flex:none;margin-top:2px;color:var(--mut)}
+.nav{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center}
+.nav svg{width:28px;height:28px;color:var(--a)}
+.nav b{display:block;font-size:19px}
+.nav small{display:block;color:var(--fog);font-size:13px}
+.nav .km{font-family:var(--num);font-size:40px;font-weight:700;color:var(--a);text-align:right;line-height:1}
+.nav .km small{font-size:12px;color:var(--fog);font-family:-apple-system,system-ui,sans-serif;text-align:right}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#7FD3A0}
+.live::before{content:"";width:8px;height:8px;border-radius:50%;background:#7FD3A0}
+.tile{width:56px;height:56px;border-radius:14px;background:var(--a);color:var(--g);display:grid;place-items:center;flex:none}
+.tile svg{width:30px;height:30px}
+.tile.ok{background:var(--ok);color:#fff}
+.lead{display:flex;gap:14px;align-items:center;padding:16px 16px 12px}
+.lead h3{margin:0;font-size:19px;line-height:1.2}
+.lead p{margin:3px 0 0;font-size:13px;color:var(--mut)}
+.cam{position:absolute;inset:0;background:#15181A;display:flex;flex-direction:column;color:#fff}
+.cam .vf{flex:1;margin:20px 26px 20px;border:2px solid var(--a);border-radius:16px;background:#d8d4ca;position:relative}
+.cam .vf::after{content:"";position:absolute;inset:18% 12%;background:#f4f2ec;border-radius:4px}
+.cam .vf p{position:absolute;left:0;right:0;bottom:-38px;text-align:center;font-size:14px;margin:0;color:#ddd}
+.cam .bar2{display:flex;align-items:center;justify-content:space-around;padding:40px 0}
+.shutter{width:74px;height:74px;border-radius:50%;border:5px solid var(--a);background:#fff;box-shadow:inset 0 0 0 4px #15181A}
+.thumb{height:140px;border-radius:10px;background:#E9E6DE;display:flex;align-items:flex-end;padding:10px;color:#5c5546;font-size:13px;position:relative;margin:12px 14px}
+.thumb::after{content:"";position:absolute;inset:16px 22% 30px 16px;background:#FBFAF6;border-radius:3px}
+.thumb span{position:relative;z-index:1}
+.tabs{position:absolute;z-index:7;left:0;right:0;bottom:0;background:var(--g);display:grid;grid-template-columns:repeat(3,1fr);padding:0 0 22px}
+.tabs button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--fog);min-height:54px;justify-content:center;border-top:3px solid transparent}
+.tabs button.on{color:#fff;font-weight:700;border-top-color:var(--a)}
+.tabs svg{width:22px;height:22px}
+.note{font-size:13px;color:var(--mut);padding:2px 16px 0;margin:0}
+.n{font-family:var(--num);font-variant-numeric:tabular-nums}
+
+/* ---------- desktop ---------- */
+.deskbox{padding:16px 0 56px}
+.browser{border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 24px 60px rgba(0,0,0,.16);border:1px solid #D9DBD6;margin-top:14px}
+.bbar{height:34px;background:#E9EAE6;display:flex;align-items:center;gap:7px;padding:0 14px;font-size:12px;color:var(--mut)}
+.bbar i{width:11px;height:11px;border-radius:50%;background:#C9CCC7}
+.bbar span{margin-left:12px}
+.dwrap{position:relative;width:100%;aspect-ratio:1440/900;overflow:hidden}
+.desk{position:absolute;top:0;left:0;width:1440px;height:900px;transform-origin:0 0;background:var(--bg)}
+.dh{height:56px;background:var(--g);color:#fff;display:flex;align-items:center;padding:0 28px;gap:36px;border-bottom:5px solid var(--a)}
+.dh .brand{font-weight:800;font-size:19px}
+.dh nav{display:flex;gap:26px;font-size:15px;color:var(--fog)}
+.dh nav b{color:#fff}
+.dh .new{margin-left:auto;background:var(--a);color:var(--g);font-weight:700;font-size:15px;padding:9px 18px;border-radius:10px;border:0}
+.dh .co{font-size:14px;color:var(--fog)}
+.dside{position:absolute;top:61px;left:0;width:420px;bottom:0;background:var(--bg);border-right:1px solid #D9DBD6;padding:22px 20px;overflow:hidden}
+.dside h1{margin:0;font-size:24px;font-weight:800}
+.dside .sub{font-size:14px;color:var(--mut);margin:2px 0 16px}
+.dmap{position:absolute;top:61px;left:420px;width:1020px;height:839px}
+.row{width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;display:grid;grid-template-columns:1fr auto;column-gap:14px}
+.row.sel{border:2px solid var(--g);padding:13px 15px}
+.row .rt{font-size:17px;font-weight:700;margin:3px 0 2px}
+.row .st{font-size:14px;color:#454B48}
+.row .bg{grid-row:1/4;grid-column:2;align-self:center;text-align:right;font-family:var(--num);font-size:30px;font-weight:700;line-height:1}
+.row .bg small{display:block;font-family:-apple-system,system-ui,sans-serif;font-size:12px;font-weight:500;color:var(--mut);margin-top:3px}
+.row.q .bg{color:#7A807D}
+.row .bg.okc{color:var(--ok)}
+.dtotem{position:absolute;right:36px;top:92px;width:300px;background:var(--g);color:#fff;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(31,35,38,.25)}
+.dtotem .hd{padding:14px 18px 12px;border-bottom:1px solid var(--g2)}
+.dtotem .hd .cd{color:var(--fog)}
+.dtotem .hd b{display:block;font-size:16px}
+.dtotem .ln{display:flex;justify-content:space-between;align-items:baseline;padding:8px 18px;border-bottom:1px solid var(--g2)}
+.dtotem .ln span{font-size:13px;color:#C4C8C5}
+.dtotem .ln b{font-family:var(--num);font-size:40px;color:var(--a);font-weight:700;line-height:1.05}
+.dtotem .ln b.q{color:#C4C8C5}
+.dtotem .ft{padding:12px 18px;font-size:12px;color:var(--fog)}
+.dcard{position:absolute;left:452px;bottom:28px;width:470px;background:#fff;border-radius:16px;padding:18px 22px;box-shadow:0 8px 24px rgba(0,0,0,.14)}
+.dcard .rt{font-size:21px;font-weight:700;margin:2px 0}
+.dcard .st{font-size:14px;color:#454B48}
+.dcard .segs,.dcard .seglbl{padding-left:0;padding-right:0}
+.dcard .segs{margin-top:14px}
+.dacts{display:flex;align-items:center;gap:12px;margin-top:12px;padding-top:14px;border-top:1px solid #ECEEE9}
+.dbtn{background:var(--a);color:var(--g);font-weight:700;padding:11px 18px;border-radius:10px;font-size:15px;border:0}
+.dbtn.soft{background:#ECEDEA;color:var(--g)}
+.dend{margin-left:auto;border:1.5px solid #B9BEBA;background:none;padding:9px 14px;border-radius:10px;font-weight:600;font-size:14px;color:#3E4442}
+.form h1{margin-bottom:14px}
+.form label{display:block;font-size:13px;font-weight:600;color:var(--mut);margin:12px 0 6px}
+.form .inp{min-height:46px}
+.sum{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:16px}
+.sum .ln{display:flex;justify-content:space-between;font-size:14px;padding:4px 0}
+.sum .ln span{color:var(--mut)}
+.sum .pr{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #ECEEE9;padding-bottom:10px;margin-bottom:6px}
+.sum .pr b{font-size:16px}
+.sum .pr .n{font-size:30px;font-weight:700}
+.dside .btn{margin-top:14px}
+.dside .btn.sim{margin-top:10px}
+.dside .code{justify-content:flex-start;padding:6px 0 8px}
+.dside .code span{font-size:34px}
+@media(prefers-reduced-motion:reduce){.segs i.run::after{animation:none;transform:scaleX(.6)}}
+/* ---------- extra states ---------- */
+.rail .rg{flex-basis:100%;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);margin:8px 0 0}
+.rail .rg:first-child{margin-top:0}
+.sheet.page{top:0;max-height:none;border-radius:0;box-shadow:none;padding-top:0}
+.sheet.page .appbar{position:sticky}
+.sheet.page.withtabs{bottom:76px}
+.pg{padding:14px 0 8px}
+.ntc{margin:0 16px 12px;background:#fff;border:1px solid var(--line);border-left:4px solid #9EA4A1;border-radius:10px;padding:11px 14px;font-size:14px;color:#454B48}
+.ntc b{display:block;color:var(--g);font-size:15px}
+.ntc.err{border-left-color:var(--err)}
+.ntc.err b{color:var(--err)}
+.ntc.ok{border-left-color:var(--ok)}
+.ntc.ok b{color:var(--ok)}
+.fld{display:block;padding:0 16px 12px}
+.fld>span{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-bottom:6px}
+.fld small{display:block;font-size:12px;color:var(--mut);margin-top:4px}
+.fld .inp.bad{border-color:var(--err);box-shadow:inset 0 0 0 1px var(--err)}
+.fld small.bad{color:var(--err)}
+.inp:disabled{background:#ECEDEA;color:#7A807D}
+.chk{display:flex;gap:12px;align-items:flex-start;padding:4px 16px 14px;font-size:14px;color:#454B48}
+.chk i{width:24px;height:24px;flex:none;border-radius:6px;background:var(--g);display:grid;place-items:center;color:var(--a)}
+.chk i svg{width:16px;height:16px}
+.chk u{color:var(--g);font-weight:700;text-underline-offset:3px}
+.radio{width:22px;height:22px;border-radius:50%;border:2px solid #9EA4A1;flex:none}
+.radio.on{border:7px solid var(--g)}
+.links{display:flex;justify-content:space-between;gap:12px;padding:10px 16px 0}
+.lk{border:0;background:none;padding:10px 0;font-weight:700;font-size:15px;text-decoration:underline;text-underline-offset:3px}
+.btn.red{background:var(--err);color:#fff}
+.btn[disabled]{background:#DCDEDA;color:#7A807D;cursor:not-allowed}
+.scrim{position:absolute;inset:0;z-index:8;background:rgba(21,24,26,.55)}
+.dlg{position:absolute;z-index:9;left:0;right:0;bottom:0;background:var(--bg);border-radius:20px 20px 0 0;padding:8px 0 28px;box-shadow:0 -8px 30px rgba(0,0,0,.25)}
+.dlg h3{margin:0;padding:14px 16px 6px;font-size:21px;line-height:1.2}
+.dlg p{margin:0;padding:0 16px 12px;font-size:15px;color:#454B48}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--g);border:1px solid #C9CCC7;border-radius:999px;padding:1px 9px;white-space:nowrap}
+.chip::before{content:"";width:7px;height:7px;border-radius:50%;background:#9EA4A1}
+.chip.live::before{background:var(--a)}
+.chip.ok::before{background:var(--ok)}
+.chip.err::before{background:var(--err)}
+.card .it .chip{flex:none}
+.gh{font-size:13px;font-weight:700;color:var(--mut);padding:14px 16px 8px;text-transform:uppercase;letter-spacing:.04em}
+.legal{padding:0 16px;font-size:14px;color:#454B48}
+.legal h4{margin:14px 0 4px;font-size:15px;color:var(--g)}
+.legal p{margin:0}
+.strike{text-decoration:line-through;color:#7A807D}
+.brandhero{padding:10px 16px 4px}
+.brandhero p{margin:0;font-size:15px;color:#454B48}
+.cl .it svg.no{color:var(--err)}
+.cl .it svg.yes{color:var(--ok)}
+.mv b.n{font-size:18px;white-space:nowrap}
+/* desktop extras */
+.dfull{position:absolute;top:61px;left:0;right:0;bottom:0;padding:30px 48px;overflow:hidden}
+.dfull h1{margin:0;font-size:26px;font-weight:800}
+.dfull .sub{font-size:15px;color:var(--mut);margin:2px 0 18px}
+.tbl{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tbl .tr{display:grid;grid-template-columns:170px 1.3fr 1.2fr 150px 120px;gap:16px;align-items:center;padding:13px 20px;font-size:15px}
+.tbl .tr + .tr{border-top:1px solid #EEF0EC}
+.tbl .th{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;background:#FAFAF8}
+.tbl .tr .r{text-align:right;font-family:var(--num);font-size:20px;font-weight:700}
+.tbl.t3 .tr{grid-template-columns:150px 1fr 160px}
+.dgrid{display:grid;grid-template-columns:360px 1fr;gap:28px;align-items:start}
+.dtot{background:var(--g);color:#fff;border-radius:16px;padding:18px 22px}
+.dtot span{font-size:13px;color:#C4C8C5}
+.dtot b{display:block;font-family:var(--num);font-size:56px;line-height:1.05;color:var(--a)}
+.dtot p{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--g2);font-size:13px;color:var(--fog)}
+.dlogin{position:absolute;top:61px;left:0;right:0;bottom:0;display:grid;place-items:center}
+.dlogin .box{width:420px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:26px 28px}
+.dlogin h1{margin:0 0 4px;font-size:24px}
+.dlogin .box p{margin:0 0 6px;color:var(--mut);font-size:14px}
+.dlogin label{display:block;font-size:13px;font-weight:600;color:var(--mut);margin:14px 0 6px}
+.dmodal{position:absolute;inset:0;z-index:20;background:rgba(21,24,26,.5);display:grid;place-items:center}
+.dmodal .box{width:480px;background:var(--bg);border-radius:16px;padding:24px 26px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.dmodal h2{margin:0 0 6px;font-size:22px}
+.dmodal p{margin:0 0 10px;color:#454B48;font-size:15px}
+.dmodal .acts{display:flex;gap:12px;justify-content:flex-end;margin-top:16px}
+.dbtn.red{background:var(--err);color:#fff}
+.dbtn.line{background:#fff;border:1.5px solid #C9CCC7}
+.dh nav button{border:0;background:none;color:var(--fog);font-size:15px;padding:0}
+.dh nav button.on{color:#fff;font-weight:700}
+.dh .co{border:0;background:none}
+</style>
+</head>
+<body>
+<header class="top"><div>
+  <h1>Luz de Posto · todos os fluxos</h1>
+  <p>Grafite e âmbar, como a cobertura de um posto de estrada à noite. Os números que importam (quanto falta, a que horas chega, quanto foi rastreado) ficam num totem, grandes e legíveis de longe. O mapa em tela cheia com painel inferior continua; o resto é da identidade: barra grafite com a faixa âmbar, totem no painel, botão âmbar.</p>
+  <small>Dados de exemplo. O mapa é ilustrativo; no app ele vem do MapLibre.</small>
+</div></header>
+
+<section class="sec" aria-labelledby="h-cel">
+  <h2 id="h-cel">No celular</h2>
+  <p>O app do motorista e o site do embarcador no navegador do celular. Toque nos botões das telas ou pule pelos passos. Cada lista de passos tem o fluxo principal e, abaixo, todos os outros estados: pagamento, cancelamento, troca de motorista, os cinco resultados da carga, erros de código, permissões, canhoto e saque.</p>
+  <div class="flows">
+    <div class="flow">
+      <h3>Embarcador<span>Criar, pagar e acompanhar um frete</span></h3>
+      <nav class="rail" id="rail-ship" aria-label="Passos do embarcador"></nav>
+      <div class="phone"><div class="scr" id="scr-ship"></div></div>
+    </div>
+    <div class="flow">
+      <h3>Motorista<span>Pegar a carga, ser rastreado e entregar</span></h3>
+      <nav class="rail" id="rail-drv" aria-label="Passos do motorista"></nav>
+      <div class="phone"><div class="scr" id="scr-drv"></div></div>
+    </div>
+    <div class="flow">
+      <h3>Conta<span>Entrar, cadastro, senha, e-mail e exclusão (os dois perfis)</span></h3>
+      <nav class="rail" id="rail-acc" aria-label="Passos da conta"></nav>
+      <div class="phone"><div class="scr" id="scr-acc"></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec deskbox" aria-labelledby="h-web">
+  <h2 id="h-web">Site do embarcador no computador</h2>
+  <p>Só as telas que existem na web. A lista de cargas ativas vem primeiro; o mapa mostra a carga aberta. O cabeçalho também navega: Histórico, Créditos e a conta.</p>
+  <nav class="rail wide" id="rail-web" aria-label="Passos do site" style="margin-top:14px"></nav>
+  <div class="browser"><div class="bbar"><i></i><i></i><i></i><span>Rastreio Fácil · Cargas</span></div>
+    <div class="dwrap" id="dwrap"><div class="desk" id="scr-web"></div></div>
+  </div>
+</section>
+
+<script>
+{
+const I = {
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  pin:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>',
+  clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  star:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
+  loc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+  map:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
+  chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 20l1.5-4A8 8 0 1 1 9 19.5z"/></svg>',
+  copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
+  pix:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l9 9-9 9-9-9z"/><path d="M8 12h8"/></svg>',
+  edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>',
+  cam:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  wallet:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/></svg>',
+  home:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>',
+  list:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+  user:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4.5"/><path d="M3.5 21c1.4-4.3 4.6-6.5 8.5-6.5s7.1 2.2 8.5 6.5z"/></svg>',
+  arrow:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  wifi:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>'
+};
+
+/* ---------- maps (illustrative, drawn) ---------- */
+const M = {ground:"#E7E8E4", water:"#BCCBD3", park:"#D6DDD2", road:"#FFFFFF", hi:"#F4F1E6", lbl:"#5B605E"};
+function streets(seed){
+  let x = seed, s = "";
+  const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  for (let i = -2; i < 16; i++) s += `<path d="M-40 ${i*62+r()*20} L440 ${i*62-60+r()*20}" stroke="${M.road}" stroke-width="${i%4?7:12}"/>`;
+  for (let j = -2; j < 10; j++) s += `<path d="M${j*58+r()*20} -40 L${j*58+80+r()*20} 860" stroke="${M.road}" stroke-width="${j%3?7:11}"/>`;
+  return s;
+}
+function cityMap(){
+  return `<svg class="map" viewBox="0 0 378 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="378" height="800" fill="${M.ground}"/>
+    <path d="M250 60h120v130H230z" fill="${M.park}"/><path d="M20 520h110v90H40z" fill="${M.park}"/>
+    ${streets(11)}
+    <path d="M-30 330 L410 250" stroke="${M.hi}" stroke-width="16"/>
+    <text x="40" y="300" font-size="12" fill="${M.lbl}" transform="rotate(-10 40 300)">Av. Paulista</text>
+    <text x="250" y="420" font-size="12" fill="${M.lbl}">Bela Vista</text>
+    <text x="40" y="180" font-size="12" fill="${M.lbl}">Consolação</text>
+    <text x="270" y="130" font-size="12" fill="#5E7A58">Parque Trianon</text>
+  </svg>`;
+}
+const marks = (o, d, s=1) => `<circle cx="${o[0]}" cy="${o[1]}" r="${9*s}" fill="#1F2326" stroke="#fff" stroke-width="${4*s}"/>
+  <rect x="${d[0]-10*s}" y="${d[1]-10*s}" width="${20*s}" height="${20*s}" rx="${3*s}" fill="#1F2326" stroke="#fff" stroke-width="${4*s}"/>`;
+const truck = (s=1) => `<g id="trk"><circle r="${18*s}" fill="#F2A516" stroke="#1F2326" stroke-width="${3.5*s}"/><path d="M${-6*s} ${5*s} L0 ${-8*s} L${6*s} ${5*s} Z" fill="#1F2326"/></g>`;
+function routePaths(d, progress, w){
+  const rest = `<path id="rt" d="${d}" fill="none" stroke="${progress>0?"#9EA4A1":"#1F2326"}" stroke-width="${w}" stroke-linecap="round" ${progress>0?`stroke-dasharray="1 ${w*2}"`:""}/>`;
+  const done = progress > 0 ? `<path d="${d}" fill="none" stroke="#1F2326" stroke-width="${w+1}" stroke-linecap="round" pathLength="100" stroke-dasharray="${progress} 100"/>` : "";
+  return rest + done;
+}
+const ROUTE = "M100 152 C 130 176, 92 200, 150 214 S 216 232, 200 250 S 250 274, 270 296";
+function routeMap(progress, opts = {}){
+  return `<svg class="map" viewBox="0 0 378 800" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+    <rect width="378" height="800" fill="${M.ground}"/>
+    <path d="M0 330 C 80 310, 140 350, 210 340 S 330 300, 378 320 V800 H0z" fill="${M.water}"/>
+    <path d="M-20 120 C 100 170, 220 140, 400 210" stroke="${M.road}" stroke-width="9" fill="none"/>
+    <path d="M40 -20 C 60 200, 20 300, 80 420" stroke="${M.road}" stroke-width="7" fill="none"/>
+    <path d="M320 -20 C 300 160, 350 260, 330 420" stroke="${M.road}" stroke-width="7" fill="none"/>
+    <path d="${ROUTE}" stroke="${M.hi}" stroke-width="16" fill="none" stroke-linecap="round"/>
+    <text x="114" y="146" font-size="13" font-weight="700" fill="${M.lbl}">São Paulo</text>
+    <text x="214" y="246" font-size="12" fill="${M.lbl}">Registro</text>
+    <text x="284" y="300" font-size="13" font-weight="700" fill="${M.lbl}">Curitiba</text>
+    <text x="50" y="250" font-size="11" fill="${M.lbl}">BR-116</text>
+    ${routePaths(ROUTE, progress, 6)}
+    ${marks([100,152],[270,296],.8)}
+    ${opts.truck ? truck(.85) : ""}
+  </svg>`;
+}
+const DROUTE = "M330 110 C 400 220, 320 330, 470 420 S 650 520, 590 610 S 700 730, 780 770";
+function deskMap(progress, from, to, opts = {}){
+  return `<svg class="dmap" viewBox="0 0 1020 839" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="1020" height="839" fill="${M.ground}"/>
+    <path d="M0 470 C 180 430, 300 520, 470 500 S 760 440, 1020 480 V560 C 760 520, 520 590, 300 580 S 100 520, 0 540z" fill="${M.water}"/>
+    <rect x="60" y="80" width="170" height="110" rx="14" fill="${M.park}"/><rect x="820" y="640" width="160" height="120" rx="14" fill="${M.park}"/>
+    <g stroke="${M.road}" stroke-width="6" fill="none"><path d="M0 200 H1020"/><path d="M0 680 H1020"/><path d="M180 0 V839"/><path d="M880 0 V839"/><path d="M0 60 L1020 330"/><path d="M200 839 L720 0"/></g>
+    <path d="${DROUTE}" stroke="${M.hi}" stroke-width="20" fill="none" stroke-linecap="round"/>
+    ${routePaths(DROUTE, progress, 8)}
+    ${marks([330,110],[780,770])}
+    <g font-size="15" font-weight="600" fill="${M.lbl}"><text x="352" y="104">${from}</text><text x="806" y="776">${to}</text><text x="40" y="300">Sorocaba</text><text x="610" y="390">Registro</text></g>
+    ${opts.truck ? truck() : ""}
+  </svg>`;
+}
+function qr(){
+  let x = 5, out = "";
+  const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  for (let i=0;i<25;i++) for (let j=0;j<25;j++){
+    const f = (a,b) => { const ii=a%18, jj=b%18; return (a<7||a>17)&&(b<7||b>17)&&!(a>17&&b>17) ? (ii===0||ii===6||jj===0||jj===6||(ii>1&&ii<5&&jj>1&&jj<5)) : null; };
+    const fv = f(i,j);
+    const on = fv === null ? r() > .5 : fv;
+    if (on) out += `<rect x="${j}" y="${i}" width="1" height="1"/>`;
+  }
+  return `<svg viewBox="-1 -1 27 27" fill="#1F2326" role="img" aria-label="QR Code do Pix">${out}</svg>`;
+}
+
+const SB = () => `<div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>`;
+const AB = (title, o = {}) => `<header class="appbar"><div class="bar">${o.back?`<button class="ib" data-go="${o.back}" aria-label="Voltar">${I.back}</button>`:""}<h2>${title}</h2>${o.right?`<span class="r">${o.right}</span>`:""}</div>${o.ext?`<div class="ext">${o.ext}</div>`:""}</header>`;
+const STEPS = ["Paga","Vinculada","Em rastreio","Entregue"];
+const segs = (n, run) => `<div class="segs" aria-label="Etapa: ${STEPS[Math.max(0,Math.min(n,3))]}">${[0,1,2,3].map(i=>`<i class="${i<n?"on":""}${i===n&&run?" run":""}"></i>`).join("")}</div><div class="seglbl">${STEPS.map(s=>`<span>${s}</span>`).join("")}</div>`;
+const CODE = ["K7PM","4QXR","9TWD"];
+const codeHtml = (cd = CODE) => `<div class="code" aria-label="Código ${cd.join(" ")}">${cd.map(c=>`<span>${c}</span>`).join("")}</div>`;
+const TABS = {ship:()=>[["Início","home","ship:0"],["Cargas","list",at("ship","historico")],["Conta","user",at("acc","conta")]],
+              drv:()=>[["Início","home","drv:0"],["Carteira","wallet","drv:8"],["Conta","user",at("acc","conta")]]};
+const tabs = (on, who) => `<nav class="tabs">${TABS[who]().map((t,i)=>`<button class="${i===on?"on":""}" data-go="${t[2]}" ${i===on?'aria-current="page"':""}>${I[t[1]]}${t[0]}</button>`).join("")}</nav>`;
+const totem = (title, side, cells, foot, cls = "") => `<div class="totem ${cls}"><div class="hd"><b>${title}</b><span class="n">${side}</span></div>
+  <div class="cells" style="--c:${cells.length}">${cells.map(c=>`<div><b class="${c[2]||""}">${c[0]}</b>${c[1]}</div>`).join("")}</div>${foot?`<div class="ft">${foot}</div>`:""}</div>`;
+const it = (body, right = "", go = "", cls = "") => `<button class="it ${cls}" ${go?`data-go="${go}"`:""}>${body}${right}</button>`;
+const loc = (bottom) => `<button class="mbtn" style="bottom:${bottom}" aria-label="Minha localização">${I.loc}</button>`;
+
+/* ---------- embarcador (celular) ---------- */
+const SHIP = [
+  {k:"Início", r: () => `${cityMap()}${SB()}
+    ${AB("Rastreio Fácil<small>Transportes Alvorada</small>", {ext:`<button class="ain" data-go="ship:1">${I.search}<span>Para onde vai a carga?</span></button>`})}
+    ${loc("calc(50% + 14px)")}
+    <div class="sheet withtabs"><span class="grab"></span>
+      <div class="sh">Cargas ativas<small>2 em andamento</small></div>
+      <div class="card">
+        ${it(`<div><span class="cd">K7PM 4QXR 9TWD</span><b style="display:block">São Paulo → Curitiba</b><small>Ricardo · em rastreio</small></div>`, `<span class="big">152 km<small>18:40</small></span>`, "ship:7", "sel")}
+        ${it(`<div><span class="cd">M4TC 7WRK 2PDY</span><b style="display:block">Santos → São Paulo</b><small>Aguardando motorista</small></div>`, `<span class="big q">—<small>sem motorista</small></span>`)}
+      </div>
+    </div>${tabs(0, "ship")}`},
+  {k:"Endereços", r: () => `<div class="sheet full">${SB()}
+      ${AB("Nova carga", {back:"ship:0", ext:`<div class="ain"><i></i><span>Av. Paulista, 1000 · São Paulo</span></div><div class="ain on"><i class="sq"></i><span>Curitiba</span></div>`})}
+      <div style="height:178px"></div>
+      <div class="sh" style="font-size:15px;color:var(--mut);font-weight:700;padding-top:10px">Sugestões</div>
+      <div class="card">
+        ${[["Rua XV de Novembro, 500","Centro, Curitiba, PR"],["Av. Afonso Pena, 800","Curitiba, PR"],["CEASA Curitiba","BR-116, Tatuquara, Curitiba, PR"],["Porto Seco de Curitiba","Rua Brasílio Pinto, Curitiba, PR"]].map(a=>it(`${I.pin}<div>${a[0]}<small>${a[1]}</small></div>`,"","ship:2")).join("")}
+        ${it(`${I.map}<div>Marcar no mapa</div>`,"","ship:2")}
+      </div>
+    </div>`},
+  {k:"Ponto de coleta", r: () => `${cityMap()}${SB()}${AB("Ponto de coleta", {back:"ship:1"})}
+    <span class="pin-lbl" style="top:30%">Coletar aqui</span>
+    <svg style="position:absolute;z-index:4;left:50%;top:38%;transform:translate(-50%,-100%);width:30px;height:54px" viewBox="0 0 30 54" aria-hidden="true"><rect x="3" y="1" width="24" height="24" rx="7" fill="#F2A516" stroke="#1F2326" stroke-width="3"/><rect x="13.5" y="25" width="3" height="27" fill="#1F2326"/></svg>
+    <div class="sheet"><span class="grab"></span>
+      <div class="sh">Confirme o ponto de coleta</div>
+      <div class="card">${it(`${I.pin}<div><b>Av. Paulista, 1000</b><small>Bela Vista, São Paulo · arraste o mapa para ajustar</small></div>`)}</div>
+      <div class="stack"><button class="btn" data-go="ship:3">Confirmar coleta</button></div>
+    </div>`},
+  {k:"Resumo", r: () => `${routeMap(0)}${SB()}${AB("Resumo do frete", {back:"ship:2"})}
+    <div class="sheet">
+      ${totem("Rastreio da carga", "preço único", [["R$ 15","por carga"],["408 km","distância"],["≈ 6 h","de viagem"]], "O motorista ganha R$ 7 se entregar com rastreio e foto do canhoto")}
+      <div class="card" style="margin-top:12px">
+        ${it(`${I.pin}<div>Av. Paulista, 1000 → Rua XV de Novembro, 500<small>São Paulo, SP → Curitiba, PR</small></div>`, `<span class="act">Editar</span>`, "ship:1")}
+        <div class="kv"><span>Taxa do Pix</span><b>R$ 0,15</b></div>
+        <div class="kv"><span>Código sem uso em 30 dias</span><b>vira crédito</b></div>
+      </div>
+      <div class="stack"><button class="btn" data-go="ship:4">Pagar R$ 15,15 com Pix</button></div>
+    </div>`},
+  {k:"Pix", r: () => `${routeMap(0)}${SB()}${AB("Pagamento", {back:"ship:3"})}
+    <div class="sheet">
+      ${totem("Aguardando o Pix", "", [["R$ 15,15","valor"],["29:41","vence em"]])}
+      ${segs(0, true)}
+      <div class="card"><div class="qr">${qr()}</div><div class="pix">00020126580014br.gov.bcb.pix0136a1f4e2c9-7b3d-4e8a-9c21-5d6f8e0a1b2c52040000530398654051 5.15</div></div>
+      <div class="stack"><button class="btn" data-copy>${I.copy} Copiar Pix copia e cola</button><button class="btn sim" data-go="ship:5">Simular pagamento</button></div>
+    </div>`},
+  {k:"Código", r: () => `${routeMap(0)}${SB()}${AB("Carga paga<small>São Paulo → Curitiba</small>")}
+    <div class="sheet">
+      <div class="totem"><div class="hd"><b>Código da carga</b><span>uso único · 30 dias</span></div>${codeHtml()}<div class="ft">Envie ao motorista. O primeiro que usar fica com a carga.</div></div>
+      ${segs(1, true)}
+      <div class="row2"><button class="btn">${I.chat} Enviar pelo WhatsApp</button><button class="sq" data-copy aria-label="Copiar código">${I.copy}</button></div>
+      <div class="card" style="margin-top:10px">${it(`${I.edit}<div>Corrigir endereços<small>2 correções restantes, antes do rastreio</small></div>`, `<span class="act">Editar</span>`)}</div>
+      <div class="stack"><button class="btn sim" data-go="ship:6">Simular: motorista usou o código</button></div>
+      <div class="danger"><button class="btn out">Cancelar carga</button><small>Os R$ 15 voltam como crédito</small></div>
+    </div>`},
+  {k:"Motorista vinculado", r: () => `${routeMap(0)}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {back:"ship:0"})}
+    <div class="sheet">
+      ${totem("A caminho da coleta", "posição de 14:32", [["3,2 km","até a coleta"],["500 m","liga o rastreio"],["—","cobertura","q"]], "O rastreio liga sozinho quando o motorista chegar perto da coleta")}
+      ${segs(2, true)}
+      <div class="card"><div class="drv"><div class="av">R</div><div><b>Ricardo</b><small>Vinculado às 14:32</small></div></div>
+        ${it(`${I.edit}<div>Corrigir endereços<small>O motorista é avisado do que mudou</small></div>`, `<span class="act">Editar</span>`)}</div>
+      <div class="stack"><button class="btn sim" data-go="ship:7">Simular: chegou à coleta</button></div>
+      <div class="danger"><button class="btn out">Trocar de motorista</button><button class="btn out">Cancelar carga</button><small>1 troca por carga · ao cancelar, R$ 15 de crédito e o motorista não recebe</small></div>
+    </div>`},
+  {k:"Em rastreio", r: () => `${routeMap(62,{truck:true})}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {back:"ship:0"})}
+    <div class="sheet">
+      ${totem("A caminho de Curitiba", "posição de 17:02", [["152 km","faltam"],["18:40","previsão"],["94%","cobertura"]], "BR-116, km 412 · endereços travados desde o início do rastreio")}
+      ${segs(3)}
+      <div class="card"><div class="drv"><div class="av">R</div><div><b>Ricardo</b><small>Em rastreio desde 15:40</small></div></div></div>
+      <div class="stack"><button class="btn sim" data-go="ship:8">Simular: sem sinal</button></div>
+      <div class="danger"><button class="btn out">Encerrar carga</button><small>Confirma que você recebeu, mesmo sem canhoto</small></div>
+    </div>`},
+  {k:"Sem sinal", r: () => `${routeMap(70,{truck:true})}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {back:"ship:7"})}
+    <div class="toast" style="top:118px">${I.wifi}<span>Sem sinal desde 21:40. É normal na estrada; os pontos chegam quando a internet voltar.</span></div>
+    <div class="sheet">
+      ${totem("Parado desde 21:40", "último sinal 21:50", [["118 km","faltam"],["—","previsão","q"],["91%","cobertura"]], "BR-116, perto de Registro")}
+      ${segs(3)}
+      <div class="card"><div class="drv"><div class="av">R</div><div><b>Ricardo</b><small>Sem internet não é falha do motorista</small></div></div></div>
+      <div class="stack"><button class="btn sim" data-go="ship:9">Simular: canhoto enviado</button></div>
+    </div>`},
+  {k:"Entregue", r: () => `${routeMap(100)}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {back:"ship:0"})}
+    <div class="sheet">
+      ${totem("Entrega comprovada", "canhoto com foto", [["21:48","entregue"],["0,4 km","do destino"],["96%","cobertura"]], "R$ 7 vão para o motorista")}
+      ${segs(4)}
+      <div class="card"><div class="thumb"><span>Foto do canhoto · Ricardo</span></div></div>
+      <div class="stack"><button class="btn" data-go="ship:1">Nova carga</button><button class="btn soft">Baixar canhoto</button></div>
+    </div>`}
+];
+
+/* ---------- motorista (celular) ---------- */
+const DRV = [
+  {k:"Início", r: () => `${cityMap()}${SB()}
+    ${AB("Olá, Ricardo<small>Tem um código de carga?</small>", {ext:`<input id="drvcode" class="codein" value="K7PM 4QXR 9TWD" aria-label="Código da carga" autocomplete="off"><button class="btn" data-go="drv:1">Ver carga</button>`})}
+    ${loc("calc(36% + 14px)")}
+    <div class="sheet withtabs" style="max-height:36%">
+      ${totem("Carteira", "", [["R$ 14,00","disponível"],["R$ 7,00","em espera"]], "", "flat")}
+      <p class="note">Maiúsculas ou minúsculas, tanto faz. Uma carga ativa por vez.</p>
+    </div>${tabs(0, "drv")}`},
+  {k:"Carga", r: () => `${routeMap(0)}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {back:"drv:0"})}
+    <div class="sheet">
+      ${totem("Você ganha se concluir", "", [["R$ 7","prêmio"],["408 km","distância"],["≈ 6 h","de viagem"]], "Para receber: foto do canhoto e rastreio de 70% ou mais")}
+      <div class="card" style="margin-top:12px">
+        ${it(`<div><b>Coleta</b><small>Av. Paulista, 1000 · São Paulo, SP</small></div>`)}
+        ${it(`<div><b>Entrega</b><small>Rua XV de Novembro, 500 · Curitiba, PR</small></div>`)}
+        <div class="kv"><span>Agora</span><b>nenhum dinheiro se move</b></div>
+      </div>
+      <div class="stack"><button class="btn" data-go="drv:2">Pegar esta carga</button><button class="btn soft" data-go="drv:0">Agora não</button></div>
+    </div>`},
+  {k:"Consentimento", r: () => `${routeMap(0)}${SB()}${AB("Antes do rastreio", {back:"drv:1"})}
+    <div class="sheet"><span class="grab"></span>
+      <div class="lead"><span class="tile">${I.shield}</span><div><h3>O que o app coleta</h3><p>Só durante esta carga.</p></div></div>
+      <div class="card">
+        ${it(`${I.pin}<div>Sua posição<small>GPS, precisão, horário e se a posição é simulada</small></div>`)}
+        ${it(`${I.user}<div>Quem vê<small>O embarcador desta carga, só enquanto ela está em rastreio</small></div>`)}
+        ${it(`${I.clock}<div>Por quanto tempo<small>Pontos apagados após 90 dias; fica um resumo da rota</small></div>`)}
+      </div>
+      <div class="stack"><button class="btn" data-go="drv:3">Concordo</button></div>
+      <p class="note" style="padding-top:8px">Em seguida o celular pede a localização "Sempre".</p>
+    </div>`},
+  {k:"Armado", r: () => `${cityMap()}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {})}
+    <div class="sheet">
+      ${totem("Vá até a coleta", "", [["3,2 km","até a coleta"],["500 m","liga sozinho"],["96 h","prazo máximo"]], "Até lá o app não usa o GPS o tempo todo")}
+      ${segs(2, true)}
+      <div class="card">${it(`${I.pin}<div>Av. Paulista, 1000<small>Coleta · raio de 500 m</small></div>`, `<span class="act">Abrir no mapa</span>`)}</div>
+      <div class="stack"><button class="btn" data-go="drv:4">Iniciar rastreio agora</button></div>
+      <div class="danger"><button class="btn out">Desistir da carga</button><small>A carga volta para o embarcador e você não recebe</small></div>
+    </div>`},
+  {k:"Em rastreio", r: () => `${routeMap(62,{truck:true})}${SB()}
+    <header class="appbar"><div class="nav">${I.arrow}<div><b>Entrega</b><small>Rua XV de Novembro, 500 · Curitiba</small></div><div class="km">152<small>km</small></div></div></header>
+    <div class="sheet">
+      ${totem(`<span class="live">Rastreio ligado</span>`, "K7PM 4QXR 9TWD", [["94%","cobertura"],["17:02","último envio"],["0","guardados"]], "Siga viagem. Sem sinal, o app guarda os pontos e envia depois.")}
+      ${segs(3)}
+      <div class="stack"><button class="btn sim" data-go="drv:5">Simular: chegou perto do destino</button></div>
+    </div>`},
+  {k:"Chegou", r: () => `${routeMap(98,{truck:true})}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {})}
+    <div class="sheet">
+      ${totem("Entregou? Envie o canhoto.", "", [["0,6 km","do destino"],["2 km","limite da foto"]], "Sem sinal, a foto é enviada depois")}
+      <div class="stack" style="margin-top:14px"><button class="btn" data-go="drv:6">${I.cam} Fotografar canhoto</button></div>
+    </div>`},
+  {k:"Câmera", r: () => `<div class="cam">${SB()}${AB('Canhoto<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {back:"drv:5"})}<div style="height:108px"></div><div class="vf"><p>Enquadre o canhoto inteiro, com assinatura e data legíveis</p></div>
+      <div class="bar2"><span style="width:44px"></span><button class="shutter" data-go="drv:7" aria-label="Tirar foto"></button><span style="width:44px"></span></div></div>`},
+  {k:"Concluída", r: () => `${routeMap(100)}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {})}
+    <div class="sheet">
+      ${totem("Carga concluída", "canhoto às 21:48", [["R$ 7,00","seu prêmio"],["24/12","libera saque"],["96%","cobertura"]])}
+      <div class="stack" style="margin-top:14px"><button class="btn" data-go="drv:8">Ver carteira</button><button class="btn soft" data-go="drv:0">Nova carga</button></div>
+    </div>`},
+  {k:"Carteira", r: () => `<div class="sheet full">${SB()}${AB("Carteira", {back:"drv:0"})}
+      <div style="height:103px"></div>
+      ${totem("Disponível para saque", "", [["R$ 14,00","R$ 7,00 em espera · libera 24/12","xl"]], "Saque mínimo de R$ 14,00", "flat")}
+      <div class="stack"><button class="btn">${I.pix} Sacar R$ 14,00 por Pix</button></div>
+      <div class="sh" style="font-size:15px;color:var(--mut);padding-top:18px">Movimentos</div>
+      <div class="card">
+        ${[["Prêmio de carga concluída","K7PM 4QXR 9TWD · libera 24/12","+ R$ 7,00"],["Prêmio de carga concluída","H3WQ 8KLM 5RTA","+ R$ 7,00"],["Prêmio de carga concluída","C9DP 2XVB 7NQE","+ R$ 7,00"],["Saque pago","Chave Pix CPF","− R$ 14,00"]].map(m=>it(`<div>${m[0]}<small>${m[1]}</small></div>`, `<b class="n" style="font-size:18px;white-space:nowrap">${m[2]}</b>`)).join("")}
+      </div>
+    </div>`}
+];
+
+/* ---------- site do embarcador (computador) ---------- */
+const LOADS = [
+  {code:"K7PM 4QXR 9TWD", rt:"São Paulo → Curitiba", st:"Ricardo · em rastreio", big:"152 km", small:"18:40"},
+  {code:"B2NX 8HQA 3LUE", rt:"Jundiaí → Sorocaba", st:"Anderson · sem sinal desde 14:10", big:"62 km", small:"sem sinal", q:true},
+  {code:"M4TC 7WRK 2PDY", rt:"Santos → São Paulo", st:"Aguardando motorista · código enviado 09:15", big:"—", small:"sem motorista"},
+  {code:"Q9FV 1ZJM 6SKB", rt:"Limeira → Piracicaba", st:"Juliana · entregue às 11:32", big:"✓", small:"11:32", ok:true}
+];
+const dhead = (on = 0) => `<div class="dh"><div class="brand">Rastreio Fácil</div><nav>${[["Cargas","web:0"],["Histórico",at("web","w-hist")],["Créditos",at("web","w-cred")]].map((t,i)=>`<button class="${i===on?"on":""}" data-go="${t[1]}">${t[0]}</button>`).join("")}</nav><button class="new" data-go="web:1">+ Nova carga</button><button class="co" data-go="${at("web","w-conta")}">Transportes Alvorada</button></div>`;
+const list = (sel) => `<div class="dside"><h1>Cargas ativas</h1><p class="sub">3 em andamento · 1 entregue hoje</p>
+  ${LOADS.map((l,i)=>`<button class="row${i===sel?" sel":""}${l.q?" q":""}" data-go="web:${[0,4,0,5][i]}"><span class="cd">${l.code}</span><span class="bg${l.ok?" okc":""}">${l.big}<small>${l.small}</small></span><span class="rt">${l.rt}</span><span class="st">${l.st}</span></button>`).join("")}</div>`;
+const dtotem = (code, dest, lines, foot) => `<div class="dtotem"><div class="hd"><span class="cd">${code}</span><b>${dest}</b></div>
+  ${lines.map(l=>`<div class="ln"><span>${l[0]}</span><b class="${l[2]||""}">${l[1]}</b></div>`).join("")}<div class="ft">${foot}</div></div>`;
+const WEB = [
+  {k:"Cargas ativas", r: () => `${dhead()}${list(0)}${deskMap(62,"São Paulo","Curitiba",{truck:true})}
+    ${dtotem("K7PM 4QXR 9TWD","Curitiba",[["Faltam","152 km"],["Previsão","18:40"],["Cobertura","94%"]],"Posição de 17:02 · BR-116, km 412")}
+    <div class="dcard"><span class="cd">K7PM 4QXR 9TWD</span><div class="rt">São Paulo → Curitiba</div><div class="st">Ricardo · em rastreio desde 15:40 · endereços travados</div>
+      ${segs(3)}<div class="dacts"><button class="dbtn soft" data-go="web:4" style="background:none;border:1.5px dashed #AEB3AF;color:var(--mut)">Simular: sem sinal</button><button class="dend">Encerrar carga</button></div></div>`},
+  {k:"Nova carga", r: () => `${dhead()}<div class="dside form"><h1>Nova carga</h1>
+      <label for="w-col">Coleta</label><input id="w-col" class="inp" value="Av. Paulista, 1000 · São Paulo, SP">
+      <label for="w-ent">Entrega</label><input id="w-ent" class="inp focus" value="Rua XV de Novembro, 500 · Curitiba, PR">
+      <div class="sum"><div class="pr"><b>Rastreio da carga</b><span class="n">R$ 15,00</span></div>
+        <div class="ln"><span>Taxa do Pix</span><b>R$ 0,15</b></div><div class="ln"><span>Distância</span><b>408 km · ≈ 6 h</b></div><div class="ln"><span>Se ninguém usar o código em 30 dias</span><b>vira crédito</b></div></div>
+      <button class="btn" data-go="web:2">Pagar R$ 15,15 com Pix</button></div>
+    ${deskMap(0,"São Paulo","Curitiba")}`},
+  {k:"Pagar com Pix", r: () => `${dhead()}<div class="dside form"><h1>Aguardando o Pix</h1>
+      ${segs(0,true).replaceAll('padding:0 20px','')}
+      <div class="qr" style="justify-items:start;padding-top:10px">${qr()}</div>
+      <div class="pix" style="margin:0">00020126580014br.gov.bcb.pix0136a1f4e2c9-7b3d-4e8a-9c21-5d6f8e0a1b2c52040000530398654051 5.15</div>
+      <div class="sum"><div class="ln"><span>Valor</span><b>R$ 15,15</b></div><div class="ln"><span>Vence em</span><b class="n" style="font-size:20px">29:41</b></div></div>
+      <button class="btn" data-copy>Copiar Pix copia e cola</button><button class="btn sim" data-go="web:3">Simular pagamento</button></div>
+    ${deskMap(0,"São Paulo","Curitiba")}`},
+  {k:"Código", r: () => `${dhead()}<div class="dside form"><h1>Envie o código ao motorista</h1>
+      ${codeHtml()}
+      <p style="margin:0;color:var(--mut);font-size:14px">Uso único · vale por 30 dias · o primeiro motorista que usar fica com a carga</p>
+      <button class="btn">${I.chat} Enviar pelo WhatsApp</button><button class="btn soft" data-copy>Copiar código</button>
+      <div class="sum"><div class="ln"><span>Corrigir endereços</span><b>2 restantes</b></div></div>
+      <div class="danger" style="padding:14px 0 0"><button class="btn out" style="margin-top:0">Cancelar carga</button><small>Os R$ 15 voltam como crédito</small></div></div>
+    ${deskMap(0,"São Paulo","Curitiba")}`},
+  {k:"Sem sinal", r: () => `${dhead()}${list(1)}${deskMap(70,"Jundiaí","Sorocaba",{truck:true})}
+    ${dtotem("B2NX 8HQA 3LUE","Sorocaba",[["Faltam","62 km"],["Previsão","—","q"],["Cobertura","91%"]],"Sem sinal desde 14:10 · normal na estrada")}
+    <div class="dcard"><span class="cd">B2NX 8HQA 3LUE</span><div class="rt">Jundiaí → Sorocaba</div><div class="st">Anderson · parado desde 14:10 · último sinal na SP-075</div>
+      ${segs(3)}<p style="margin:10px 0 0;font-size:14px;color:var(--mut)">Os pontos guardados chegam quando a internet voltar. Não é falha do motorista.</p>
+      <div class="dacts"><button class="dbtn soft" data-go="web:5">Ver carga entregue</button><button class="dend">Encerrar carga</button></div></div>`},
+  {k:"Entregue", r: () => `${dhead()}${list(3)}${deskMap(100,"Limeira","Piracicaba")}
+    ${dtotem("Q9FV 1ZJM 6SKB","Piracicaba",[["Entregue","11:32"],["Do destino","0,4 km"],["Cobertura","96%"]],"Canhoto recebido · R$ 7 ao motorista")}
+    <div class="dcard"><span class="cd">Q9FV 1ZJM 6SKB</span><div class="rt">Limeira → Piracicaba</div><div class="st">Juliana · entrega comprovada com foto do canhoto</div>
+      ${segs(4)}<div class="thumb" style="margin:10px 0 0;height:120px"><span>Foto do canhoto · 11:32</span></div>
+      <div class="dacts"><button class="dbtn">Baixar canhoto</button><button class="dbtn soft" data-go="web:1">Nova carga</button></div></div>`}
+];
+
+/* ---------- shared helpers for the extra states ---------- */
+const at = (n, id) => `${n}:${F[n].steps.findIndex(s => s.id === id)}`;
+const ic = (k, cls) => I[k].replace("<svg", `<svg class="${cls}"`);
+const page = (title, o, body, cls = "", after = "") => `<div class="sheet page ${cls}">${SB()}${AB(title, o)}<div class="pg">${body}</div></div>${after}`;
+const ntc = (title, body = "", tone = "") => `<div class="ntc ${tone}" role="${tone === "err" ? "alert" : "status"}"><b>${title}</b>${body ? `<span>${body}</span>` : ""}</div>`;
+const fld = (label, value, o = {}) => `<label class="fld"><span>${label}</span><input class="inp${o.focus ? " focus" : ""}${o.bad ? " bad" : ""}" value="${value}" ${o.type ? `type="${o.type}"` : ""} ${o.dis ? "disabled" : ""} ${o.ph ? `placeholder="${o.ph}"` : ""}>${o.hint ? `<small class="${o.bad ? "bad" : ""}">${o.hint}</small>` : ""}</label>`;
+const dlg = (base, title, text, acts) => `${base}<div class="scrim"></div><div class="dlg" role="dialog" aria-label="${title}"><span class="grab"></span><h3>${title}</h3>${text}<div class="stack">${acts}</div></div>`;
+const chip = (t, tone = "") => `<span class="chip ${tone}">${t}</span>`;
+const outcome = (map, title, side, cells, foot, body, acts) => `${map}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {back: "ship:0"})}
+  <div class="sheet">${totem(title, side, cells, foot)}${body}<div class="stack" style="margin-top:12px">${acts}</div></div>`;
+const NEWCODE = ["R2HD", "6MXA", "8QPC"];
+
+/* ---------- embarcador: outros estados ---------- */
+SHIP.push(
+  {g: "Pagamento", id: "credito", k: "Pagar com crédito", r: () => `${routeMap(0)}${SB()}${AB("Resumo do frete", {back: "ship:2"})}
+    <div class="sheet">
+      ${totem("Você tem crédito", "de cargas canceladas", [["R$ 30", "crédito"], ["R$ 15", "esta carga"], ["R$ 0", "no Pix", "q"]], "O crédito paga a carga inteira, sem taxa de Pix")}
+      <div class="card" style="margin-top:12px">
+        ${it(`${I.pin}<div>Av. Paulista, 1000 → Rua XV de Novembro, 500<small>São Paulo, SP → Curitiba, PR</small></div>`)}
+        <div class="kv"><span>Crédito depois desta carga</span><b>R$ 15,00</b></div>
+        <div class="kv"><span>Crédito não cobre tudo?</span><b>o resto vai no Pix</b></div>
+      </div>
+      <div class="stack"><button class="btn" data-go="ship:5">Pagar com crédito</button><button class="btn soft" data-go="ship:4">Pagar R$ 15,15 com Pix</button></div>
+    </div>`},
+  {g: "Pagamento", id: "pix-vencido", k: "Pix vencido", r: () => `${routeMap(0)}${SB()}${AB("Pagamento", {back: "ship:0"})}
+    <div class="sheet">
+      ${totem("Pix vencido", "às 15:12", [["00:00", "tempo restante", "q"], ["R$ 0", "cobrado", "q"]], "Passaram 30 minutos sem pagamento. A carga expirou.")}
+      ${segs(0)}
+      ${ntc("O Pix venceu. Crie uma nova carga.", "Se o pagamento chegar depois do prazo, o valor vira crédito.", "err")}
+      <div class="stack"><button class="btn" data-go="ship:1">Criar nova carga</button></div>
+    </div>`},
+  {g: "Antes do rastreio", id: "corrigir", k: "Corrigir endereços", r: () => page("Corrigir endereços", {back: "ship:6", right: "K7PM 4QXR 9TWD"}, `
+      ${ntc("1 de 2 correções", "Só antes de o rastreio começar. O motorista é avisado do que mudou.")}
+      ${fld("Coleta", "Av. Paulista, 1000 · São Paulo, SP")}
+      ${fld("Entrega", "Rua XV de Novembro, 950 · Curitiba, PR", {focus: true, hint: "Antes: Rua XV de Novembro, 500"})}
+      <div class="card">${it(`${I.map}<div>Marcar no mapa</div>`)}</div>
+      <div class="stack"><button class="btn" data-go="ship:6">Salvar correção</button></div>`)},
+  {g: "Antes do rastreio", id: "liberar", k: "Trocar motorista", r: () => dlg(SHIP[6].r(), "Liberar Ricardo?",
+      `<p>O motorista sai da carga e um novo código é gerado. Só há uma troca por carga.</p><p>Ricardo não recebe nada por esta carga. O próximo motorista herda os mesmos R$ 7.</p>`,
+      `<button class="btn red" data-go="${at("ship", "novo-codigo")}">Confirmar liberação</button><button class="btn soft" data-go="ship:6">Voltar</button>`)},
+  {g: "Antes do rastreio", id: "novo-codigo", k: "Código novo", r: () => `${routeMap(0)}${SB()}${AB("Carga paga<small>São Paulo → Curitiba</small>", {back: "ship:0"})}
+    <div class="sheet">
+      <div class="totem"><div class="hd"><b>Código novo</b><span>uso único · 30 dias</span></div>${codeHtml(NEWCODE)}<div class="ft">O código K7PM 4QXR 9TWD não vale mais. Esta foi a única troca da carga.</div></div>
+      ${segs(1, true)}
+      <div class="row2"><button class="btn">${I.chat} Enviar pelo WhatsApp</button><button class="sq" data-copy aria-label="Copiar código">${I.copy}</button></div>
+      <div class="danger"><button class="btn out" data-go="${at("ship", "cancelar")}">Cancelar carga</button><small>Se o segundo motorista desistir, não há outra troca: cancele e receba R$ 15 de crédito</small></div>
+    </div>`},
+  {g: "Antes do rastreio", id: "cancelar", k: "Cancelar carga", r: () => dlg(SHIP[5].r(), "Cancelar a carga?",
+      `<p>Os R$ 15 voltam como crédito para a próxima carga. A taxa do Pix não volta.</p><p>Se houver motorista vinculado, ele não recebe nada. Depois que o rastreio começa, não dá mais para cancelar.</p>`,
+      `<button class="btn red" data-go="${at("ship", "cancelada")}">Confirmar cancelamento</button><button class="btn soft" data-go="ship:5">Voltar</button>`)},
+  {g: "Antes do rastreio", id: "cancelada", k: "Cancelada", r: () => outcome(routeMap(0), "Carga cancelada", "às 14:50",
+      [["R$ 15", "em crédito"], ["R$ 0", "ao motorista", "q"]], "O crédito não expira e só paga novas cargas. Não pode ser sacado.",
+      "", `<button class="btn" data-go="${at("ship", "credito")}">Nova carga com crédito</button><button class="btn soft" data-go="${at("ship", "creditos")}">Ver créditos</button>`)},
+  {g: "Durante e depois", id: "encerrar", k: "Encerrar carga", r: () => dlg(SHIP[7].r(), "Encerrar a carga?",
+      `<p>Confirma que a carga chegou, mesmo sem a foto do canhoto. Use se o endereço estava impreciso ou o motorista não conseguiu enviar a foto.</p><p>O motorista continua sendo avaliado pela cobertura do rastreio.</p>`,
+      `<button class="btn" data-go="${at("ship", "analise")}">Confirmar encerramento</button><button class="btn soft" data-go="ship:7">Voltar</button>`)},
+  {g: "Durante e depois", id: "analise", k: "Resultado em análise", r: () => outcome(routeMap(100), "Encerrada por você", "às 21:30",
+      [["21:30", "encerrada"], ["94%", "cobertura"]], "Resultado em análise: conferimos a cobertura antes de pagar o motorista",
+      `${segs(3)}`, `<button class="btn soft" data-go="ship:0">Voltar ao início</button>`)},
+  {g: "Durante e depois", id: "cob-baixa", k: "Cobertura baixa", r: () => outcome(routeMap(100), "Encerrada com cobertura baixa", "canhoto às 21:48",
+      [["58%", "cobertura"], ["70%", "mínimo"], ["R$ 0", "ao motorista", "q"]], "O rastreio falhou em trechos com o caminhão andando. Não gera crédito nem reembolso.",
+      `<div class="card" style="margin-top:12px"><div class="thumb"><span>Foto do canhoto · Ricardo</span></div></div>`, `<button class="btn soft">Baixar canhoto</button>`)},
+  {g: "Durante e depois", id: "nao-comprovada", k: "Entrega não comprovada", r: () => outcome(routeMap(88), "Entrega não comprovada", "96 h de rastreio",
+      [["96 h", "prazo"], ["—", "canhoto", "q"], ["R$ 0", "ao motorista", "q"]], "Ninguém enviou o canhoto nem encerrou a carga dentro do prazo.",
+      "", `<button class="btn soft" data-go="ship:0">Voltar ao início</button>`)},
+  {g: "Durante e depois", id: "cod-vencido", k: "Código vencido", r: () => outcome(routeMap(0), "Código vencido", "sem uso em 30 dias",
+      [["30 dias", "sem uso"], ["R$ 15", "em crédito"]], "O código K7PM 4QXR 9TWD não vale mais. O crédito não expira.",
+      "", `<button class="btn" data-go="${at("ship", "credito")}">Nova carga com crédito</button>`)},
+  {g: "Abas", id: "historico", k: "Cargas", r: () => page("Cargas", {right: `<button class="lk" style="color:#fff;padding:0" data-go="${at("ship", "creditos")}">Créditos</button>`}, `
+      <div class="gh">Em andamento</div>
+      <div class="card">
+        ${it(`<div><span class="cd">K7PM 4QXR 9TWD</span><b style="display:block">São Paulo → Curitiba</b><small>Ricardo</small></div>`, chip("Em rastreio", "live"), "ship:7")}
+        ${it(`<div><span class="cd">M4TC 7WRK 2PDY</span><b style="display:block">Santos → São Paulo</b><small>código enviado 09:15</small></div>`, chip("Paga"), "ship:5")}
+      </div>
+      <div class="gh">Encerradas</div>
+      <div class="card">
+        ${it(`<div><span class="cd">Q9FV 1ZJM 6SKB</span><b style="display:block">Limeira → Piracicaba</b><small>14/12 · Juliana</small></div>`, chip("Concluída", "ok"), "ship:9")}
+        ${it(`<div><span class="cd">H3WQ 8KLM 5RTA</span><b style="display:block">Campinas → Santos</b><small>11/12 · Anderson</small></div>`, chip("Cobertura baixa", "err"), at("ship", "cob-baixa"))}
+        ${it(`<div><span class="cd">C9DP 2XVB 7NQE</span><b style="display:block">São Paulo → Bauru</b><small>09/12</small></div>`, chip("Cancelada"), at("ship", "cancelada"))}
+        ${it(`<div><span class="cd">T5LM 3RWE 8YUA</span><b style="display:block">Guarulhos → Taubaté</b><small>02/12</small></div>`, chip("Pix vencido"), at("ship", "pix-vencido"))}
+      </div>`, "withtabs", tabs(1, "ship"))},
+  {g: "Abas", id: "creditos", k: "Créditos", r: () => page("Créditos", {back: at("ship", "historico")}, `
+      ${totem("Crédito disponível", "", [["R$ 30,00", "2 cargas", "xl"]], "Não expira. Não pode ser sacado. Só paga novas cargas.", "flat")}
+      <div class="stack"><button class="btn" data-go="${at("ship", "credito")}">Nova carga com crédito</button></div>
+      <div class="gh">Movimentos</div>
+      <div class="card mv">
+        ${[["Carga cancelada", "C9DP 2XVB 7NQE · 09/12", "+ R$ 15,00"], ["Código vencido sem uso", "W8KD 4PQZ 1MAC · 28/11", "+ R$ 15,00"], ["Carga cancelada", "J6TB 9XNE 2QWL · 20/11", "+ R$ 15,00"], ["Carga paga com crédito", "Q9FV 1ZJM 6SKB · 14/12", "− R$ 15,00"]].map(m => it(`<div>${m[0]}<small>${m[1]}</small></div>`, `<b class="n">${m[2]}</b>`)).join("")}
+      </div>`)}
+);
+
+/* ---------- motorista: outros estados ---------- */
+const drvHome = (value, notice, dis = false) => `${cityMap()}${SB()}
+    ${AB("Olá, Ricardo<small>Tem um código de carga?</small>", {ext: `<input class="codein" value="${value}" aria-label="Código da carga" autocomplete="off" ${dis ? "disabled" : ""} style="${dis ? "background:#3B4043;color:#7A807D" : ""}"><button class="btn" ${dis ? "disabled" : `data-go="drv:1"`}>Ver carga</button>`})}
+    <div class="sheet withtabs" style="max-height:44%;padding-top:14px">${notice}
+      ${totem("Carteira", "", [["R$ 14,00", "disponível"], ["R$ 7,00", "em espera"]], "", "flat")}
+    </div>${tabs(0, "drv")}`;
+const drvLoad = (_status, totemHtml, body, acts) => `${routeMap(0)}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {})}
+    <div class="sheet">${totemHtml}${body}<div class="stack" style="margin-top:12px">${acts}</div></div>`;
+const wallet = (avail, held, notice, moves, acts) => page("Carteira", {back: "drv:0"}, `
+      ${totem("Disponível para saque", "", [[avail, held, "xl"]], "Saque mínimo de R$ 14,00", "flat")}${notice}
+      <div class="stack">${acts}</div>
+      <div class="gh">Movimentos</div>
+      <div class="card mv">${moves.map(m => it(`<div>${m[0]}<small>${m[1]}</small></div>`, `<b class="n">${m[2]}</b>`)).join("")}</div>`);
+const MOVES = [["Prêmio de carga concluída", "K7PM 4QXR 9TWD · libera 24/12", "+ R$ 7,00"], ["Prêmio de carga concluída", "H3WQ 8KLM 5RTA", "+ R$ 7,00"], ["Prêmio de carga concluída", "C9DP 2XVB 7NQE", "+ R$ 7,00"]];
+
+DRV.push(
+  {g: "Código", id: "cod-errado", k: "Código errado", r: () => drvHome("K7PM 4QXR 9TWB", ntc("Código não encontrado", "Confira as letras e os números. Depois de muitos erros seguidos, o app pausa por 15 minutos.", "err"))},
+  {g: "Código", id: "bloqueado", k: "Muitos erros", r: () => drvHome("", ntc("Muitos códigos errados", "Tente de novo às 15:10.", "err"), true)},
+  {g: "Código", id: "ja-usado", k: "Código já usado", r: () => drvHome("K7PM 4QXR 9TWD", ntc("Este código já foi usado", "Outro motorista pegou a carga. Peça um código novo ao embarcador.", "err"))},
+  {g: "Código", id: "ativa", k: "Já tem carga ativa", r: () => drvHome("M4TC 7WRK 2PDY", `${ntc("Você já tem uma carga ativa", "Conclua ou desista da carga K7PM 4QXR 9TWD para pegar outra.", "err")}<div class="stack" style="margin-bottom:4px"><button class="btn soft" data-go="drv:3">Ver carga ativa</button></div>`)},
+  {g: "Antes do rastreio", id: "ajuste", k: "Precisa de ajuste", r: () => drvLoad("São Paulo → Curitiba",
+      totem("Rastreamento precisa de ajuste", "", [["2 de 3", "itens prontos"], ["3,2 km", "até a coleta"]], "Sem isso, o rastreio para quando a tela apaga e a cobertura cai"),
+      `<div class="card cl" style="margin-top:12px">
+        ${it(`${ic("x", "no")}<div>Localização "Sempre"<small>Está como "Durante o uso"</small></div>`)}
+        ${it(`${ic("check", "yes")}<div>Localização precisa</div>`)}
+        ${it(`${ic("check", "yes")}<div>Economia de bateria desligada para o app</div>`)}
+      </div>`,
+      `<button class="btn">Abrir ajustes</button><button class="btn soft" data-go="drv:3">Já ajustei</button>`)},
+  {g: "Antes do rastreio", id: "corrigido", k: "Endereço corrigido", r: () => drvLoad("São Paulo → Curitiba",
+      totem("O embarcador corrigiu a entrega", "às 14:58", [["412 km", "distância"], ["R$ 7", "se concluir"]], "Confira antes de sair. Depois que o rastreio começa, os endereços ficam travados."),
+      `<div class="card" style="margin-top:12px">
+        ${it(`<div><b>Entrega</b><small class="strike">Rua XV de Novembro, 500 · Curitiba, PR</small><small style="color:var(--g);font-weight:600">Rua XV de Novembro, 950 · Curitiba, PR</small></div>`)}
+      </div>`,
+      `<button class="btn" data-go="drv:3">Entendi</button>`)},
+  {g: "Antes do rastreio", id: "desistir", k: "Desistir", r: () => dlg(DRV[3].r(), "Desistir da carga?",
+      `<p>Você sai desta carga e não recebe nada por ela. O embarcador recebe um código novo para outro motorista.</p>`,
+      `<button class="btn red" data-go="drv:0">Confirmar desistência</button><button class="btn soft" data-go="drv:3">Voltar</button>`)},
+  {g: "Antes do rastreio", id: "liberado", k: "Liberado pelo embarcador", r: () => drvLoad("encerrada para você",
+      totem("Você saiu desta carga", "às 15:05", [["R$ 0", "nesta carga", "q"], ["0", "cargas ativas"]], "O embarcador trocou de motorista. O código que você usou não vale mais."),
+      "", `<button class="btn" data-go="drv:0">Usar outro código</button>`)},
+  {g: "Antes do rastreio", id: "cancelada-drv", k: "Cancelada pelo embarcador", r: () => drvLoad("cancelada",
+      totem("Carga cancelada pelo embarcador", "às 15:05", [["R$ 0", "nesta carga", "q"], ["0", "cargas ativas"]], "Nenhum dinheiro foi movimentado. Você já pode pegar outra carga."),
+      "", `<button class="btn" data-go="drv:0">Usar outro código</button>`)},
+  {g: "Rastreio e canhoto", id: "offline-drv", pct: .70, k: "Sem internet", r: () => `${routeMap(70, {truck: true})}${SB()}
+    <header class="appbar"><div class="nav">${I.arrow}<div><b>Entrega</b><small>Rua XV de Novembro, 500 · Curitiba</small></div><div class="km">118<small>km</small></div></div></header>
+    <div class="toast" style="top:122px">${I.wifi}<span>Sem internet. Os pontos ficam guardados no celular e vão quando o sinal voltar.</span></div>
+    <div class="sheet">
+      ${totem(`<span class="live">Rastreio ligado</span>`, "K7PM 4QXR 9TWD", [["91%", "cobertura"], ["21:50", "último envio"], ["38", "guardados"]], "Sem internet não conta contra você. Só não desligue o celular.")}
+      ${segs(3)}
+    </div>`},
+  {g: "Rastreio e canhoto", id: "longe", pct: .90, k: "Longe do destino", r: () => `${routeMap(90, {truck: true})}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {})}
+    <div class="sheet">
+      ${totem("Ainda longe do destino", "", [["4,8 km", "do destino"], ["2 km", "limite da foto"]], "O rastreio continua até a foto do canhoto")}
+      ${ntc("A foto precisa ser tirada a até 2 km do destino.", "Chegue mais perto da entrega para fotografar.", "err")}
+      <div class="stack"><button class="btn" disabled>${I.cam} Fotografar canhoto</button></div>
+    </div>`},
+  {g: "Rastreio e canhoto", id: "sem-camera", pct: .98, k: "Câmera bloqueada", r: () => `${routeMap(98, {truck: true})}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {})}
+    <div class="sheet">
+      ${totem("Entregou? Envie o canhoto.", "", [["0,6 km", "do destino"], ["2 km", "limite da foto"]])}
+      ${ntc("Câmera sem permissão", "Para enviar o canhoto, permita o uso da câmera nos ajustes do celular.", "err")}
+      <div class="stack"><button class="btn">Abrir ajustes</button></div>
+    </div>`},
+  {g: "Rastreio e canhoto", id: "recusada", pct: .98, k: "Foto recusada", r: () => `${routeMap(98, {truck: true})}${SB()}${AB("Canhoto", {back: "drv:5", right: "K7PM 4QXR 9TWD"})}
+    <div class="sheet">
+      <div class="card" style="margin-top:14px"><div class="thumb" style="filter:blur(1.5px)"><span>Foto de 21:47</span></div></div>
+      ${ntc("A foto não foi aceita. Tire outra.", "O canhoto precisa aparecer inteiro, com assinatura e data legíveis.", "err")}
+      <div class="stack"><button class="btn" data-go="drv:6">${I.cam} Tirar outra foto</button></div>
+    </div>`},
+  {g: "Rastreio e canhoto", id: "fila", k: "Canhoto na fila", r: () => `${routeMap(100)}${SB()}${AB('São Paulo → Curitiba<small class="n" style="font-size:13px;letter-spacing:.08em">K7PM 4QXR 9TWD</small>', {})}
+    <div class="sheet">
+      ${totem("Canhoto salvo no celular", "", [["21:48", "horário da foto"], ["1", "na fila"], ["38", "pontos guardados"]], "O horário da foto é o fim oficial da carga, mesmo que o envio atrase")}
+      ${ntc("Enviamos quando houver sinal", "Pode fechar o app. Não apague o app nem saia da conta antes do envio.")}
+      <div class="stack"><button class="btn sim" data-go="drv:7">Simular: sinal voltou</button></div>
+    </div>`},
+  {g: "Resultado", id: "encerrada-emb", k: "Encerrada pelo embarcador", r: () => drvLoad("concluída",
+      totem("O embarcador confirmou a entrega", "às 21:30", [["R$ 7,00", "seu prêmio"], ["94%", "cobertura"], ["24/12", "libera saque"]], "A cobertura passou de 70%. O prêmio é seu mesmo sem a foto do canhoto."),
+      "", `<button class="btn" data-go="drv:8">Ver carteira</button>`)},
+  {g: "Resultado", id: "cob-baixa-drv", k: "Cobertura baixa", r: () => drvLoad("encerrada",
+      totem("Carga encerrada sem prêmio", "canhoto às 21:48", [["58%", "cobertura"], ["70%", "mínimo"], ["R$ 0", "prêmio", "q"]], "Faltou rastreio com o caminhão andando: celular desligado, app fechado ou sem permissão"),
+      `<div class="card" style="margin-top:12px">${it(`${I.clock}<div>BR-116, km 300 a 388<small>1 h 50 em movimento sem nenhum ponto</small></div>`)}${it(`${I.clock}<div>Régis Bittencourt, perto de Miracatu<small>48 min em movimento sem nenhum ponto</small></div>`)}</div>`,
+      `<button class="btn soft" data-go="drv:0">Voltar ao início</button>`)},
+  {g: "Resultado", id: "nao-comprovada-drv", k: "Entrega não comprovada", r: () => drvLoad("encerrada",
+      totem("Entrega não comprovada", "96 h de rastreio", [["96 h", "prazo"], ["—", "canhoto", "q"], ["R$ 0", "prêmio", "q"]], "Nenhum canhoto foi enviado e o embarcador não confirmou a entrega no prazo"),
+      "", `<button class="btn soft" data-go="drv:0">Voltar ao início</button>`)},
+  {g: "Carteira", id: "saque-email", k: "Falta confirmar e-mail", r: () => wallet("R$ 14,00", "R$ 7,00 em espera · libera 24/12",
+      ntc("Para sacar, confirme o seu e-mail em Minha conta.", "Mandamos um link para e•••@gmail.com."), MOVES,
+      `<button class="btn" data-go="${at("acc", "conta")}">Ir para Minha conta</button>`)},
+  {g: "Carteira", id: "chave", k: "CPF e chave Pix", r: () => page("Chave Pix", {back: "drv:8"}, `
+      ${ntc("Só no primeiro saque", "Um CPF por conta. A chave Pix precisa ser do mesmo CPF.")}
+      ${fld("CPF", "123.456.789-09")}
+      <div class="fld"><span style="display:block;font-size:13px;font-weight:600;color:var(--mut);margin-bottom:6px">Tipo de chave</span>
+        <div class="card" style="margin:0">${["CPF", "E-mail", "Telefone", "Chave aleatória"].map((t, i) => it(`<span class="radio${i === 0 ? " on" : ""}"></span><div>${t}</div>`)).join("")}</div></div>
+      ${fld("Chave Pix", "123.456.789-09", {focus: true})}
+      ${fld("Senha da conta", "••••••••", {type: "password", hint: "Para proteger o seu dinheiro"})}
+      <div class="stack"><button class="btn" data-go="${at("drv", "saque")}">Salvar chave Pix</button></div>`)},
+  {g: "Carteira", id: "saque", k: "Confirmar saque", r: () => dlg(DRV[8].r(), "Sacar R$ 14,00?",
+      `<div class="card"><div class="kv"><span>Saque</span><b>R$ 14,00</b></div><div class="kv"><span>Taxa do Pix</span><b>− R$ 0,15</b></div><div class="kv"><span style="color:var(--g);font-weight:700">Você recebe</span><b class="n" style="font-size:24px">R$ 13,85</b></div></div><p>Chave CPF ***.456.789-** · o Pix cai em até alguns minutos.</p>`,
+      `<button class="btn" data-go="${at("drv", "saque-proc")}">Confirmar saque</button><button class="btn soft" data-go="drv:8">Voltar</button>`)},
+  {g: "Carteira", id: "saque-proc", k: "Saque enviado", r: () => wallet("R$ 0,00", "R$ 7,00 em espera · libera 24/12",
+      ntc("Saque em processamento", "R$ 13,85 para a chave CPF ***.456.789-**.", "ok"),
+      [["Saque em processamento", "Chave CPF · hoje 15:20", "− R$ 14,00"], ...MOVES], `<button class="btn sim" data-go="${at("drv", "saque-falhou")}">Simular: Pix falhou</button>`)},
+  {g: "Carteira", id: "saque-falhou", k: "Saque não concluído", r: () => wallet("R$ 14,00", "R$ 7,00 em espera · libera 24/12",
+      ntc("Saque não concluído", "O Pix falhou e os R$ 14,00 voltaram inteiros para o seu saldo. Confira a chave Pix.", "err"),
+      [["Valor devolvido: o Pix falhou", "hoje 15:24", "+ R$ 14,00"], ["Saque não concluído", "Chave CPF · hoje 15:20", "− R$ 14,00"], ...MOVES],
+      `<button class="btn" data-go="${at("drv", "chave")}">Trocar chave Pix</button>`)}
+);
+
+/* ---------- conta (os dois perfis) ---------- */
+const ACC = [
+  {g: "Entrar e cadastro", id: "login", k: "Entrar", r: () => page("Rastreio Fácil<small>Rastreio de cargas por código</small>", {}, `
+      <div class="brandhero"><p>Entre com o seu e-mail e senha.</p></div>
+      ${fld("E-mail", "ricardo@exemplo.com", {type: "email"})}
+      ${fld("Senha", "••••••••", {type: "password"})}
+      <div class="stack"><button class="btn" data-go="drv:0">Entrar</button></div>
+      <div class="links"><button class="lk" data-go="${at("acc", "esqueci")}">Esqueci a senha</button><button class="lk" data-go="${at("acc", "signup")}">Criar conta</button></div>`)},
+  {g: "Entrar e cadastro", id: "login-erro", k: "Senha incorreta", r: () => page("Rastreio Fácil<small>Rastreio de cargas por código</small>", {}, `
+      ${ntc("E-mail ou senha incorretos.", "Confira e tente de novo.", "err")}
+      ${fld("E-mail", "ricardo@exemplo.com", {type: "email"})}
+      ${fld("Senha", "••••••", {type: "password", bad: true, hint: "Confira a senha."})}
+      <div class="stack"><button class="btn" data-go="${at("acc", "login-bloq")}">Entrar</button></div>
+      <div class="links"><button class="lk" data-go="${at("acc", "esqueci")}">Esqueci a senha</button><button class="lk" data-go="${at("acc", "signup")}">Criar conta</button></div>`)},
+  {g: "Entrar e cadastro", id: "login-bloq", k: "Muitas tentativas", r: () => page("Rastreio Fácil<small>Rastreio de cargas por código</small>", {}, `
+      ${ntc("Muitas tentativas", "Espere 4:52 para tentar de novo, ou troque a senha.", "err")}
+      ${fld("E-mail", "ricardo@exemplo.com", {type: "email"})}
+      ${fld("Senha", "", {type: "password", dis: true})}
+      <div class="stack"><button class="btn" disabled>Entrar</button></div>
+      <div class="links"><button class="lk" data-go="${at("acc", "esqueci")}">Esqueci a senha</button></div>`)},
+  {g: "Entrar e cadastro", id: "signup", k: "Criar conta", r: () => page("Criar conta", {back: at("acc", "login")}, `
+      <div class="gh" style="padding-top:2px">Tipo de conta</div>
+      <div class="card">
+        ${it(`<span class="radio"></span><div><b>Sou embarcador</b><small>Mando cargas e acompanho pelo site</small></div>`)}
+        ${it(`<span class="radio on"></span><div><b>Sou motorista</b><small>Transporto e uso o app no celular</small></div>`, "", "", "sel")}
+      </div>
+      <p class="note" style="padding-bottom:12px">Uma conta tem um tipo só. Para usar os dois, crie outra conta com outro e-mail.</p>
+      ${fld("E-mail", "ricardo@exemplo.com", {type: "email"})}
+      ${fld("Senha", "••••••••••", {type: "password", hint: "Pelo menos 10 caracteres"})}
+      <div class="chk"><i>${I.check}</i><span>Li e aceito os <u data-go="${at("acc", "termos")}">termos de uso e a política de privacidade</u></span></div>
+      <div class="stack"><button class="btn" data-go="drv:0">Criar conta</button></div>`)},
+  {g: "Entrar e cadastro", id: "termos", k: "Termos e privacidade", r: () => page("Termos e privacidade", {back: at("acc", "signup")}, `
+      <div class="legal">
+        <h4>O serviço</h4><p>O embarcador paga R$ 15 por carga. O motorista ganha R$ 7 se concluir a carga com o canhoto e rastreio de 70% ou mais.</p>
+        <h4>Localização</h4><p>Só durante uma carga ativa. Quem vê é o embarcador daquela carga, enquanto ela está em rastreio. Os pontos são apagados após 90 dias.</p>
+        <h4>Crédito e saque</h4><p>Crédito do embarcador não expira e não pode ser sacado. O motorista saca a partir de R$ 14, 7 dias após a conclusão.</p>
+        <h4>Excluir a conta</h4><p>Apagamos e-mail e senha. Registros de pagamento ficam pelo prazo da lei, sem o seu nome.</p>
+        <p style="margin-top:14px;color:var(--mut)">Versão de exemplo. O texto final depende da consulta jurídica.</p>
+      </div>`)},
+  {g: "Senha", id: "esqueci", k: "Esqueci a senha", r: () => page("Esqueci a senha", {back: at("acc", "login")}, `
+      <div class="brandhero" style="padding-bottom:12px"><p>Mandamos um link para criar uma senha nova.</p></div>
+      ${fld("E-mail", "ricardo@exemplo.com", {type: "email", focus: true})}
+      <div class="stack"><button class="btn" data-go="${at("acc", "link-enviado")}">Enviar link</button></div>`)},
+  {g: "Senha", id: "link-enviado", k: "Link enviado", r: () => page("Esqueci a senha", {back: at("acc", "login")}, `
+      ${ntc("Confira o seu e-mail", "Se existir uma conta com r•••@exemplo.com, o link chega em alguns minutos. Veja também o spam.", "ok")}
+      ${fld("E-mail", "ricardo@exemplo.com", {type: "email"})}
+      <div class="stack"><button class="btn soft">Enviar de novo</button><button class="btn sim" data-go="${at("acc", "nova-senha")}">Simular: abrir o link</button></div>`)},
+  {g: "Senha", id: "nova-senha", k: "Nova senha", r: () => page("Nova senha", {}, `
+      <div class="brandhero" style="padding-bottom:12px"><p>Conta r•••@exemplo.com. Ao salvar, você sai dos outros aparelhos.</p></div>
+      ${fld("Nova senha", "••••••••••", {type: "password", focus: true, hint: "Pelo menos 10 caracteres"})}
+      <div class="stack"><button class="btn" data-go="drv:0">Salvar nova senha</button></div>`)},
+  {g: "E-mail", id: "confirmar", k: "Confirmar e-mail", r: () => page("Confirmar e-mail", {}, `
+      <div class="lead"><span class="tile">${I.shield}</span><div><h3>r•••@exemplo.com</h3><p>Confirmar libera o saque da carteira.</p></div></div>
+      ${ntc("Foi você?", "Só confirme se foi você quem criou uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta página.")}
+      <div class="stack"><button class="btn" data-go="${at("acc", "confirmado")}">Confirmar e-mail</button></div>`)},
+  {g: "E-mail", id: "confirmado", k: "E-mail confirmado", r: () => page("Confirmar e-mail", {}, `
+      <div class="lead"><span class="tile ok">${I.check}</span><div><h3>E-mail confirmado</h3><p>r•••@exemplo.com</p></div></div>
+      ${ntc("Pronto", "O e-mail deste link foi confirmado. Você já pode voltar ao app.", "ok")}
+      <div class="stack"><button class="btn" data-go="${at("acc", "conta")}">Voltar ao app</button></div>`)},
+  {g: "Minha conta", id: "conta", k: "Minha conta", r: () => page("Minha conta", {}, `
+      <div class="card">
+        <div class="kv"><span>E-mail</span><b>ricardo@exemplo.com</b></div>
+        <div class="kv"><span>Tipo de conta</span><b>Motorista</b></div>
+        <div class="kv"><span>Confirmação do e-mail</span><b>${chip("Pendente")}</b></div>
+      </div>
+      <div class="stack"><button class="btn soft" data-go="${at("acc", "confirmar")}">Enviar link de confirmação</button></div>
+      <div class="card" style="margin-top:12px">
+        ${it(`${I.shield}<div>Termos de uso e privacidade</div>`, "", at("acc", "termos"))}
+        ${it(`${I.user}<div>Sair da conta<small>Sai do rastreio e apaga do celular o que ainda não foi enviado</small></div>`, "", at("acc", "login"))}
+      </div>
+      <div class="danger"><button class="btn out" data-go="${at("acc", "excluir")}">Excluir conta</button></div>`, "withtabs", tabs(2, "drv"))},
+  {g: "Minha conta", id: "excluir", k: "Excluir conta", r: () => page("Excluir conta", {back: at("acc", "conta")}, `
+      <div class="legal" style="padding-bottom:12px"><p><b>Ao excluir a conta:</b></p>
+        <p>• Apagamos o seu e-mail e a sua senha, e você sai do Rastreio Fácil em todos os aparelhos.</p>
+        <p>• As cargas e os registros de pagamento ficam guardados pelo prazo da lei, ligados a um código interno, e não ao seu nome.</p>
+        <p>• Não dá para desfazer. O seu e-mail fica livre para criar uma conta nova.</p></div>
+      ${fld("Para confirmar, digite a sua senha", "••••••••", {type: "password"})}
+      <div class="stack"><button class="btn red" data-go="${at("acc", "excluida")}">Excluir conta</button></div>
+      <div class="stack" style="margin-top:10px"><button class="btn sim" data-go="${at("acc", "excluir-ativa")}">Simular: com carga em andamento</button></div>`)},
+  {g: "Minha conta", id: "excluir-ativa", k: "Excluir com carga ativa", r: () => page("Excluir conta", {back: at("acc", "conta")}, `
+      ${ntc("Você tem uma carga em rastreio", "Envie o canhoto para concluir a carga. Sem canhoto, ela termina sozinha em até 96 horas de rastreio, e você não recebe o prêmio. Depois, tente de novo.", "err")}
+      <div class="card">${it(`<div><span class="cd">K7PM 4QXR 9TWD</span><b style="display:block">São Paulo → Curitiba</b></div>`, chip("Em rastreio", "live"), "drv:4")}</div>
+      <div class="stack"><button class="btn soft" data-go="drv:4">Ver carga</button></div>`)},
+  {g: "Minha conta", id: "excluida", k: "Conta excluída", r: () => page("Rastreio Fácil<small>Rastreio de cargas por código</small>", {}, `
+      ${ntc("Sua conta foi excluída.", "Mandamos um e-mail de confirmação.", "ok")}
+      ${fld("E-mail", "", {type: "email", ph: "seu@email.com"})}
+      ${fld("Senha", "", {type: "password"})}
+      <div class="stack"><button class="btn" disabled>Entrar</button></div>
+      <div class="links"><button class="lk" data-go="${at("acc", "signup")}">Criar conta</button></div>`)}
+];
+
+/* ---------- site: outros estados ---------- */
+WEB.push(
+  {g: "Conta", id: "w-login", k: "Entrar", r: () => `<div class="dh"><div class="brand">Rastreio Fácil</div></div>
+    <div class="dlogin"><div class="box"><h1>Entrar</h1><p>Embarcador: crie cargas e acompanhe pelo mapa.</p>
+      <label for="wl-e">E-mail</label><input id="wl-e" class="inp" value="compras@alvorada.com.br">
+      <label for="wl-s">Senha</label><input id="wl-s" class="inp" type="password" value="••••••••••">
+      <button class="btn" data-go="web:0" style="margin-top:18px">Entrar</button>
+      <div class="links" style="padding:8px 0 0"><button class="lk">Esqueci a senha</button><button class="lk">Criar conta</button></div></div></div>`},
+  {g: "Pagamento", id: "w-credito", k: "Pagar com crédito", r: () => `${dhead()}<div class="dside form"><h1>Nova carga</h1>
+      <label for="w-col2">Coleta</label><input id="w-col2" class="inp" value="Av. Paulista, 1000 · São Paulo, SP">
+      <label for="w-ent2">Entrega</label><input id="w-ent2" class="inp" value="Rua XV de Novembro, 500 · Curitiba, PR">
+      <div class="sum"><div class="pr"><b>Rastreio da carga</b><span class="n">R$ 15,00</span></div>
+        <div class="ln"><span>Crédito disponível</span><b>R$ 30,00</b></div><div class="ln"><span>Crédito depois desta carga</span><b>R$ 15,00</b></div><div class="ln"><span>Taxa do Pix</span><b>não tem</b></div></div>
+      <button class="btn" data-go="web:3">Pagar com crédito</button><button class="btn soft" style="margin-top:10px" data-go="web:2">Pagar R$ 15,15 com Pix</button></div>
+    ${deskMap(0, "São Paulo", "Curitiba")}`},
+  {g: "Pagamento", id: "w-pix-vencido", k: "Pix vencido", r: () => `${dhead()}<div class="dside form"><h1>Pix vencido</h1>
+      ${segs(0)}
+      ${ntc("O Pix venceu. Crie uma nova carga.", "Passaram 30 minutos sem pagamento. Nada foi cobrado. Se o pagamento chegar depois, vira crédito.", "err").replace('class="ntc', 'style="margin:12px 0" class="ntc')}
+      <button class="btn" data-go="web:1">Criar nova carga</button></div>
+    ${deskMap(0, "São Paulo", "Curitiba")}`},
+  {g: "Durante e depois", id: "w-encerrar", k: "Encerrar carga", r: () => `${WEB[0].r()}<div class="dmodal"><div class="box" role="dialog" aria-label="Encerrar a carga?">
+      <h2>Encerrar a carga K7PM 4QXR 9TWD?</h2><p>Confirma que a carga chegou, mesmo sem a foto do canhoto. Use se o endereço estava impreciso ou o motorista não conseguiu enviar a foto.</p><p>O motorista continua sendo avaliado pela cobertura do rastreio. Só vale durante o rastreio.</p>
+      <div class="acts"><button class="dbtn line" data-go="web:0">Voltar</button><button class="dbtn" data-go="${at("web", "w-cob")}">Confirmar encerramento</button></div></div></div>`},
+  {g: "Durante e depois", id: "w-cob", k: "Cobertura baixa", r: () => `${dhead()}${list(0)}${deskMap(100, "São Paulo", "Curitiba")}
+    ${dtotem("K7PM 4QXR 9TWD", "Curitiba", [["Cobertura", "58%"], ["Mínimo", "70%"], ["Ao motorista", "R$ 0", "q"]], "Encerrada com cobertura baixa · não gera crédito")}
+    <div class="dcard"><span class="cd">K7PM 4QXR 9TWD</span><div class="rt">São Paulo → Curitiba</div><div class="st">Ricardo · encerrada com cobertura baixa</div>
+      <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">Faltou rastreio em trechos com o caminhão andando. Não há reembolso por falha de rastreio.</p>
+      <div class="dacts"><button class="dbtn soft">Baixar canhoto</button><button class="dbtn soft" data-go="${at("web", "w-hist")}">Ver histórico</button></div></div>`},
+  {g: "Abas", id: "w-hist", k: "Histórico", r: () => `${dhead(1)}<div class="dfull"><h1>Histórico</h1><p class="sub">Todas as cargas da conta, da mais recente</p>
+      <div class="tbl"><div class="tr th"><span>Código</span><span>Rota</span><span>Motorista</span><span>Resultado</span><span class="r" style="font-family:inherit;font-size:12px">Valor</span></div>
+      ${[["Q9FV 1ZJM 6SKB", "Limeira → Piracicaba", "Juliana · 14/12", chip("Concluída", "ok"), "R$ 15"], ["H3WQ 8KLM 5RTA", "Campinas → Santos", "Anderson · 11/12", chip("Cobertura baixa", "err"), "R$ 15"], ["C9DP 2XVB 7NQE", "São Paulo → Bauru", "— · 09/12", chip("Cancelada"), "crédito"], ["T5LM 3RWE 8YUA", "Guarulhos → Taubaté", "— · 02/12", chip("Pix vencido"), "R$ 0"], ["W8KD 4PQZ 1MAC", "Osasco → Jundiaí", "— · 28/11", chip("Código vencido"), "crédito"], ["N7QR 5TGB 3HJS", "Santos → Cubatão", "Paulo · 25/11", chip("Não comprovada", "err"), "R$ 15"]].map(r => `<div class="tr"><span class="cd">${r[0]}</span><b>${r[1]}</b><span>${r[2]}</span><span>${r[3]}</span><span class="r">${r[4]}</span></div>`).join("")}
+      </div></div>`},
+  {g: "Abas", id: "w-cred", k: "Créditos", r: () => `${dhead(2)}<div class="dfull"><h1>Créditos</h1><p class="sub">Nascem de carga cancelada ou de código vencido sem uso</p>
+      <div class="dgrid"><div><div class="dtot"><span>Crédito disponível</span><b>R$ 30,00</b><p>Não expira. Não pode ser sacado. Só paga novas cargas.</p></div><button class="btn" data-go="${at("web", "w-credito")}">Nova carga com crédito</button></div>
+      <div class="tbl t3"><div class="tr th"><span>Data</span><span>Movimento</span><span class="r" style="font-family:inherit;font-size:12px">Valor</span></div>
+      ${[["14/12", "Carga paga com crédito · Q9FV 1ZJM 6SKB", "− R$ 15,00"], ["09/12", "Carga cancelada · C9DP 2XVB 7NQE", "+ R$ 15,00"], ["28/11", "Código vencido sem uso · W8KD 4PQZ 1MAC", "+ R$ 15,00"], ["20/11", "Carga cancelada · J6TB 9XNE 2QWL", "+ R$ 15,00"]].map(r => `<div class="tr"><span>${r[0]}</span><span>${r[1]}</span><span class="r">${r[2]}</span></div>`).join("")}
+      </div></div></div>`},
+  {g: "Abas", id: "w-conta", k: "Minha conta", r: () => `${dhead(3)}<div class="dfull" style="max-width:620px"><h1>Minha conta</h1><p class="sub">Transportes Alvorada</p>
+      <div class="tbl t3"><div class="tr"><span style="color:var(--mut)">E-mail</span><b>compras@alvorada.com.br</b><span></span></div><div class="tr"><span style="color:var(--mut)">Tipo de conta</span><b>Embarcador</b><span></span></div><div class="tr"><span style="color:var(--mut)">E-mail</span><span>${chip("Confirmado", "ok")}</span><span></span></div></div>
+      <div class="dacts" style="border:0"><button class="dbtn soft">Termos e privacidade</button><button class="dbtn soft" data-go="${at("web", "w-login")}">Sair</button><button class="dend">Excluir conta</button></div></div>`}
+);
+
+const F = {ship:{steps:SHIP, i:0, el:document.getElementById("scr-ship"), rail:document.getElementById("rail-ship")},
+           drv:{steps:DRV, i:0, el:document.getElementById("scr-drv"), rail:document.getElementById("rail-drv")},
+           acc:{steps:ACC, i:0, el:document.getElementById("scr-acc"), rail:document.getElementById("rail-acc")},
+           web:{steps:WEB, i:0, el:document.getElementById("scr-web"), rail:document.getElementById("rail-web")}};
+const PCT = {ship:{7:.62, 8:.70}, drv:{4:.62, 5:.98}, web:{0:.62, 4:.70}, acc:{}};
+
+function draw(name){
+  const f = F[name];
+  f.el.innerHTML = f.steps[f.i].r();
+  let last = null;
+  f.rail.innerHTML = f.steps.map((s,j)=>{ const g = s.g || "Fluxo principal"; const head = g !== last ? `<span class="rg">${g}</span>` : ""; last = g;
+    return `${head}<button data-go="${name}:${j}" ${j===f.i?'aria-current="step"':""}>${j+1}. ${s.k}</button>`; }).join("");
+  const rt = f.el.querySelector("#rt"), trk = f.el.querySelector("#trk");
+  if (rt && trk){
+    const p = rt.getPointAtLength(rt.getTotalLength() * (PCT[name][f.i] ?? f.steps[f.i].pct ?? .62));
+    trk.setAttribute("transform", `translate(${p.x} ${p.y})`);
+  }
+  window.claude?.hot?.snapshot?.(() => ({ship:F.ship.i, drv:F.drv.i, acc:F.acc.i, web:F.web.i}));
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button,[data-go]"); if (!b) return;
+  if (b.dataset.go){ const [n, j] = b.dataset.go.split(":"); F[n].i = +j; draw(n); return; }
+  if (b.hasAttribute("data-copy")){ const h = b.innerHTML; b.textContent = "Copiado"; setTimeout(()=>{ b.innerHTML = h; }, 1300); }
+});
+
+const wrap = document.getElementById("dwrap"), desk = document.getElementById("scr-web");
+new ResizeObserver(() => { desk.style.transform = `scale(${wrap.clientWidth / 1440})`; }).observe(wrap);
+
+function start(d){
+  for (const n of ["ship","drv","acc","web"]) if (typeof d?.[n] === "number") F[n].i = Math.min(d[n], F[n].steps.length - 1);
+  draw("ship"); draw("drv"); draw("acc"); draw("web");
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

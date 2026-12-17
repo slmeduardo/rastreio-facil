@@ -11,3 +11,13 @@ dist
 .DS_Store
 ios
 android
+
+# Impeccable: local engine launcher and scratch output (surface briefs stay tracked)
+.claude/skills/impeccable/scripts/impeccable
+.claude/skills/impeccable/scripts/engine-checksums.txt
+.impeccable/mocks
+.impeccable/questions
+.impeccable/review
+apps/mobile/.impeccable/mocks
+apps/mobile/.impeccable/questions
+apps/mobile/.impeccable/review

@@ -1,6 +1,9 @@
 import type { PixProviderName } from "../config/env.js";
 
-/** Description of every charge; each adapter sends it, so callers cannot put personal data in it. */
+/**
+ * Description of every charge; each adapter sends it, so callers cannot put personal data in it.
+ * @public The simulated provider does not send it; the real one will.
+ */
 export const PIX_CHARGE_DESCRIPTION = "Rastreio Fácil - carga";
 
 export interface PixChargeRequest {

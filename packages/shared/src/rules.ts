@@ -1,5 +1,5 @@
 /**
- * Business constants from REGRAS_DE_NEGOCIO.md.
+ * Business constants from docs/product/business-rules.md.
  * Money is always stored as integer cents to avoid floating point errors.
  *
  * Prices here are DEFAULTS for new loads. Each load must persist its own

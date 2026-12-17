@@ -18,7 +18,7 @@ export type LocalDataCleaner = {
 };
 
 /**
- * Everything of the account kept on the device (STACK.md, "Aparelho" in the deletion inventory).
+ * Everything of the account kept on the device (docs/architecture/auth.md, "Aparelho" in the deletion inventory).
  * Static on purpose: every plan that stores account data on the device adds its line here, with a
  * scope (and `stop` if it collects in the background), and in local-data-coverage.test.ts.
  */

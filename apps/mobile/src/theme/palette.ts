@@ -35,5 +35,3 @@ export const palette = {
   /** Shadow color for what floats over the map. */
   shadow: "#000000",
 } as const;
-
-export type PaletteColor = (typeof palette)[keyof typeof palette];

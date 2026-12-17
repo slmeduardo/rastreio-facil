@@ -26,7 +26,7 @@ describe("Button", () => {
     await render(<Button label="Pagar" busy busyLabel="Gerando o Pix…" onPress={onPress} />);
     const button = screen.getByRole("button", { name: "Gerando o Pix…" });
     expect(button).toBeDisabled();
-    fireEvent.press(button);
+    await fireEvent.press(button);
     expect(onPress).not.toHaveBeenCalled();
   });
 });
