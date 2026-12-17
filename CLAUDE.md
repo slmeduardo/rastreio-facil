@@ -65,5 +65,11 @@ O app lê `EXPO_PUBLIC_API_URL` de `apps/mobile/.env.local`. No celular é o IP 
 
 ## Como o trabalho anda
 
-`/parte NN` executa uma parte do roadmap com os agentes de `.claude/agents/`. Quando usar cada skill de
+- **Claude (Opus 5.5, high)** planeja, decide, revisa e commita. **OpenCode** escreve o código e os testes.
+- No Claude, todo código de `apps/`, `packages/` e `scripts/` vai por `delegate_task` para o OpenCode, dentro ou
+  fora de uma parte, como a skill `/parte` descreve. Você só faz correção de poucas linhas, docs e configuração.
+- No OpenCode, implemente a tarefa você mesmo, seguindo o agente de `.opencode/agents/` que ela citar.
+- O modelo e as travas do OpenCode ficam em `opencode.jsonc`.
+
+`/parte NN` executa uma parte do roadmap. Quando usar cada skill de
 design: `.claude/skills/SOURCES.md`.

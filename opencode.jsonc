@@ -1,0 +1,54 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // The only place that names the model that writes the code. See docs/decisions/0045.
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "default_agent": "build",
+
+  // Policies, not permissions: T3 Code runs agents with full access, which overrides permissions.
+  // The last match wins. An "allow" only lifts an earlier "deny".
+  "policies": [
+    // Only the subscription: no pay-as-you-go and no free model that may train on the code.
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "opencode-go", "effect": "allow" },
+
+    // Real secrets and anything outside the checkout.
+    { "action": "tool.use", "resource": "read:*.env", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.env.*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.env.example", "effect": "allow" },
+    { "action": "tool.use", "resource": "edit:*.env", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.env.*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.env.example", "effect": "allow" },
+    { "action": "tool.use", "resource": "external_directory:*", "effect": "deny" },
+
+    // Git is read-only: the orchestrator commits, and the checkout may hold its work.
+    { "action": "tool.use", "resource": "shell:git *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git status *", "effect": "allow" },
+    { "action": "tool.use", "resource": "shell:git diff *", "effect": "allow" },
+    { "action": "tool.use", "resource": "shell:git log *", "effect": "allow" },
+    { "action": "tool.use", "resource": "shell:git show *", "effect": "allow" },
+    { "action": "tool.use", "resource": "shell:git ls-files *", "effect": "allow" },
+    { "action": "tool.use", "resource": "shell:git grep *", "effect": "allow" },
+    { "action": "tool.use", "resource": "shell:gh *", "effect": "deny" },
+
+    // Database, servers and dependencies belong to the orchestrator (one at a time, 8 GB of RAM).
+    { "action": "tool.use", "resource": "shell:docker *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm db:up*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm db:down*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm db:migrate*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm test:db*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm dev:*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm web*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm add *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm * add *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm remove *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm install *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pnpm dlx *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:npm *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:npx *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:rm -rf *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" },
+
+    // The orchestrator's own skill.
+    { "action": "skill.use", "resource": "parte", "effect": "deny" }
+  ]
+}

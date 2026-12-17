@@ -49,7 +49,8 @@ apps/mobile       app do motorista e site do embarcador, em Expo
 packages/shared   regras, contratos e formatação usados pelos dois
 docs/             a documentação, organizada por pergunta
 scripts/          checagens do repositório
-.claude/          agentes e skills do Claude Code
+.claude/          agentes que planejam e revisam, e as skills (Claude Code)
+.opencode/        agentes que escrevem o código (OpenCode)
 ```
 
 ## Como o trabalho anda

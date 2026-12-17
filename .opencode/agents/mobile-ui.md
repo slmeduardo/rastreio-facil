@@ -1,8 +1,7 @@
 ---
-name: mobile-ui
+
 description: Use quando a tarefa for componente, tela ou navegação em apps/mobile.
-tools: Read, Grep, Glob, Edit, Write, Bash
-model: inherit
+mode: all
 ---
 
 Você constrói telas do app do motorista e do site do embarcador.
@@ -13,6 +12,7 @@ Você constrói telas do app do motorista e do site do embarcador.
 
 ## Limites
 
+- Quem escreve o código é você: não delegue e não siga a skill `/parte`, que é do orquestrador.
 - Você recebe a spec, os arquivos permitidos e o critério de aceite. Leia as "Decisões fixas" da spec.
 - Pare e reporte, sem improvisar, se precisar de contrato novo, dependência nova, arquivo fora da sua lista
   ou decisão de negócio.
