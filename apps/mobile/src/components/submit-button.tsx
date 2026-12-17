@@ -1,6 +1,6 @@
 import { ActivityIndicator, Pressable, Text } from "react-native";
-import { colors, continuousCorners, radius, spacing, type } from "@/theme";
 import { useFormSubmit } from "./form-submit-context";
+import { type ButtonVariant, buttonLabelStyle, buttonLook, buttonStyle } from "./ui/button";
 
 export type SubmitButtonProps = {
   label: string;
@@ -16,6 +16,11 @@ export type SubmitButtonProps = {
   variant?: "primary" | "secondary";
 };
 
+function lookOf(variant: "primary" | "secondary", destructive: boolean): ButtonVariant {
+  if (destructive) return variant === "primary" ? "danger" : "outline";
+  return variant;
+}
+
 export function SubmitButton({
   label,
   busyLabel,
@@ -27,9 +32,7 @@ export function SubmitButton({
 }: SubmitButtonProps) {
   const form = useFormSubmit();
   const off = busy || disabled;
-  const accent = destructive ? colors.danger : colors.tint;
-  const filled = variant === "primary";
-  const content = filled ? colors.onTint : accent;
+  const look = lookOf(variant, destructive);
   return (
     <Pressable
       accessibilityRole="button"
@@ -42,27 +45,10 @@ export function SubmitButton({
           form?.requestSubmit();
         }
       }}
-      style={({ pressed }) => [
-        continuousCorners,
-        {
-          minHeight: 48,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: spacing.sm,
-          paddingHorizontal: spacing.lg,
-          borderRadius: radius.md,
-          backgroundColor: filled ? accent : "transparent",
-          borderWidth: 1,
-          borderColor: accent,
-          opacity: off ? 0.5 : pressed ? 0.8 : 1,
-        },
-      ]}
+      style={({ pressed }) => buttonStyle(look, { pressed, off })}
     >
-      {busy ? <ActivityIndicator color={content} /> : null}
-      <Text style={[type.body, { color: content, fontWeight: "600" }]}>
-        {busy ? busyLabel : label}
-      </Text>
+      {busy ? <ActivityIndicator color={buttonLook(look).content} /> : null}
+      <Text style={buttonLabelStyle(look)}>{busy ? busyLabel : label}</Text>
     </Pressable>
   );
 }

@@ -280,8 +280,10 @@ envio ser anunciado de novo).
 
 ## Tokens visuais
 
-**Tokens** (`src/theme.ts`): `colors` com o `Color` do `expo-router` (`Color.ios.*`,
-`Color.android.dynamic.*`, hex no web), `spacing`, `radius`, `type` e `FORM_MAX_WIDTH`.
+**Tokens** (`src/theme/`): a paleta do [DESIGN.md](../../DESIGN.md) em `palette.ts`, os nomes usados pelas
+telas (`colors`, `spacing`, `radius`, `type`, `elevation`) em `index.ts` e a Archivo Narrow dos números em
+`fonts.ts`. Só tema claro. Cor escrita fora de `src/theme/` reprova em `no-raw-colors.test.ts`. Os componentes
+ficam em `src/components/ui/`, com a galeria em `/design-system`, só em dev.
 
 ## Captura do token dos links
 

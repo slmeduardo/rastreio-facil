@@ -3,10 +3,10 @@ import { colors } from "@/theme";
 import { SubmitButton } from "./submit-button";
 
 describe("SubmitButton", () => {
-  it("the tint color by default", async () => {
+  it("the amber accent by default (one primary button per screen)", async () => {
     await render(<SubmitButton label="Entrar" busyLabel="Entrando…" onPress={() => {}} />);
     expect(screen.getByRole("button", { name: "Entrar" })).toHaveStyle({
-      backgroundColor: colors.tint,
+      backgroundColor: colors.accent,
     });
   });
 
@@ -16,6 +16,6 @@ describe("SubmitButton", () => {
     );
     const button = screen.getByRole("button", { name: "Excluir conta" });
     expect(button).toHaveStyle({ backgroundColor: colors.danger });
-    expect(button).not.toHaveStyle({ backgroundColor: colors.tint });
+    expect(button).not.toHaveStyle({ backgroundColor: colors.accent });
   });
 });

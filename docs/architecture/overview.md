@@ -76,12 +76,12 @@ O dinheiro nunca conhece a carga: `loads → payments`, nunca o contrário.
 
 Uma feature não importa outra, com estas exceções:
 
-| Feature              | Pode importar       | Por quê                                                |
-| -------------------- | ------------------- | ------------------------------------------------------ |
-| todas, menos `legal` | `auth`              | Conta e sessão atuais                                  |
-| `auth`               | `legal`, `tracking` | Versão dos termos no cadastro; limpeza da fila ao sair |
-| `home`               | `load`              | A tela inicial mostra as cargas                        |
-| `load`               | `tracking`          | O detalhe da carga mostra o rastreio                   |
+| Feature                                | Pode importar       | Por quê                                                |
+| -------------------------------------- | ------------------- | ------------------------------------------------------ |
+| todas, menos `legal` e `design-system` | `auth`              | Conta e sessão atuais                                  |
+| `auth`                                 | `legal`, `tracking` | Versão dos termos no cadastro; limpeza da fila ao sair |
+| `home`                                 | `load`              | A tela inicial mostra as cargas                        |
+| `load`                                 | `tracking`          | O detalhe da carga mostra o rastreio                   |
 
 ## Onde nasce um arquivo novo
 
