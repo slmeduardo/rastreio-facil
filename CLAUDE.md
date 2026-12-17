@@ -60,6 +60,8 @@ O app lê `EXPO_PUBLIC_API_URL` de `apps/mobile/.env.local`. No celular é o IP 
 ## Git
 
 - Uma branch por parte, Conventional Commits (o `commitlint` confere).
+- Mudança pronta vira PR sem esperar pedido, pela skill `/pr`: antes e depois, testes executados e prints ou
+  vídeo. Capture o antes **antes** de escrever código. No OpenCode, não: quem abre o PR é o orquestrador.
 - Push para `git@github.com:slmeduardo/rastreio-facil.git` (o HTTPS não pode alterar workflows).
 - Enquanto a pilha de PRs não for mergeada, a base do PR é a branch da parte anterior.
 

@@ -18,7 +18,7 @@ const DECISIONS = "docs/decisions/";
 const CLAUDE_MAX_LINES = 150;
 
 /** Frozen or third-party documents. */
-const IGNORED = /^docs\/archive\/plan|^\.claude\/skills\/(?!parte\/|SOURCES)|\/\.impeccable\//;
+const IGNORED = /^docs\/archive\/plan|^\.claude\/skills\/(?!parte\/|pr\/|SOURCES)|\/\.impeccable\//;
 
 /** Specs name files that do not exist yet; the history, files of its time; a skill, its own files. */
 const NAMES_OTHER_FILES =

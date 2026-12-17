@@ -4,28 +4,28 @@ A única definição de pronto do projeto. Vale para todo PR, escrito por pessoa
 
 ## Os sete portões
 
-| #   | Portão        | O que confere                                         | Quem                                               |
-| --- | ------------- | ----------------------------------------------------- | -------------------------------------------------- |
-| 1   | Spec aprovada | 8 seções, status e critérios com ID e prova           | `pnpm docs:check` e o dono                         |
-| 2   | Commit        | Biome nos arquivos alterados; Conventional Commits    | `lefthook` e `commitlint`                          |
-| 3   | Pull request  | Spec, critérios, evidência e ADR se algo foi decidido | [template](../../.github/pull_request_template.md) |
-| 4   | CI            | `pnpm check` e `pnpm test:db`                         | GitHub Actions                                     |
-| 5   | Revisão       | O diff, sem achado grave aberto                       | `code-reviewer` e o dono                           |
-| 6   | Merge         | Squash com título em Conventional Commits             | só o dono                                          |
-| 7   | Fechamento    | Spec `entregue`, ROADMAP e CHANGELOG atualizados      | `pnpm docs:check` e o dono                         |
+| #   | Portão        | O que confere                                                | Quem                                                             |
+| --- | ------------- | ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| 1   | Spec aprovada | 8 seções, status e critérios com ID e prova                  | `pnpm docs:check` e o dono                                       |
+| 2   | Commit        | Biome nos arquivos alterados; Conventional Commits           | `lefthook` e `commitlint`                                        |
+| 3   | Pull request  | Antes e depois, testes, critérios e ADR se algo foi decidido | skill `/pr` e [template](../../.github/pull_request_template.md) |
+| 4   | CI            | `pnpm check` e `pnpm test:db`                                | GitHub Actions                                                   |
+| 5   | Revisão       | O diff, sem achado grave aberto                              | `code-reviewer` e o dono                                         |
+| 6   | Merge         | Squash com título em Conventional Commits                    | só o dono                                                        |
+| 7   | Fechamento    | Spec `entregue`, ROADMAP e CHANGELOG atualizados             | `pnpm docs:check` e o dono                                       |
 
 O `pnpm check` roda Biome, ESLint, knip, `docs:check`, typecheck e testes.
 
 ## Evidência por tipo de mudança
 
-| Mudança                                         | Evidência                                                                                                             |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Qualquer uma                                    | `pnpm check` verde; diff revisado pelo `code-reviewer` sem achado grave aberto                                        |
-| Banco ou API que usa o banco                    | `pnpm test:db` verde; migration revisada e só acrescentada                                                            |
-| Regra de negócio                                | Teste que cita a seção das [regras](../product/business-rules.md); valor vindo de `RULES`                             |
-| Tela                                            | Teste de componente; estados carregando, vazio, erro e sucesso; `ui-reviewer` na web em 320 px e 1280 px; WCAG 2.2 AA |
-| Dinheiro, localização, sessão ou dados pessoais | `security-reviewer` sem achado grave aberto                                                                           |
-| Comportamento nativo (GPS, câmera, notificação) | Marcado "não verificado em aparelho" no PR até alguém testar                                                          |
+| Mudança                                         | Evidência                                                                                                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Qualquer uma                                    | `pnpm check` verde; diff revisado pelo `code-reviewer` sem achado grave aberto                                                                                           |
+| Banco ou API que usa o banco                    | `pnpm test:db` verde; migration revisada e só acrescentada                                                                                                               |
+| Regra de negócio                                | Teste que cita a seção das [regras](../product/business-rules.md); valor vindo de `RULES`                                                                                |
+| Tela                                            | Print do antes e do depois e vídeo do fluxo no PR; teste de componente; estados carregando, vazio, erro e sucesso; `ui-reviewer` na web em 320 px e 1280 px; WCAG 2.2 AA |
+| Dinheiro, localização, sessão ou dados pessoais | `security-reviewer` sem achado grave aberto                                                                                                                              |
+| Comportamento nativo (GPS, câmera, notificação) | Marcado "não verificado em aparelho" no PR até alguém testar                                                                                                             |
 
 ## Critérios de aceite
 
