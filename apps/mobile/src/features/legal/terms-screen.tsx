@@ -1,8 +1,8 @@
 import { CURRENT_TERMS_VERSION } from "@rastreio/shared";
-import { Stack } from "expo-router";
-import { ScrollView, Text } from "react-native";
+import { Text } from "react-native";
+import { ContentPage } from "@/components/content-page";
 import { ExitToStart } from "@/navigation/exit-to-start";
-import { colors, FORM_MAX_WIDTH, spacing, type } from "@/theme";
+import { colors, type } from "@/theme";
 import { termsVersionLabel } from "./terms-version";
 
 /** Header title; on the web, the tab title. */
@@ -14,18 +14,7 @@ const TITLE = "Termos de uso";
  */
 export function TermsScreen() {
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{
-        padding: spacing.lg,
-        gap: spacing.md,
-        width: "100%",
-        maxWidth: FORM_MAX_WIDTH,
-        alignSelf: "center",
-      }}
-    >
-      <Stack.Title>{TITLE}</Stack.Title>
+    <ContentPage title={TITLE}>
       <Text selectable style={[type.body, { color: colors.label }]}>
         Os termos de uso e a política de privacidade serão publicados antes do lançamento.
       </Text>
@@ -33,6 +22,6 @@ export function TermsScreen() {
         Versão: {termsVersionLabel(CURRENT_TERMS_VERSION)}
       </Text>
       <ExitToStart />
-    </ScrollView>
+    </ContentPage>
   );
 }
