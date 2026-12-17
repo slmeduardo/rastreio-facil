@@ -95,6 +95,7 @@ export class TrackingService {
       const [load] = await tx
         .select({
           startedAt: loads.trackingStartedAt,
+          shipperClosedAt: loads.shipperClosedAt,
           now: sql<number>`(extract(epoch from now()) * 1000)::float8`,
         })
         .from(loads)
@@ -104,7 +105,8 @@ export class TrackingService {
         .for("share");
       if (!load?.startedAt) throw notFound();
       const from = load.startedAt.getTime() - TRACKING_CLOCK_SKEW_MS;
-      const to = load.now + TRACKING_CLOCK_SKEW_MS;
+      // Nothing recorded after the shipper closed the load is stored.
+      const to = load.shipperClosedAt?.getTime() ?? load.now + TRACKING_CLOCK_SKEW_MS;
       const rows = points.flatMap((point) => {
         const recordedAt = new Date(point.recordedAt);
         const time = recordedAt.getTime();
@@ -112,16 +114,21 @@ export class TrackingService {
         return [{ ...point, loadId, recordedAt }];
       });
       if (rows.length > 0) await tx.insert(trackingPoints).values(rows).onConflictDoNothing();
-      return { accepted: rows.length, ignored: points.length - rows.length };
+      return {
+        accepted: rows.length,
+        ignored: points.length - rows.length,
+        ...(load.shipperClosedAt && { shipperClosedAt: load.shipperClosedAt.toISOString() }),
+      };
     });
   }
 
-  /** Only the shipper of the load, and only while it is in tracking (section 6.3). */
+  /** Only the shipper of the load, and only until it ends (section 6.3). */
   async view(shipperId: string, loadId: string): Promise<LoadTracking> {
     const visible = and(
       eq(loads.id, loadId),
       eq(loads.shipperId, shipperId),
       eq(loads.status, "tracking"),
+      isNull(loads.shipperClosedAt),
     );
     const [load] = await this.database.db
       .select({ startedAt: loads.trackingStartedAt })

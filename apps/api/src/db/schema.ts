@@ -272,6 +272,10 @@ export const loads = pgTable(
     /** Location consent of the driver, written once when tracking starts (section 6.3). */
     trackingConsentVersion: text(),
     trackingConsentAt: timestamp({ withTimezone: true }),
+    /** The shipper's "Encerrar carga": the load ends then, its outcome is decided later. */
+    shipperClosedAt: timestamp({ withTimezone: true }),
+    /** The driver's phone confirmed it sent everything it had (plan 0030b). */
+    pointsSyncedAt: timestamp({ withTimezone: true }),
     closedAt: timestamp({ withTimezone: true }),
     closedBy: text({ enum: LOAD_CLOSERS }),
     /** Tracking coverage at closing (section 7), whole percent rounded down. */
@@ -334,6 +338,10 @@ export const loads = pgTable(
     check(
       "loads_outcome_matches_tracking",
       sql`${t.outcome} is null or (${t.outcome} in ('cancelled', 'code_expired')) = (${t.trackingStartedAt} is null)`,
+    ),
+    check(
+      "loads_sync_after_shipper_close",
+      sql`${t.pointsSyncedAt} is null or ${t.shipperClosedAt} is not null`,
     ),
     check("loads_closed_by_valid", sql`${t.closedBy} in ${LOAD_CLOSERS}`.inlineParams()),
     // The driver is paid only with enough coverage (70 = MIN_COVERAGE_PERCENT; sections 7 and 8).

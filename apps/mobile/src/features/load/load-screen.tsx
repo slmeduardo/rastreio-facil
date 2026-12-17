@@ -1,4 +1,4 @@
-import { formatCents, type Load } from "@rastreio/shared";
+import { formatCents, type Load, RULES } from "@rastreio/shared";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import { Linking, Text } from "react-native";
@@ -100,7 +100,14 @@ export function LoadScreen() {
             <PixPayment pix={load.pix} />
           ) : null}
           {load.code === null ? null : <LoadCode code={load.code} />}
-          {load.status === "tracking" ? <ShipperTracking loadId={load.id} /> : null}
+          {load.status !== "tracking" ? null : load.shipperClosedAt === undefined ? (
+            <ShipperTracking loadId={load.id} />
+          ) : (
+            <Text style={line}>
+              Carga encerrada. O resultado sai quando o celular do motorista enviar os dados, ou em
+              até {RULES.SYNC_DEADLINE_HOURS} horas.
+            </Text>
+          )}
         </>
       )}
       <FormAlert message={failure === null ? null : messageForSignedInAction(failure)} />
@@ -127,11 +134,12 @@ export function LoadScreen() {
           destructive
         />
       )}
-      {load?.status !== "tracking" ? null : confirmingClose ? (
+      {load?.status !== "tracking" ||
+      load.shipperClosedAt !== undefined ? null : confirmingClose ? (
         <>
           <Text style={line}>
             Encerrar confirma que você recebeu a carga e não pode ser desfeito. O rastreio termina
-            agora, e a cobertura decide o resultado.
+            agora, e a cobertura decide o resultado quando o celular do motorista enviar os dados.
           </Text>
           <SubmitButton
             label="Confirmar encerramento"

@@ -21,6 +21,8 @@ export const RULES = {
   /** Load code: length and validity (section 5.2). */
   CODE_LENGTH: 12,
   CODE_VALID_DAYS: 30,
+  /** How long a load closed by the shipper waits for the driver's phone to sync (plan 0030b). */
+  SYNC_DEADLINE_HOURS: 96,
   /** Pix payment validity (section 4.2). */
   PIX_VALID_MINUTES: 30,
   /** Safety period between the conclusion and the withdrawal (section 4.4) [A CONFIRMAR]. */

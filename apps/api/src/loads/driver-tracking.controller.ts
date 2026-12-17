@@ -43,6 +43,20 @@ export class DriverTrackingController {
     return this.closing.byReceipt(auth.user.id, id, body);
   }
 
+  /**
+   * The phone has nothing else to send for a load the shipper closed: the outcome is decided.
+   * `404`, `409 load_not_closable`. Repeating it changes nothing.
+   */
+  @Post("sync-complete")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  syncComplete(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+  ): Promise<DriverActiveLoad> {
+    return this.closing.bySync(auth.user.id, id);
+  }
+
   /** `404`, `409 consent_outdated`. */
   @Post("tracking")
   @HttpCode(200)

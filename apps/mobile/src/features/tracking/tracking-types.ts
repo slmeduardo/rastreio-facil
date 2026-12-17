@@ -15,6 +15,12 @@ export type TrackingStore = {
   setReceipt(loadId: string, receipt: ReceiptRequest): Promise<void>;
   getReceipt(): Promise<ReceiptRequest | null>;
   removeReceipt(): Promise<void>;
+  /**
+   * The shipper closed the active load: drops what was recorded after that and refuses more of it.
+   * Kept until `clear`, so the confirmation survives a restart. Ignored unless `loadId` is active.
+   */
+  setClosed(loadId: string, closedAt: string): Promise<void>;
+  getClosedAt(): Promise<string | null>;
   /** Wipes the active load, every point and the photo. */
   clear(): Promise<void>;
 };

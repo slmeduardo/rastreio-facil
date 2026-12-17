@@ -39,6 +39,8 @@ export const loadSchema = z.object({
   dropoff: loadPlaceSchema,
   createdAt: z.string(),
   paidAt: z.string().nullable(),
+  /** Set when the shipper closed the load; while it is still `tracking` the result is pending. */
+  shipperClosedAt: z.string().optional(),
   /** The code for the driver (section 5.2): only while the load is paid and the code is valid. */
   code: z.string().nullable(),
   /** Null when the credit covered the whole price. */
@@ -70,6 +72,8 @@ export const driverLoadSchema = z.strictObject({
   dropoff: loadPlaceSchema,
   /** Paid only if this driver completes the load (section 4.4). */
   rewardCents: z.int().nonnegative(),
+  /** The shipper closed the load: stop collecting, upload the queue and confirm. */
+  shipperClosedAt: z.string().optional(),
 });
 export type DriverLoad = z.infer<typeof driverLoadSchema>;
 

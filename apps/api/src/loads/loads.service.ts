@@ -64,6 +64,7 @@ export class LoadsService {
       dropoff: { address: load.dropoffAddress, lat: load.dropoffLat, lng: load.dropoffLng },
       createdAt: load.createdAt.toISOString(),
       paidAt: load.paidAt?.toISOString() ?? null,
+      ...(load.shipperClosedAt && { shipperClosedAt: load.shipperClosedAt.toISOString() }),
       code: load.status === "paid" ? code : null,
       pix:
         charge === null || charge.status === "failed"

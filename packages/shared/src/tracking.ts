@@ -37,6 +37,8 @@ export type SendPointsRequest = z.infer<typeof sendPointsRequestSchema>;
 export interface SendPointsResponse {
   accepted: number;
   ignored: number;
+  /** The shipper already closed the load: nothing recorded after this is kept. */
+  shipperClosedAt?: string;
 }
 
 /** What the shipper of a load sees while it is tracked. Points are oldest first. */

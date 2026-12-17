@@ -162,6 +162,20 @@
       "when": 1796676411729,
       "tag": "0022_wallet_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796676875583,
+      "tag": "0023_pending_close",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796676875976,
+      "tag": "0024_pending_close_guards",
+      "breakpoints": true
     }
   ]
 }

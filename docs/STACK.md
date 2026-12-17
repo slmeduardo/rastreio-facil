@@ -483,6 +483,11 @@ e as rotas de carga (0021).
   atrás da porta `ReceiptStorage`, sem URL nem rota de leitura; `RECEIPT_STORAGE=local` (obrigatório,
   pasta `RECEIPT_STORAGE_DIR`) é recusado em produção. Provedor real `[A CONFIRMAR]`. No app, a foto
   espera em `tracking.db` e sai depois dos pontos.
+- **Encerramento offline-first** (0030b): o encerramento pelo embarcador grava
+  `loads.shipper_closed_at` e a carga segue `tracking` ("resultado em análise": sem mapa, sem prêmio,
+  motorista ocupado). O desfecho sai no `POST /driver/loads/:id/sync-complete` (ou no canhoto) ou
+  96 h depois, por um job; o banco recusa decidir antes (`drizzle/0024`). O app descobre o
+  encerramento quando volta a ter rede, para o GPS, envia a fila e confirma.
 
 ## App
 

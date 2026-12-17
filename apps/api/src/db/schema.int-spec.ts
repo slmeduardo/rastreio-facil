@@ -807,14 +807,16 @@ describe("load transitions", () => {
       await updateLoad(tx, loadId, { status: "tracking", trackingStartedAt: STARTED_AT });
       await updateLoad(tx, loadId, {
         status: "closed",
-        outcome: "completed",
+        outcome: "unproven_delivery",
         closedAt: CLOSED_AT,
-        closedBy: "shipper",
-        coveragePercent: 100,
       });
 
       const [load] = await tx.select().from(schema.loads).where(eq(schema.loads.id, loadId));
-      expect(load).toMatchObject({ outcome: "completed", driverId: OTHER_DRIVER, driverSwaps: 1 });
+      expect(load).toMatchObject({
+        outcome: "unproven_delivery",
+        driverId: OTHER_DRIVER,
+        driverSwaps: 1,
+      });
       const [code] = await tx
         .select()
         .from(schema.loadCodes)

@@ -52,6 +52,13 @@ function ActiveLoad({ load }: { load: DriverLoadData }) {
   const line = [type.body, { color: colors.label }];
   return (
     <>
+      {load.shipperClosedAt === undefined ? null : (
+        <Text style={line}>
+          O embarcador encerrou a carga: resultado em análise. Deixe o app aberto com internet para
+          enviar os dados do celular. Sem envio, o resultado sai em até {RULES.SYNC_DEADLINE_HOURS}{" "}
+          horas com o que já chegou.
+        </Text>
+      )}
       <Text style={[type.title, { color: colors.label }]}>
         {formatCents(load.rewardCents)} se você concluir esta carga
       </Text>

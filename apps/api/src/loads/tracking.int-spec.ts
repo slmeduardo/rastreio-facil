@@ -118,10 +118,8 @@ describe("tracking (rules 6.1 to 6.3)", () => {
       .update(loads)
       .set({
         status: "closed",
-        outcome: "completed",
+        outcome: "unproven_delivery",
         closedAt: new Date(),
-        closedBy: "shipper",
-        coveragePercent: 100,
       })
       .where(eq(loads.id, id));
     expectApiError(await view(shipper.token, id), 404, "not_found");
