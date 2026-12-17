@@ -443,12 +443,12 @@ e as rotas de carga (0021).
 - **Carteira e saque** (0030): `GET /driver/wallet`, `POST /driver/wallet/pix-key` (pede a senha de
   novo; `wallet_password_email`, 5 em 60 min) e `POST /driver/wallet/withdrawals` (idempotente por
   `requestId`). `driver_wallet_entries` é um livro só de inclusão, escrito por gatilhos
-  (`drizzle/0022`): carga `completed` credita o prêmio (liberado 24 h depois do encerramento no
+  (`drizzle/0022`): carga `completed` credita o prêmio (liberado 7 dias depois do encerramento no
   servidor), o saque debita e a falha devolve; o banco recusa saque acima do disponível e muda o
   desfecho do saque uma única vez. Porta `PayoutProvider`: a simulada segue `PIX_PROVIDER=fake`;
   resultado desconhecido fica `processing` e é reenviado com o mesmo id. CPF e chave só saem
-  mascarados e nunca vão para log. Mínimo R$ 7, taxa simulada R$ 1 e bloqueio de 24 h
-  `[A CONFIRMAR]`.
+  mascarados e nunca vão para log. Mínimo R$ 14, taxa simulada R$ 1 e bloqueio de 24 h
+  após trocar senha ou chave `[A CONFIRMAR]`.
 - **Busca de endereço** (0023): `GET /places/search?q=` (só embarcador, até 5 resultados), atrás da porta
   `Geocoder`. `GEOCODER` é obrigatório; `fake` (catálogo fixo) segue as mesmas travas do Pix simulado.
   Provedor real e limite de uso `[A CONFIRMAR]`.

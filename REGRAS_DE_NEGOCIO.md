@@ -72,12 +72,12 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - O R$ 7 **pertence à carga**, não ao motorista.
 - **Colar o código não gera dinheiro.** O app mostra apenas: "R$ 7 **se você concluir** esta carga".
 - O prêmio só é pago quando a carga é **concluída com qualidade** (regras 9 e 10) e **só ao motorista que concluiu**.
-- Depois de pago, o valor fica **disponível para saque** após um período de segurança de **24 h** a partir da conclusão. **[A CONFIRMAR]** se aumenta esse prazo (padrão atual: 24 h; recomendado maior, para cobrir contestações de Pix).
+- Depois de pago, o valor fica **disponível para saque** após um período de segurança de **7 dias** a partir da conclusão, para cobrir contestações de Pix.
 
 ### 4.5 Saque do motorista
 - Por **Pix**, para a chave informada (o CPF da chave deve ser do dono da conta).
 - Exige **e-mail verificado** e **CPF** (regra 3).
-- **Valor mínimo de saque:** **[A CONFIRMAR]** (R$ 7, R$ 14 ou R$ 21; quanto maior, menor o impacto da taxa fixa).
+- **Valor mínimo de saque:** **R$ 14**.
 - A tela mostra: *Saque − taxa do Pix = Você recebe*, antes de confirmar.
 - Se o envio falhar, o valor **volta integral** para o saldo.
 - O motorista vê na carteira: **Disponível**, **A receber se concluir** (promessa, não saldo) e histórico.
@@ -287,8 +287,8 @@ Os termos devem dizer, com clareza, **antes** do pagamento e do cadastro:
 |---|---|---|
 | 1 | Sem canhoto e sem confirmação até o prazo | Motorista R$ 0, plataforma R$ 15 |
 | 2 | "Encerrar carga" pelo embarcador sem canhoto | Manter, só durante o rastreio |
-| 3 | Valor mínimo de saque | R$ 14 |
-| 4 | Período de segurança antes do saque | Aumentar de 24 h para cobrir contestações (7 a 10 dias) |
+| 3 | Valor mínimo de saque | R$ 14 (decidido) |
+| 4 | Período de segurança antes do saque | 7 dias (decidido) |
 | 5 | Fundo de reserva sobre a margem | Sim, pequeno |
 | 6 | Prazo máximo de carga vinculada sem rastreio | 7 dias |
 | 7 | CPF obrigatório, um por conta, no primeiro saque | Sim |

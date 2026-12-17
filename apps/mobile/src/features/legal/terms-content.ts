@@ -35,7 +35,7 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
     title: "Para o motorista",
     paragraphs: [
       "Usar o código não gera dinheiro. Os R$ 7 só são pagos se você concluir a carga com qualidade.",
-      `O saque é por Pix, com e-mail confirmado e CPF. Mínimo de R$ ${RULES.MIN_WITHDRAWAL_CENTS / 100}, liberado ${RULES.REWARD_HOLD_HOURS} horas após a conclusão e bloqueado por ${RULES.WITHDRAWAL_BLOCK_HOURS} horas após trocar a senha ou a chave Pix [A CONFIRMAR]. A taxa do saque é sua.`,
+      `O saque é por Pix, com e-mail confirmado e CPF. Mínimo de R$ ${RULES.MIN_WITHDRAWAL_CENTS / 100}, liberado ${RULES.REWARD_HOLD_HOURS / 24} dias após a conclusão e bloqueado por ${RULES.WITHDRAWAL_BLOCK_HOURS} horas após trocar a senha ou a chave Pix [A CONFIRMAR]. A taxa do saque é sua.`,
     ],
   },
   {
