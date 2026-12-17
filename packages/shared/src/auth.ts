@@ -19,7 +19,7 @@ const EMAIL_MAX_LENGTH = 254;
 /**
  * Trimmed and lowercased. Printable ASCII only, so JS `toLowerCase()` and Postgres `lower()` (check
  * `users_email_lowercase`) always agree. Internationalized emails are a conscious restriction
- * (docs/STACK.md).
+ * (docs/architecture/auth.md).
  */
 export const emailSchema = z
   .string()

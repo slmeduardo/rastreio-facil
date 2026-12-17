@@ -2,7 +2,7 @@ import { RULES } from "@rastreio/shared";
 
 /**
  * Draft of the terms of use and privacy policy (rule 13), not reviewed by a lawyer. It describes only
- * what the code does today: change it together with the behavior, and see docs/PUBLICACAO.md.
+ * what the code does today: change it together with the behavior, and see docs/product/launch-checklist.md.
  */
 export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly string[] }[] = [
   {

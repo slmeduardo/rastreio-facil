@@ -283,15 +283,17 @@ Os termos devem dizer, com clareza, **antes** do pagamento e do cadastro:
 
 ## 15. Decisões ainda em aberto (com o padrão proposto)
 
-| # | Decisão | Padrão proposto |
-|---|---|---|
-| 1 | Sem canhoto e sem confirmação até o prazo | Motorista R$ 0, plataforma R$ 15 |
-| 2 | "Encerrar carga" pelo embarcador sem canhoto | Manter, só durante o rastreio |
-| 3 | Valor mínimo de saque | R$ 14 (decidido) |
-| 4 | Período de segurança antes do saque | 7 dias (decidido) |
-| 5 | Fundo de reserva sobre a margem | Sim, pequeno |
-| 6 | Prazo máximo de carga vinculada sem rastreio | 7 dias |
-| 7 | CPF obrigatório, um por conta, no primeiro saque | Sim |
-| 8 | Pagamento duplicado ou atrasado | Vira crédito |
-| 9 | Exclusão de conta com saldo disponível | Sacar antes, ou perder conforme os termos |
-| 10 | Segundo administrador, papel de suporte restrito e restrição por IP | Sim para os três |
+Cada uma tem um registro em [decisions/](../decisions/README.md), com o que falta para fechar.
+
+| # | Decisão | Padrão proposto | Registro |
+|---|---|---|---|
+| 1 | Sem canhoto e sem confirmação até o prazo | Motorista R$ 0, plataforma R$ 15 | [0036](../decisions/0036-unproven-delivery-outcome.md) |
+| 2 | "Encerrar carga" pelo embarcador sem canhoto | Manter, só durante o rastreio | [0037](../decisions/0037-shipper-closes-without-receipt.md) |
+| 3 | Valor mínimo de saque | R$ 14 (decidido) | [0023](../decisions/0023-withdrawal-minimum-and-hold.md) |
+| 4 | Período de segurança antes do saque | 7 dias (decidido) | [0023](../decisions/0023-withdrawal-minimum-and-hold.md) |
+| 5 | Fundo de reserva sobre a margem | Sim, pequeno | [0038](../decisions/0038-reserve-fund.md) |
+| 6 | Prazo máximo de carga vinculada sem rastreio | 7 dias | [0039](../decisions/0039-linked-load-deadline.md) |
+| 7 | CPF obrigatório, um por conta, no primeiro saque | Sim | [0040](../decisions/0040-one-cpf-per-account.md) |
+| 8 | Pagamento duplicado ou atrasado | Vira crédito | [0041](../decisions/0041-late-or-duplicate-payment.md) |
+| 9 | Exclusão de conta com saldo disponível | Sacar antes, ou perder conforme os termos | [0042](../decisions/0042-deleted-account-balance.md) |
+| 10 | Segundo administrador, papel de suporte restrito e restrição por IP | Sim para os três | [0043](../decisions/0043-support-admin-approval.md) |

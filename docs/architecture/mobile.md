@@ -1,0 +1,471 @@
+# App: motorista no celular, embarcador na web
+
+Um código Expo só para o app do motorista (iOS e Android) e o site do embarcador. Quem pode importar quem
+está em [overview.md](overview.md#quem-pode-importar-quem); a aparência, em [DESIGN.md](../../DESIGN.md).
+Os números entre parênteses (0009, 0013…) são os planos do [arquivo](../archive/README.md).
+
+## URL da API
+
+**URL da API:** `EXPO_PUBLIC_API_URL` (`apps/mobile/.env.example`; copiar para `.env.local`), lida
+estaticamente em `src/config/api-url.ts`. Só uma origem (sem caminho nem `/` no fim), `https://`
+obrigatório fora de dev (regra 12). O mesmo `parseApiBaseUrl` roda no `app.config.ts`: `expo
+export` e os builds EAS (`NODE_ENV=production`) falham com uma URL `http://`, menos o perfil
+`development` (`APP_VARIANT=development`: dev client, o JS vem do Metro local com o `.env.local`).
+Não é segredo (vai no bundle).
+
+**EAS:** cada perfil do `eas.json` lê o ambiente de mesmo nome
+(`"environment"`); o valor fica no EAS, não no repositório. Antes do primeiro
+`eas build --profile development` (projeto já ligado com `eas init`), rodar uma vez em
+`apps/mobile`:
+`npx eas-cli@latest env:create --environment development --name EXPO_PUBLIC_API_URL --value http://localhost:3000 --visibility plaintext`
+(só passa a validação da config; o app usa a URL do `.env.local` servida pelo Metro). `preview` e
+`production` recebem a URL `https://` da API quando ela existir (deploy).
+
+## Cliente da API
+
+**Cliente** (`src/api/client.ts`): `fetch` do `expo/fetch` tipado pelos schemas do `shared`, sem
+axios nem React Query. Devolve `{ ok, data }` ou `{ ok: false, error }` (`api` com o `ApiError` e
+`retryAfterSeconds`, `network`, `unexpected`), nunca lança. `Content-Type` só com corpo;
+`redirect: "error"`; timeout de 15 s; **nenhuma repetição automática** (regra 11: `429`/`503`
+devolvem o `Retry-After` e a tela desliga o botão até lá); **nenhum log**. Um `401 unauthorized`
+chama `onSessionExpired(tokenEnviado)`, e só encerra a sessão se o token ainda é o atual;
+`sessionExpiry: "return"` (logout) só devolve o erro. `signal?` (o do escopo da conta,
+abaixo): já abortado, o pedido não sai; abortado durante, o pedido é cancelado (o mesmo
+`AbortController` do timeout); nos dois casos devolve `network`, sem `ClientError` novo. Rotas em
+`src/api/auth-api.ts`.
+
+## Rotas e navegação
+
+**Rotas** (`src/app/`, arquivos finos que apontam para `src/features/*`): `_layout.tsx` só desenha
+o `AppRoot` (`src/navigation/app-root.tsx`: `AuthProvider` > `SplashGate` > `StatusBar` +
+`RootNavigator`). O `RootNavigator` usa `Stack.Protected` por estado: `(app)` com
+`guard={signedIn}` e `redirectTo="/login"`, `(auth)` com `guard={!signedIn}` e `redirectTo="/"`
+(sem o `redirectTo`, o guarda manda para o próprio grupo, que não tem rota). Entrar ou sair só
+muda o `session-store`; quem navega é o guarda (nenhum `router.replace` nas telas). O
+`(app)/_layout.tsx` é o `AccountStack` (`src/navigation/account-stack.tsx`): o guarda decide o
+grupo; quando o `user.id` muda sem passar pelo login (`signIn` sobre outra sessão; no 0013, a
+adoção de outra aba), o `AccountStack` despacha `CommonActions.reset` no navegador raiz
+(`useNavigation("/")`, com o estado raiz completo: o roteador ignora `RESET` parcial) para
+`(app)` em `index` e desenha `null` até lá; depois, `<Stack key={user.id} />`. Resultado: caminho
+`/`, nada para "voltar", nenhum componente nem rota de A desenhado para B. O `(app)/_layout.tsx`
+também exporta `unstable_settings = { anchor: APP_HOME }` (0017, de `route-names.ts`, a mesma
+fonte do reset): `/account` aberto direto ou pelo "Pedir um novo link" fica com a inicial embaixo. A mesma conta (`signIn`
+de novo, `refreshUser`, o mesmo token relido de outra aba) mantém rota e estado. A adoção de
+outra aba passa pelo mesmo reset. O contrato vale para a pilha do app, não para o histórico do
+navegador: "voltar"/"avançar" restaura o snapshot de navegação guardado de A (rota, `params`,
+pilha), mas com os componentes montados do zero para B; nenhum estado de componente de A pode
+aparecer com B (critério do item E do 0012, conferido no roteiro manual 2 do 0013, em "Testes
+manuais" do plano). Contrato para as rotas de recurso por id (0021 em diante; nenhuma existe hoje): a API responde
+`404` à conta errada e a tela trata. Nomes de rota usados em ações ficam
+em `src/navigation/route-names.ts` (o `typedRoutes` não os confere). O `typedRoutes` confere os
+`href` só localmente, com o `.expo/types/router.d.ts` (ignorado pelo git) regenerado depois de
+uma rota nova; na CI o `Href` é largo, e a guarda são os testes de `pathname` das telas.
+`(auth)/_layout.tsx` usa `unstable_settings.anchor = "login"` (o `initialRouteName` está obsoleto
+na SDK 58): `/signup` e `/forgot-password` (0016) abertos direto ficam com o login embaixo; uma
+navegação de fora do grupo só põe o login embaixo com `withAnchor`. Fora dos dois grupos, abertas com ou sem sessão: `/terms`
+(regra 13; provisória até o 0032) e `/reset-password` (0015) e `/verify-email` (0017), com o token
+do fragmento capturado antes do roteador (abaixo). Essas rotas desenham `ExitToStart`
+(`src/navigation/exit-to-start.tsx`): sem nada embaixo na pilha raiz (aberta direto, ou a sessão
+terminou com ela aberta), "Ir para o início" faz `replace("/")` e o guarda escolhe o grupo.
+`/reset-password` é `RESET_PASSWORD_ROUTE` e `/verify-email` é `VERIFY_EMAIL_ROUTE` em
+`route-names.ts` (os caminhos do `shared` sem a `/`; testes conferem), as duas com `headerShown`;
+`/reset-password` e sai depois do `200` por
+`router.dismissTo("/")`, que troca a rota mesmo quando `/` não está na pilha. Títulos com
+`Stack.Title` (no web, o título da aba). A tela inicial escolhe o conteúdo pelo papel e por
+`process.env.EXPO_OS` (regra 1) e nunca esconde rota: autorização é da API (`403`). **Toda tela
+inicial por papel mantém a linha "Você entrou como {e-mail}" (inteiro)**: depois de uma troca de
+senha por link, é a pista contra um link repassado por outra pessoa, até o contrato do `peek`
+(mostrar a conta do link antes de usá-lo) ser cumprido (0014, Desenho B; plano 0030).
+
+## Sessão no aparelho
+
+**Sessão no aparelho** (`src/features/auth/session-storage.ts` e `.web.ts`): `{ token, user }` em
+`rastreio.session`, validado na gravação e na leitura (`OPAQUE_TOKEN_PATTERN` do `shared`).
+Nativo: `expo-secure-store` com `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` (legível com a tela
+bloqueada, nunca restaurado em outro aparelho), config plugin com `faceIDPermission: false` e
+`configureAndroidBackup: true`; leitura que falha apaga o item e abre sem sessão. Web:
+`localStorage` (risco de XSS aceito no 0003; nenhum script de terceiros nem HTML do servidor; CSP
+nos pré-requisitos do deploy). Marcador de instalação `rastreio.installed` no
+`expo-sqlite/kv-store` (nativo): ausente → apaga o Keychain antes de ler, porque o do iOS sobrevive
+à desinstalação.
+
+**Porta `TabSync`** (`tab-sync.ts`: `null` no nativo, um processo só;
+`tab-sync.web.ts`): `subscribe(listener)` avisa "outra aba pode ter mudado a sessão; leia de novo"
+no evento `storage` da chave `rastreio.session` (ou `key: null`, armazenamento inteiro apagado) e
+no `pageshow` com `persisted` (volta do bfcache, que perdeu os eventos de enquanto estava
+guardada). O listener não recebe valor: quem ouve sempre relê. O `window` é lido na assinatura
+(importar sem página não quebra). Separada do `SessionStorage` (que só lê, grava e apaga), como o
+marcador de instalação. Com ela, `createCoalescedRunner(run, canRun)`
+(`coalesced-runner.ts`): rajadas viram no máximo uma releitura em andamento e uma na fila, nenhum
+pedido se perde, `canRun` falso (ou que lança) adia até `resume()`.
+
+**Ligadas ao store** (0013):
+o `sessionStore` do app recebe o `tabSync` da plataforma (abaixo).
+
+## Dono da sessão: `session-store`
+
+**`session-store`** (`src/features/auth/session-store.ts`): dono do token e do cliente, fora do
+React (as tarefas em segundo plano do 0026 usam o mesmo). `hydrate()` antes da primeira tela (a
+splash fica até lá); com sessão guardada abre entrado na hora e relê `/auth/me` em segundo plano:
+sem rede, `5xx` ou corpo inesperado continua entrado (offline); `401` sai (salvo a sessão mais
+nova de outra aba, abaixo). `signIn` de outro `user.id` apaga os dados da conta anterior antes de
+gravar; se gravar falhar, não entra.
+
+**`signIn` sobre outra sessão revoga a anterior** (0014; regra 3, "sair é sair"): guarda o token
+anterior antes de largá-lo e, depois do resultado (mesmo de falha: a conta anterior já saiu
+deste navegador), manda `POST /auth/logout` com ele quando não é nulo e é diferente do novo.
+Melhor esforço, como no `logout()`; o `401` dele é ignorado (o token já não é o atual).
+`logout()` apaga o aparelho **antes** de mandar o `POST /auth/logout` (com o token capturado, em
+segundo plano) e devolve `failed: ["session"]` se não conseguiu apagar a sessão; o estado fica
+`signedOut` com `notice: "logout_incomplete"`, que o login mostra (a tela inicial já desmontou).
+O estado pode ir de `signedIn` (A) direto a `signedIn` (B): o `AccountStack` zera componentes e
+navegação da área logada (ver [Rotas e navegação](#rotas-e-navegação)), e todo cache em memória por conta é zerado quando o
+`user.id` muda, não só no `signedOut`.
+
+**Toda troca de token** passa por `replaceToken` (o único
+lugar que atribui o token): avança a `generation` (respostas de `/auth/me` mais velhas são
+descartadas) e aborta o escopo da conta, criando outro; `enter(token, user)` e `leave(notice)`
+juntam a troca com o estado.
+
+**Escopo da conta** (`accountScope()`: `AccountScope = RequestScope &
+{ userId }`, ou `null` sem sessão; o `RequestScope = { token, signal }` é do `api/client.ts`, que
+não importa de `features/`; regras 2.6, 4 e 5.1): toda ação de tela que continua depois de um `await` e manda
+pedido autenticado captura o escopo no começo (`null` → não faz nada), manda cada pedido com
+`auth: { token: scope.token }` e `signal: scope.signal`, e confere `scope.signal.aborted` antes de
+cada etapa que não é pedido (navegar, gravar estado local). Depois de uma troca de conta a etapa
+seguinte não sai; se já saiu, vai com o token de A, e um `401` dela não encerra B. O `userId` diz a
+uma ação abortada se a conta ainda é a mesma (um token novo da mesma conta não remonta a tela).
+Primeiros consumidores: 0017 (pedido de verificação), 0018 (exclusão) e 0024 (Pix). **Exceção:
+ação irreversível** (a exclusão, 0018): o pedido vai com `scope.token` mas **sem** `signal`, para
+uma troca de token não descartar um `204` que já chegou; o timeout de 15 s do cliente continua
+valendo, e o store confere a conta depois (`endDeletedAccount`).
+
+**Sincronização entre abas** (web, 0013; no nativo `tabSync` é
+`null`): `signIn`, `logout`, `endSession`, `endDeletedAccount` (0018), `handleExpiredToken` e o
+`hydrate` inteiro são
+**transições** (`transitionsInFlight`); o `refreshUser` não é. O `hydrate()` assina o `tabSync`
+uma vez (um `subscribe` que lança só deixa a aba sem sincronização), e cada aviso pede ao executor uma
+releitura (`applyStoredSession`), que só roda sem transição em andamento. A releitura espera a
+limpeza pendente, lê sem engolir erro (leitura que rejeita: nada muda, o próximo aviso tenta de
+novo) e se descarta se a `generation` mudou ou uma transição começou no meio (pede outra para
+depois). Depois: chave vazia com `signedIn` → `signedOut` **sem aviso e sem limpeza** (a outra aba
+saiu, por "Sair" ou `401`; com `signedOut` o aviso atual fica); token diferente → adota com
+`enter` **sem perguntar** e chama `refreshUser` em **toda** adoção (o valor relido pode ser
+antigo, como na volta do bfcache; sem rede continua entrado); mesmo token e `user` diferente →
+só o `user` (sem trocar o token: o escopo não aborta); mesmo `user` → nada (comparado pelo
+`serializeSession`, sem lista de campos).
+
+**`endedToken`**: o token que esta aba encerrou, por
+"Sair" ou por `401` (só quando não nulo; nunca limpo), nunca é adotado de novo, nem se a limpeza
+do aparelho falhar.
+
+**`401` de um token velho** (0014): o `onSessionExpired` (só quando o token
+enviado é o atual) chama a transição `handleExpiredToken(sentToken)`, que lê a chave
+(`readSessionQuietly`). Se o token guardado não é nulo e é diferente do enviado e do
+`endedToken`, outra aba gravou uma sessão mais nova (a troca de senha derruba todas as sessões da
+conta e grava a nova): guarda **`deadToken`** (o token que a API recusou, ainda o atual até a
+releitura), não limpa nem sai e pede a releitura, que adota a sessão guardada (a mesma conta com
+o token novo, ou outra conta) sem nenhum `signedOut` no meio. Leitura que falha, chave vazia ou o
+mesmo token → o fim da sessão com `session_expired`, como antes. O `deadToken` nunca é adotado de
+novo, como o `endedToken`. `endSession` continua incondicional: quem o chama encerra. O
+`refreshUser` relê a sessão antes de gravar: se a leitura falha não grava, e se o token guardado
+mudou pede a releitura em vez de sobrescrever outra aba; se o `user` da resposta é igual ao do
+estado e ao guardado (`sameUser`), sai sem `setState` nem escrita (0017: nenhum `useAuth`
+re-renderiza a cada foco).
+
+**`requestRefresh()`** (0017) passa o `refreshUser` por um
+`createCoalescedRunner` próprio, sempre liberado: uma rajada (foco e primeiro plano juntos) vira no
+máximo um `GET /auth/me` em andamento e um na fila, e nenhum pedido se perde; o `refreshUser`
+direto continua para o `hydrate` e a adoção. Duas abas entrando
+ao mesmo tempo: vence a última escrita. `dispose()` desfaz a assinatura e as releituras na fila; só
+os testes chamam. O `AuthProvider`
+(`auth-context.tsx`) expõe o estado por `useSyncExternalStore` (o `useAuth` também traz
+`accountScope`, `requestRefresh` e `endDeletedAccount`, este só para a tela de exclusão) e **relê a conta a cada volta ao primeiro plano** (0017):
+`AppState` `"change"` → `store.requestRefresh()` só em `"active"` (no web, o `react-native-web`
+liga isso ao `visibilitychange`), para o app inteiro (o saque do 0030 herda). Fica no
+`AuthProvider` e não no store: as tarefas de segundo plano usam o store sem árvore. O papel guardado escolhe a
+tela, nunca uma permissão: autorização é sempre da API.
+
+**Contrato do `401` de uma ação autenticada** (0015; o 0017 aplica): um `401` **não** quer dizer
+que a aba saiu. O `handleExpiredToken` pode estar adotando a sessão mais nova de outra aba, e o
+escopo só aborta depois de duas leituras do armazenamento, ou seja, depois que a tela já recebeu
+o `401` (o cliente não repete). Por isso: (1) **todo `401`** de uma ação autenticada mostra "Não
+foi possível concluir. Tente de novo." e nunca "Sua sessão terminou"; a tela não lê
+`scope.signal` para escolher o texto, e o fim da sessão tem dono: o guarda, com o aviso
+`session_expired` no login. (2) **Uma ação autenticada que envia dados digitados só existe dentro
+de `(app)`**, onde o `AccountStack` remonta a tela quando o `user.id` muda; uma tela fora de
+`(app)` (`/reset-password`, `/verify-email`, `/terms`) com ação autenticada guarda o `user.id` da
+montagem e descarta o formulário quando ele muda (formulário com `key={user.id}`), para que o
+toque seguinte nunca envie para a conta adotada o que foi digitado para a anterior (regra 13).
+(3) O teste dessa tela usa o store real (`renderWithAuth` com `{ tabs: true }`), não um escopo
+falso, para pegar a ordem dos `await`. O texto do (1) é o `messageForSignedInAction(error,
+overrides?)` (`api/error-messages.ts`; a exclusão, 0018, usa o `sessionExpiry` padrão e troca só o
+`invalid_credentials` por "Senha incorreta."): o `messageForError` com o `unauthorized` sempre trocado
+por `SIGNED_IN_ACTION_FAILED`, aplicado por último, e o tipo dos `overrides` não deixa uma tela
+trocá-lo. Toda ação autenticada de tela usa essa função.
+
+**Escopo abortado da mesma conta**
+(outra aba entrou de novo, ou a adoção depois de um `401`): o pedido volta `network`, e a tela
+confere `accountScope()?.userId === scope.userId` para mostrar o mesmo texto neutro (outra conta:
+sai calada, o `AccountStack` remonta).
+
+## Limpeza dos dados locais
+
+**Limpeza local** (`src/features/auth/local-data.ts`): `clearLocalUserData({ scope })` roda todos
+os `stop` e depois todos os `clear` da lista estática `LOCAL_DATA_CLEANERS`, nunca lança e devolve
+os nomes que falharam (o aviso no console leva só o nome). Escopo `credential` (só a sessão): fim
+da sessão por `401`; os dados da conta ficam com o dono (`rastreio.account-owner`, só o `user.id`)
+e são retomados quando a mesma conta entra de novo (regra 10). Escopo `account` (tudo): sair,
+excluir a conta, entrar com outro `user.id`.
+
+**Regra:** todo plano que guarda dado da conta no
+aparelho acrescenta um cleaner com escopo (e `stop` se coleta em segundo plano) e a linha no teste
+de guarda `local-data-coverage.test.ts`, que falha para qualquer arquivo de `src/` que use
+`expo-secure-store`, `expo-sqlite`, `expo-file-system`, `expo-task-manager` ou
+`@react-native-async-storage/async-storage` (por `import`, `require()` ou `import()`),
+`localStorage`, `sessionStorage`, `indexedDB` ou `document.cookie` sem estar ligado a um cleaner
+ou à lista de exceções. A regex tem um teste com exemplos positivos e negativos. A adoção da
+sessão de outra aba (0013) não roda **nenhum** cleaner: o mesmo teste exige que todo cleaner de
+`LOCAL_DATA_CLEANERS`, de qualquer escopo, esteja em `ADOPTION_REVIEWED_CLEANERS` com o motivo
+(um cleaner novo obriga a rever a adoção).
+
+## Formulários
+
+**Formulários** (`src/components/`): `FormScreen` (`ScrollView` com inset automático do teclado e
+largura máxima `FORM_MAX_WIDTH`); no web, `form-screen.web.tsx` envolve o conteúdo num `<form>` do
+DOM e envia com `requestSubmit()`, para Chrome, Safari e Firefox oferecerem salvar a senha. O
+contexto de envio (`useFormSubmit`) fica só em `form-submit-context.ts`, que as duas versões
+importam. `PasswordField` (`password-field.tsx`): `secureToggle` e "go" envia o formulário.
+`TextField` com rótulo visível e anunciado, `description` (ajuda embaixo, trocada pelo erro), erro
+embaixo (o `accessibilityHint` é o erro ou a ajuda) e
+`secureToggle` ("Mostrar senha"), que fixa `autoCorrect={false}`, `autoCapitalize="none"` e
+`spellCheck={false}`. `SubmitButton` (`busy`/`disabled` no `accessibilityState`, altura mínima
+48; `destructive` troca o fundo `colors.tint` por `colors.danger`, 0018) e `FormAlert` (`accessibilityRole="alert"`; no iOS também
+`AccessibilityInfo.announceForAccessibility`, porque o VoiceOver não tem live region; `tone`
+`error`, o padrão, em `colors.danger`, ou `info`, em `colors.label`, para avisos como o do
+"Esqueci a senha", com o mesmo papel e anúncio). Com a
+senha visível, o Android usa `keyboardType="visible-password"`. Sem `requestSubmit` (Safari < 16),
+o formulário web chama o envio direto. `CheckboxField` é um `Pressable` com
+`accessibilityRole="checkbox"` (no web, `role="checkbox"` com `aria-checked`, Tab e Enter), sem
+`@expo/ui`; o erro sai com `role="alert"`. O `react-native-web` só aceita espaço em
+`role="button"`: a caixa e os cartões de papel recebem `onKeyDown` só no web
+(`components/space-key.ts`, espaço com `preventDefault`). Dicas de preenchimento: e-mail sempre
+`autoComplete="username"`/`textContentType="username"`; senha do login `current-password`, do
+cadastro e da nova senha `new-password`/`newPassword` com `passwordRules` (8 a 128), com o texto
+do erro em `features/auth/password-messages.ts` (`newPasswordMessage`, dos dois formulários); o
+aviso "salvar senha" ligado ao domínio no iOS/Android é do 0032.
+
+## Envio de formulários
+
+**Envio** (`src/hooks/use-submit.ts`): `useSubmit()` faz um envio por vez (ref, não só estado) e
+nunca repete sozinho; `429` desliga o botão pelo `Retry-After` (60 s sem o header) e limpa a
+mensagem ao religar; `503` desliga por `max(Retry-After, 1)` s e a mensagem fica. Antes, a tela
+valida com o schema do `shared` (`fieldErrorsFrom` com o mapa de textos do formulário, em
+`src/api/field-errors.ts`; não gasta tentativa). O texto do erro vem de `messageForError`
+(`src/api/error-messages.ts`, `switch` exaustivo nos códigos; `{wait}` = `formatRetryAfter`, com o
+`Retry-After` limitado a 24 h). Formulários que respondem `AuthResponse` (login, cadastro, nova
+senha do 0015) usam `useAuthSubmit()` (`src/features/auth/use-auth-submit.ts`): `submitAndSignIn`
+grava a sessão dentro do envio (o botão fica ocupado até gravar) e devolve `skipped`, `signedIn`,
+`storeFailed` (texto `STORE_FAILED`, limpo no próximo envio) ou `failed`. `withoutField` limpa só o
+erro do campo editado.
+
+**Espera depois de um sucesso** (`src/hooks/use-resend-cooldown.ts`, 0016):
+`useResendCooldown()` desliga por `RESEND_COOLDOWN_SECONDS` (60 s) depois de um `202`, separado
+do `useSubmit` (que só desliga por erro); `isCoolingDown()` é uma ref para o envio, e a tela
+decide a qual e-mail a espera vale (só desliga quando o campo é o mesmo e-mail normalizado). A
+espera vive na montagem da tela; o limite de verdade é o da API. O 0017 reusa o hook.
+`resendAgainText(coolingDown)`, ao lado, é o fim dos avisos de envio ("Você pode pedir de novo em
+1 minuto." ou, quando a espera acaba, "Não chegou? Você pode pedir de novo.", que faz o segundo
+envio ser anunciado de novo).
+
+## Tokens visuais
+
+**Tokens** (`src/theme.ts`): `colors` com o `Color` do `expo-router` (`Color.ios.*`,
+`Color.android.dynamic.*`, hex no web), `spacing`, `radius`, `type` e `FORM_MAX_WIDTH`.
+
+## Captura do token dos links
+
+**Captura do token dos links** (0014; contrato "Link com o token no fragmento", itens 1 a 3): o
+`main` do `apps/mobile/package.json` é `./src/entry.ts`, que importa
+`./links/link-token-capture` **antes** de `expo-router/entry` (imports de efeito rodam na ordem;
+o `organizeImports` do Biome não os reordena). `src/links/` fica fora de `features/` porque é
+código de boot: os **arquivos de boot** (`link-token.ts`, `link-token-capture.ts` e `.web.ts`)
+só importam `@rastreio/shared` e `./link-token`, nada de `features/`, React ou armazenamento
+(`src/entry.test.ts` confere a ordem, o `main` e essa regra). O resto da pasta (telas do 0015 e
+do 0017) pode usar React, mas nenhum arquivo de boot o importa. O `entry.test.ts` acha os
+arquivos de boot pela listagem de `src/links/` (qualquer extensão `.[cm]?[jt]sx?`, menos os
+testes) menos `LINK_SCREEN_FILES`: um arquivo novo na pasta é de boot até entrar nessa lista. `createLinkTokenStore()` devolve
+`{ capture(env), get(path), forget(path), subscribe }`, com o token **só em memória** (recarregar
+perde o token; o link continua valendo); `linkTokens` é a instância do app, e as telas chamam
+`forget` só depois do resultado final. `capture` só age num caminho de `LINK_TOKEN_PATHS` (sem
+`/` final) com fragmento: lê o `hash` uma vez com `readLinkFragment`, chama
+`history.replaceState(null, "", pathname)` (qualquer fragmento sai da barra e da entrada da aba,
+com token ou não, mas não do histórico global; o roteador dá um `id` à entrada sem `id`) e guarda o token (malformado também; `null` não guarda), avisando
+só quando o valor muda. `startLinkTokenCapture(window, store)` captura na hora e em todo
+**`popstate`**, com `hashchange` de reserva, e devolve o `unsubscribe`. O `popstate` é o que
+importa: numa navegação só de fragmento (link colado numa aba já em `/reset-password`) o navegador
+o dispara antes do `hashchange`, e o roteador também o ouve e devolveria o `#token` à barra; como
+o ouvinte da captura é registrado antes, ele roda primeiro e o roteador lê a URL já sem o hash.
+Nenhum log. A captura compara o `pathname` exato (sem a `/` final): `/Reset-Password`, um
+caminho com `%` ou o app servido sob um subcaminho não são capturados, e o token fica na barra.
+É seguro hoje porque a API só gera os caminhos exatos sobre `APP_URL`, que é uma origem; se o
+site um dia tiver `baseUrl`, a captura precisa dele. O `replaceState(null, "", pathname)`
+descarta também a query (ex.: `?utm=…` de um provedor de e-mail), de propósito. Plataforma por
+arquivo: `link-token-capture.web.ts` chama a captura;
+`link-token-capture.ts` (nativo) é vazio até o 0032 (o link `https://` abre no navegador do
+celular).
+
+**Documento web:** `web.output: "single"` explícito no `app.config.ts` (só ele usa o
+`public/index.html`), e o `public/index.html` (do `expo customize`) tem `<meta name="referrer"
+content="no-referrer" />` no `<head>`; `src/web-document.test.ts` confere os dois. O header
+`Referrer-Policy` e a CSP do servidor estático continuam no deploy.
+
+## Telas de link
+
+**Telas de link** (0015, genérico no 0017; arquivos de tela em `src/links/`, que nenhum arquivo de
+boot importa; o `entry.test.ts` os lista em `LINK_SCREEN_FILES` e falha se `src/links/` ganhar
+uma subpasta):
+`useLinkToken(path, store?)` lê o token do caminho por `useSyncExternalStore` e o classifica com
+o `opaqueTokenSchema` (`none`, `malformed` com o texto cru, que só serve para notar outro valor e
+nunca é desenhado, logado nem enviado, ou `ready`). `replaced` fica `true` quando chega outro
+valor não nulo nesta montagem e assim fica até desmontar; o primeiro token depois de nenhum e o
+mesmo token reaberto depois de um `forget` não contam (calculado no render, idempotente no
+`StrictMode`). `forgetIfCurrent(store, path, token)` esquece só se o caminho ainda guarda aquele
+token: a resposta de um token antigo nunca derruba um link novo.
+
+**Um nome por estado do link**
+(`link-view.ts`): `noLink`, `incomplete`, `invalid` e `ready` valem para a visão, o problema e as
+telas; o `LinkToken` cru (`none`/`malformed`/`ready`) só o `linkView` lê. `linkView({ link,
+replaced, outcome, isFinal })` é puro e genérico nos resultados finais `F` de cada tela: 1. um
+resultado final vence qualquer link (devolvido como está); 2. um `LinkOutcome` (`invalid`,
+`incomplete` ou `tooManyAttempts`, cada um com o token que o produziu) vale enquanto o token foi
+esquecido ou ainda é o mesmo (outro token ou um link cortado o deixa velho); 3. sem link →
+`noLink`; 4. cortado → `incomplete`; 5. `ready` com `replaced`. `linkOutcomeFor(error, token)`
+mapeia a falha da confirmação: `invalid_token` → `invalid`; `too_many_attempts` → `tooManyAttempts`
+com o `LINK_TOO_MANY_ATTEMPTS` e a espera; `invalid_body` com `token` → `incomplete`; o resto
+(`503`, rede, inesperado, `invalid_body` sem `token`) → `null`, e a tela decide (o token fica).
+`forgetsToken`: `invalid` e `tooManyAttempts` esquecem o token, `incomplete` não.
+`useLinkOutcome(path, isFinal)` guarda o resultado acima do `key` do formulário e devolve
+`report(next, token)`: um final nunca é trocado; um resultado de link de um token que já não é o
+do caminho não troca um resultado guardado (o `429` de um link novo fica sobre o `invalid` de um
+antigo); o resultado é gravado e o token esquecido (`forgetIfCurrent`) no mesmo tique, e o React
+desenha os dois juntos, então a tela nunca mostra "sem link" no meio. `LinkProblem` (`problem`
+do tipo `LinkProblemView`, cujo `message` do `invalid`, o texto do `429` com a espera, troca o
+texto; `path`, que escolhe o texto nativo do "sem link"; `platform` como prop; `next`) desenha o
+texto e o `ExitToStart`, sem pedido e sem tocar no store. `next: LinkNext` é uma escolha só:
+`{ kind: "request", href }` desenha "Pedir um novo link" (`<Link replace withAnchor>`: a tela do
+link sai da pilha e o `anchor` do grupo de destino fica embaixo, provado com uma rota de grupo de
+teste), `{ kind: "hint", text }` desenha o texto depois do problema, e `null` nada. A Nova senha
+passa `request` para `/forgot-password` só sem sessão (o guarda do `(auth)` mandaria quem está
+entrado para `/`), senão `null`. Os textos ficam em `link-messages.ts`, dono dos literais:
+`LINK_TEXTS` por caminho do `LINK_TOKEN_PATHS` (`noLinkNative` e `replaced`; um caminho novo no
+`shared` quebra o `tsc` até ganhar os textos) e `noLinkMessage(platform, path)` (o do web, igual
+em todos os caminhos, pede para abrir o link de novo, porque recarregar perde o token; os outros
+pedem o navegador do celular).
+
+**Direção `links → api`:** o texto do `invalid_token` é do
+`api/error-messages.ts` (`INVALID_TOKEN_MESSAGE`, usado pelo `messageForError`), e o
+`link-messages.ts` o reexporta como `LINK_INVALID_MESSAGE`; o `api/` não importa de `links/`.
+Páginas sem formulário (estados de link, inicial, termos) usam o `ContentPage({ title, children })`
+(`src/components/content-page.tsx`: `Stack.Title` e `ScrollView` com `FORM_MAX_WIDTH`, como o
+`FormScreen`).
+
+**Nova senha** (`features/auth/reset-password-screen.tsx`): `ResetFinal`
+(`signedIn` ou `storeFailed`) com `isResetFinal`, e `resetPasswordView` = `linkView` mais o
+`signedInAs` no `ready`; o formulário monta com `key={token}`, então um link novo esvazia senha,
+erros e envio e mostra o aviso do link trocado (`LINK_TEXTS[RESET_PASSWORD_PATH].replaced`), e os
+três problemas de link são um caso só (`LinkProblem`).
+
+**Senha trocada encerra o fluxo:**
+`signedIn` ou `storeFailed` valem com qualquer link (a senha já mudou na API), e um `200` de um
+link antigo depois de um link novo leva a `/` com o e-mail inteiro e deixa o link novo guardado
+sem gastá-lo.
+
+**`429` do `confirm` = link inválido:** a API só conta tokens inválidos, então a
+tela esquece o token e mostra o `LinkProblem` com a espera, sem formulário e sem reenvio. `503` e
+falta de rede mantêm o token e a senha; um `invalid_body` com `password` fica na tela (texto do
+campo). Entrado, o formulário mostra a conta atual mascarada (`maskEmail`: `a…@example.com`) e
+avisa que salvar entra na conta do link.
+
+**Confirmar e-mail** (0017;
+`features/account/verify-email-screen.tsx`, rota `/verify-email`): `Verified = { kind: "verified" }`
+como final, `useLinkOutcome` e `linkView` sem visão própria. O formulário (`key={token}`) mostra o
+aviso do link trocado, "Toque no botão para confirmar o e-mail da sua conta.", o aviso do item 6 e
+o botão `VERIFY_EMAIL_ACTION_LABEL` ("Confirmar e-mail", do `shared`, o mesmo nome do aviso de
+envio). `confirmEmailVerification` é `auth: false`: **nunca** sai com `Authorization`, nem entrado.
+`204` → `verified` ("O e-mail deste link foi confirmado. Você já pode voltar ao app.", neutro
+quanto à conta, e `<Link href="/" dismissTo>` "Ir para o início") e `requestRefresh()` (sem sessão,
+nada). `invalid_token`/`429` esquecem o token; `invalid_body` com `token` o guarda; `503` e rede
+mantêm o botão. `next`: motorista entrado e não confirmado → `request` para `/account`; sem
+sessão → `hint` "Para pedir outro link, entre no app e abra Minha conta."; senão `null`.
+
+## Cadastro
+
+**Cadastro** (`src/features/auth/signup-screen.tsx`): tipo de conta em cartões de rádio
+(`role-choice.tsx`, nenhum marcado, ordem fixa), e-mail, senha e aceite dos termos com a versão
+(`features/legal/terms-version.ts`) e o link "Ler os termos". Valida com o `signupRequestSchema`;
+o primeiro erro na ordem da tela recebe o foco (e-mail/senha) ou é anunciado (papel/termos; no web,
+foco no primeiro cartão ou na caixa). `409 email_taken` mostra "Ir para o login"
+(`<Link dismissTo>`) e "Esqueci a senha" (0016); editar o e-mail tira o alerta e os dois links.
+
+## Esqueci a senha
+
+**Esqueci a senha** (0016; `features/auth/forgot-password-screen.tsx`, rota `/forgot-password` no
+`(auth)`): aberta pelo link "Esqueci a senha" do login (abaixo da senha) e do `email_taken` do
+cadastro, sem `params` (o e-mail digitado lá não vai junto). Pede o link com
+`requestPasswordReset` (`POST /auth/password-reset/request`, sempre `202`); o aviso é o mesmo
+com ou sem conta. Um `FormAlert` só: o erro do envio vence o aviso do último `202` (`tone`
+`info`). Depois do `202`, "Enviar de novo" fica desligado 60 s enquanto o campo for o mesmo
+e-mail normalizado (`emailSchema`); outro e-mail religa na hora, e editar não religa um
+`429`/`503`.
+
+## Minha conta
+
+**Minha conta** (0017; `features/account/account-screen.tsx`, rota `/account` no `(app)`, aberta
+pelo link "Minha conta" da inicial, acima de "Você entrou como"): e-mail inteiro, tipo de conta
+(`ROLE_LABEL`), a confirmação do e-mail, o link "Termos de uso e privacidade" (regra 13) e, por
+último, o link "Excluir conta" em `colors.danger` (0018, os dois papéis).
+`emailVerificationOf(user)` (`features/account/email-verification.ts`, puro): embarcador →
+`notApplicable` (nada), motorista → `verified` ("E-mail confirmado.") ou `pending`
+(`EmailVerificationSection`, montada só nesse caso: some com o estado do envio quando a conta é
+confirmada). A seção pede o link com `requestEmailVerification(api, scope)` (escopo da conta,
+`sessionExpiry` padrão), mostra um `FormAlert` (interrupção, senão o erro pelo
+`messageForSignedInAction`, senão o aviso do `202` com `resendAgainText`) e desliga o botão por
+60 s com o `useResendCooldown` (sem `sentTo`: o e-mail é o da conta). Depois do `202`,
+`requestRefresh()`: uma conta já confirmada recebe `202` sem e-mail, e a releitura corrige a tela.
+
+**Releitura no foco** (`useFocusEffect` → `requestRefresh()`); a volta ao primeiro plano é do
+`AuthProvider`. Nenhum dado novo no aparelho (nenhum cleaner novo).
+
+## Excluir conta
+
+**Excluir conta** (0018; `features/account/delete-account-screen.tsx`, rota `/delete-account` no
+`(app)`): os textos do contrato da tela ([Exclusão de conta](auth.md#exclusão-de-conta)) antes do campo "Senha"
+(`current-password`) e do `SubmitButton` `destructive` "Excluir conta"/"Excluindo…"; sem diálogo
+a mais. Validação local com o `accountDeletionRequestSchema` e as mensagens da senha do login
+(vazio → "Digite a senha.", nada enviado). O envio captura o `accountScope()`, manda
+`deleteAccount(api, scope.token, body)` e, **dentro** da ação do `useSubmit`, chama
+`endDeletedAccount` no `204` ou `requestRefresh()` em rede/inesperado. O texto geral é
+`deletionErrorMessage(error, role)` (puro); `invalid_body` vai para o campo. Quem navega é o
+guarda. A senha só existe no estado da tela e no corpo do `POST`.
+
+## Telas do embarcador
+
+**Telas do embarcador** (0024, só no site): lista na tela inicial, `/loads/new` e `/loads/[id]`
+(`features/load/`). O `requestId` se repete só quando o resultado é desconhecido; a tela da carga relê
+a cada 5 s enquanto aguarda o pagamento; "Simular pagamento" só com `__DEV__`.
+
+## Mapa do embarcador
+
+**Mapa do embarcador** (só web): `leaflet` com blocos de `tile.openstreetmap.org`. O navegador
+pede os blocos a um terceiro, que vê o IP, a origem do app e a região olhada; a política de uso
+desses blocos não garante serviço em produção. Provedor e aviso de privacidade `[A CONFIRMAR]`.
+
+## Rastreio no celular
+
+**Rastreio no app** (0027, `features/tracking`): nada de localização antes do consentimento e do
+"Iniciar rastreio agora" no próprio aparelho. Fila em SQLite (`tracking.db`), lotes de 500, um
+envio por minuto em segundo plano; `404 not_found` para e apaga. Sem sessão (`401`) a coleta para e
+a fila fica para a mesma conta; sair, excluir ou trocar de conta para e apaga. Conta excluída em
+outro aparelho: a fila nunca é enviada e sai na próxima entrada de outra conta `[A CONFIRMAR]`.
+Cadência (60 s, 50 m) e aviso de silêncio (10 min) `[A CONFIRMAR]`.

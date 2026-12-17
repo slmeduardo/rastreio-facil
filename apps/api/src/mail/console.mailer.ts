@@ -15,7 +15,7 @@ export function maskEmail(email: string): string {
 /**
  * Local machine only (`MAIL_TRANSPORT=console`): writes each email to the API log. The text holds a
  * link with a token (password reset, email verification), which is a credential: the one conscious
- * exception to the log rules (docs/STACK.md). The recipient is masked.
+ * exception to the log rules (docs/architecture/api.md). The recipient is masked.
  */
 export class ConsoleMailer extends Mailer {
   private readonly logger = new Logger(ConsoleMailer.name);

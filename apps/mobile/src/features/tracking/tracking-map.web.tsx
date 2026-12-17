@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 
 const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-/** Route and last position over OpenStreetMap tiles (third-party requests, see STACK.md). */
+/** Route and last position over OpenStreetMap tiles (third-party requests, see docs/architecture/mobile.md). */
 export function TrackingMap({ points }: { points: LoadTracking["points"] }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<{ view: L.Map; route: L.LayerGroup; fitted: boolean } | null>(null);
