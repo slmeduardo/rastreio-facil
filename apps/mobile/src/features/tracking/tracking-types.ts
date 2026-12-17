@@ -1,4 +1,4 @@
-import type { TrackingPoint } from "@rastreio/shared";
+import type { ReceiptRequest, TrackingPoint } from "@rastreio/shared";
 
 /** The load tracked on this device and the account that consented to it. */
 export type ActiveTracking = { loadId: string; userId: string };
@@ -11,6 +11,10 @@ export type TrackingStore = {
   add(loadId: string, points: readonly TrackingPoint[]): Promise<void>;
   oldest(limit: number): Promise<TrackingPoint[]>;
   remove(recordedAts: string[]): Promise<void>;
-  /** Wipes the active load and every point. */
+  /** The receipt photo waiting to be sent (section 6.4). Ignored unless `loadId` is the active one. */
+  setReceipt(loadId: string, receipt: ReceiptRequest): Promise<void>;
+  getReceipt(): Promise<ReceiptRequest | null>;
+  removeReceipt(): Promise<void>;
+  /** Wipes the active load, every point and the photo. */
   clear(): Promise<void>;
 };

@@ -92,6 +92,12 @@ function defaultMessage(code: ApiErrorCode): string {
       return "Você tem crédito, que se perde com a exclusão da conta.";
     case "consent_outdated":
       return "O termo de localização mudou. Atualize o app para ver a versão nova.";
+    case "receipt_too_far":
+      return "A foto precisa ser tirada a até 2 km do destino.";
+    case "invalid_receipt":
+      return "A foto não foi aceita. Tire outra.";
+    case "load_not_closable":
+      return "Esta carga só pode ser encerrada durante o rastreio.";
     case "not_found":
     case "payload_too_large":
     case "bad_request":

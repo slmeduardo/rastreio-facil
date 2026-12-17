@@ -134,6 +134,20 @@
       "when": 1796675097216,
       "tag": "0018_tracking_consent_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796675669412,
+      "tag": "0019_load_closing",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796675669801,
+      "tag": "0020_load_closing_guards",
+      "breakpoints": true
     }
   ]
 }

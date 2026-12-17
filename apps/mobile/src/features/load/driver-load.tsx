@@ -1,6 +1,7 @@
 import {
   type DriverActiveLoad,
   type DriverLoad as DriverLoadData,
+  type DriverLoadResult,
   formatCents,
   loadCodeSchema,
   RULES,
@@ -36,6 +37,7 @@ export function DriverLoad() {
           Conclua a carga e receba {formatCents(RULES.DRIVER_REWARD_CENTS)}
         </Text>
       )}
+      {data?.lastResult ? <LastResult result={data.lastResult} /> : null}
       <TrackingPanel answer={data} reload={reload} />
       <FormAlert message={error === null ? null : messageForSignedInAction(error)} />
       {data === null && error !== null ? (
@@ -56,6 +58,22 @@ function ActiveLoad({ load }: { load: DriverLoadData }) {
       <Text style={line}>Coleta: {load.pickup.address}</Text>
       <Text style={line}>Entrega: {load.dropoff.address}</Text>
     </>
+  );
+}
+
+const RESULT: Record<DriverLoadResult["outcome"], string> = {
+  completed: "concluída",
+  low_coverage: "encerrada com cobertura de rastreio abaixo do mínimo; sem prêmio",
+  unproven_delivery: "encerrada sem comprovação de entrega; sem prêmio",
+};
+
+/** How the last tracked load ended (section 8). */
+function LastResult({ result }: { result: DriverLoadResult }) {
+  return (
+    <Text style={[type.body, { color: colors.label }]}>
+      Última carga ({result.dropoffAddress}): {RESULT[result.outcome]}
+      {result.rewardCents > 0 ? `. Prêmio: ${formatCents(result.rewardCents)}` : ""}.
+    </Text>
   );
 }
 

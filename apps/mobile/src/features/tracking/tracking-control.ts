@@ -9,7 +9,7 @@ import {
   stopLocationUpdates,
 } from "./location-updates";
 import { trackingStore } from "./tracking-store";
-import { endTracking, uploadQueue } from "./upload-queue";
+import { endTracking, uploadPending } from "./upload-queue";
 
 /** `"blocked"`: tracking here, but the system does not allow the location "all the time". */
 export type DeviceTracking = "on" | "off" | "blocked";
@@ -71,7 +71,7 @@ export async function syncTracking(
     await endTracking();
     return "off";
   }
-  void uploadQueue(api, scope).catch(() => {});
+  void uploadPending(api, scope).catch(() => {});
   if (!(await hasLocationPermission())) {
     return "blocked";
   }

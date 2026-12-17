@@ -18,7 +18,7 @@ export class DriverLoadController {
   @Get()
   @Header("Cache-Control", "no-store")
   async active(@CurrentAuth() auth: AuthContext): Promise<DriverActiveLoad> {
-    return { load: await this.driverLoads.active(auth.user.id) };
+    return this.driverLoads.current(auth.user.id);
   }
 
   /** `404 invalid_code`, `409 driver_has_active_load`, `429` after too many wrong codes. */

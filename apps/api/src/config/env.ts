@@ -30,6 +30,12 @@ const GEOCODER_UNKNOWN = "must be fake (see .env.example)";
 const REAL_GEOCODER_REQUIRED = "a real address search is required in production (GEOCODER)";
 export const FAKE_GEOCODER_REQUIRES_LOCAL_DEV =
   "GEOCODER=fake requires NODE_ENV=development or test, set explicitly, and a local DATABASE_URL";
+const RECEIPT_STORAGE_REQUIRED = "required: use `local` on a local machine (see .env.example)";
+const RECEIPT_STORAGE_UNKNOWN = "must be local (see .env.example)";
+const REAL_RECEIPT_STORAGE_REQUIRED =
+  "a real photo storage is required in production (RECEIPT_STORAGE)";
+export const LOCAL_STORAGE_REQUIRES_LOCAL_DEV =
+  "RECEIPT_STORAGE=local requires NODE_ENV=development or test, set explicitly, and a local DATABASE_URL";
 const DRAFT_TERMS_REFUSED = 'terms version "draft" cannot run in production';
 const MAIL_PROVIDER_REQUIRED = "a real mail provider is required in production (MAIL_TRANSPORT)";
 const SUPPORT_EMAIL_REQUIRED = "SUPPORT_EMAIL is required in production";
@@ -209,6 +215,13 @@ export const envSchema = z
     GEOCODER: z.enum(["fake"], {
       error: (issue) => (issue.input === undefined ? GEOCODER_REQUIRED : GEOCODER_UNKNOWN),
     }),
+    /** No default; `local` writes the receipt photos to this machine's disk. */
+    RECEIPT_STORAGE: z.enum(["local"], {
+      error: (issue) =>
+        issue.input === undefined ? RECEIPT_STORAGE_REQUIRED : RECEIPT_STORAGE_UNKNOWN,
+    }),
+    /** Folder of the `local` storage, relative to where the API runs. */
+    RECEIPT_STORAGE_DIR: z.string().min(1).default(".data/receipts"),
     /**
      * Monitored support address, quoted in the account deletion email (decision 6 of plan 0008).
      * Same rules as a signup email (ASCII, lowercase). Optional outside production; required by
@@ -262,6 +275,12 @@ export function validateEnv(config: Record<string, unknown>): Env {
   if (result.data.GEOCODER === "fake" && !isLocalDev(config.NODE_ENV, result.data.DATABASE_URL)) {
     throw new Error(`Invalid environment: ${FAKE_GEOCODER_REQUIRES_LOCAL_DEV}`);
   }
+  if (
+    result.data.RECEIPT_STORAGE === "local" &&
+    !isLocalDev(config.NODE_ENV, result.data.DATABASE_URL)
+  ) {
+    throw new Error(`Invalid environment: ${LOCAL_STORAGE_REQUIRES_LOCAL_DEV}`);
+  }
   return result.data;
 }
 
@@ -274,7 +293,8 @@ export function validateEnv(config: Record<string, unknown>): Env {
  * - production needs a real mail provider: `console` writes tokens to the log and `memory` sends
  *   nothing (decision 10 of plan 0005);
  * - production needs a real Pix provider: a simulated one marks loads as paid without money;
- * - production needs a real address search: the fake one is a fixed catalog.
+ * - production needs a real address search: the fake one is a fixed catalog;
+ * - production needs a real photo storage: the local one is a folder of this machine.
  * Every violated lock goes into the same message.
  * `termsVersion` is a parameter only so tests can cover each lock on its own.
  */
@@ -288,5 +308,6 @@ export function assertDeployable(env: Env, termsVersion: string = CURRENT_TERMS_
   }
   if (SIMULATED_PIX_PROVIDERS.includes(env.PIX_PROVIDER)) problems.push(REAL_PIX_PROVIDER_REQUIRED);
   if (env.GEOCODER === "fake") problems.push(REAL_GEOCODER_REQUIRED);
+  if (env.RECEIPT_STORAGE === "local") problems.push(REAL_RECEIPT_STORAGE_REQUIRED);
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join("; ")}`);
 }

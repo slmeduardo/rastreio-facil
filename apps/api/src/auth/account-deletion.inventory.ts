@@ -51,5 +51,7 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "shipper_credit_balances.shipper_id": { onDelete: "kept", guard: false },
     "loads.driver_id": { onDelete: "kept", guard: true },
     "load_codes.used_by": { onDelete: "kept", guard: true },
+    // Proof of delivery: the row and the photo stay.
+    "delivery_receipts.driver_id": { onDelete: "kept", guard: true },
   },
 } as const satisfies AccountDeletionInventory;

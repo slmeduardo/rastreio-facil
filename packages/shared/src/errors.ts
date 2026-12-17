@@ -28,6 +28,9 @@ export const API_ERROR_CODES = [
   "load_not_cancellable",
   "balance_not_acknowledged",
   "consent_outdated",
+  "receipt_too_far",
+  "invalid_receipt",
+  "load_not_closable",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

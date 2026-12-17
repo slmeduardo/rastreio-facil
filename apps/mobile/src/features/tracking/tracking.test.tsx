@@ -10,7 +10,7 @@ import {
 } from "@/test/render-with-auth";
 import * as updates from "./location-updates";
 import { trackingStore } from "./tracking-store";
-import { uploadQueue } from "./upload-queue";
+import { uploadPending, uploadQueue } from "./upload-queue";
 
 jest.mock("./location-updates", () => ({
   requestLocationPermission: jest.fn(async () => true),
@@ -22,6 +22,7 @@ jest.mock("./location-updates", () => ({
 jest.mock("./tracking-store", () => {
   let active: unknown = null;
   let points: { recordedAt: string }[] = [];
+  let receipt: unknown = null;
   return {
     trackingStore: {
       getActive: async () => active,
@@ -36,7 +37,15 @@ jest.mock("./tracking-store", () => {
       remove: async (times: string[]) => {
         points = points.filter((point) => !times.includes(point.recordedAt));
       },
+      setReceipt: async (_loadId: string, next: unknown) => {
+        receipt = next;
+      },
+      getReceipt: async () => receipt,
+      removeReceipt: async () => {
+        receipt = null;
+      },
       clear: async () => {
+        receipt = null;
         active = null;
         points = [];
       },
@@ -137,4 +146,39 @@ it("the account cleaners stop the collection and wipe the queue", async () => {
   expect(updates.stopLocationUpdates).toHaveBeenCalled();
   expect(await trackingStore.oldest(10)).toEqual([]);
   expect(await trackingStore.getActive()).toBeNull();
+});
+
+it("sends the points before the receipt, keeps it offline and drops a refused one", async () => {
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  const route = `POST /driver/loads/${LOAD_ID}/receipt`;
+  const photo = { takenAt: new Date().toISOString(), lat: 1, lng: 1, photoBase64: "/9j/" };
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await trackingStore.add(LOAD_ID, points(1));
+  await trackingStore.setReceipt(LOAD_ID, photo);
+
+  http.script(POINTS_ROUTE, "network", OK);
+  await expect(uploadPending(store.api, scope)).resolves.toBe("kept");
+  expect(http.callsTo(route)).toHaveLength(0);
+
+  http.script(
+    route,
+    "network",
+    { status: 409, body: { code: "receipt_too_far" } },
+    {
+      status: 200,
+      body: { load: null },
+    },
+  );
+  await expect(uploadPending(store.api, scope)).resolves.toBe("kept");
+  expect(await trackingStore.getReceipt()).toEqual(photo);
+  await expect(uploadPending(store.api, scope)).resolves.toBe("refused");
+  expect(await trackingStore.getReceipt()).toBeNull();
+
+  await trackingStore.setReceipt(LOAD_ID, photo);
+  await expect(uploadPending(store.api, scope)).resolves.toBe("ended");
+  expect(await trackingStore.getActive()).toBeNull();
+  expect(await trackingStore.getReceipt()).toBeNull();
 });

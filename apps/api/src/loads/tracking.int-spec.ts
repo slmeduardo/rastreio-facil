@@ -116,7 +116,13 @@ describe("tracking (rules 6.1 to 6.3)", () => {
 
     await testApp.db
       .update(loads)
-      .set({ status: "closed", outcome: "completed", closedAt: new Date() })
+      .set({
+        status: "closed",
+        outcome: "completed",
+        closedAt: new Date(),
+        closedBy: "shipper",
+        coveragePercent: 100,
+      })
       .where(eq(loads.id, id));
     expectApiError(await view(shipper.token, id), 404, "not_found");
     expectApiError(await send(driver.token, id, [point()]), 404, "not_found");

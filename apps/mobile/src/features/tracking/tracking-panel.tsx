@@ -6,6 +6,7 @@ import { FormAlert } from "@/components/form-alert";
 import { SubmitButton } from "@/components/submit-button";
 import { useAuth } from "@/features/auth/auth-context";
 import { colors, type } from "@/theme";
+import { ReceiptPanel } from "./receipt-panel";
 import { type DeviceTracking, startTracking, syncTracking } from "./tracking-control";
 
 /** Draft, versioned by CURRENT_TRACKING_CONSENT_VERSION (section 6.3). */
@@ -63,9 +64,12 @@ export function TrackingPanel({
   const line = [type.body, { color: colors.label }];
   if (load.status === "tracking" && state === "on") {
     return (
-      <Text style={line}>
-        Rastreio ligado. Sem internet, os pontos ficam guardados e são enviados depois.
-      </Text>
+      <>
+        <Text style={line}>
+          Rastreio ligado. Sem internet, os pontos ficam guardados e são enviados depois.
+        </Text>
+        <ReceiptPanel key={load.id} load={load} onSent={reload} />
+      </>
     );
   }
   if (load.status === "tracking" && state === "blocked") {
@@ -78,6 +82,7 @@ export function TrackingPanel({
           busyLabel="Verificando…"
           onPress={() => setRound((n) => n + 1)}
         />
+        <ReceiptPanel key={load.id} load={load} onSent={reload} />
       </>
     );
   }

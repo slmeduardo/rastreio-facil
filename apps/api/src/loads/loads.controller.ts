@@ -22,6 +22,7 @@ import {
 import { Roles } from "../auth/access.decorators.js";
 import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { LoadClosingService } from "./load-closing.service.js";
 import { LoadPaymentsService } from "./load-payments.service.js";
 import { LoadsService } from "./loads.service.js";
 import { TrackingService } from "./tracking.service.js";
@@ -41,6 +42,7 @@ export class LoadsController {
     private readonly loads: LoadsService,
     private readonly payments: LoadPaymentsService,
     private readonly tracking: TrackingService,
+    private readonly closing: LoadClosingService,
   ) {}
 
   /** What the app shows before the shipper pays. */
@@ -86,6 +88,21 @@ export class LoadsController {
     @Param("id", loadIdPipe) id: string,
   ): Promise<LoadTracking> {
     return this.tracking.view(auth.user.id, id);
+  }
+
+  /**
+   * The shipper confirms the delivery (section 6.4). `404` for another account's load,
+   * `409 load_not_closable` outside tracking. Repeating it changes nothing.
+   */
+  @Post(":id/close")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async close(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+  ): Promise<Load> {
+    await this.closing.byShipper(auth.user.id, id);
+    return this.loads.get(auth.user.id, id);
   }
 
   /** `404` for another account's load, `409 load_not_cancellable` once tracked or unpaid. */

@@ -2,7 +2,7 @@ import { type TrackingPoint, trackingPointSchema } from "@rastreio/shared";
 import type { SessionStore } from "@/features/auth/session-store";
 import { stopLocationUpdates } from "./location-updates";
 import { trackingStore } from "./tracking-store";
-import { endTracking, uploadQueue } from "./upload-queue";
+import { endTracking, uploadPending } from "./upload-queue";
 
 /** At most one background upload per minute (the API limits uploads per account). */
 const UPLOAD_EVERY_MS = 60_000;
@@ -49,6 +49,6 @@ export async function handleLocations(
   await trackingStore.add(active.loadId, locations.flatMap(toPoint));
   if (Date.now() - lastUpload >= UPLOAD_EVERY_MS) {
     lastUpload = Date.now();
-    await uploadQueue(session.api, scope);
+    await uploadPending(session.api, scope);
   }
 }

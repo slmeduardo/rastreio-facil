@@ -49,6 +49,8 @@ type RequestBase = {
    * sent. Aborted while in flight: cancelled. Both return `network`.
    */
   signal?: AbortSignal;
+  /** Overrides the client timeout (a photo upload on a slow network). */
+  timeoutMs?: number;
 };
 
 export type ApiRequest<T> = RequestBase & { response: ResponseSchema<T> };
@@ -102,7 +104,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers.Authorization = `Bearer ${sentToken}`;
     }
 
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), req.timeoutMs ?? timeoutMs);
     const abort = () => controller.abort();
     req.signal?.addEventListener("abort", abort);
     let response: FetchResponseLike;

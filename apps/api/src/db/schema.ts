@@ -28,7 +28,8 @@ import {
  * the payment checks of `loads`) in drizzle/0010_payments_guards.sql; `loads_expiry_requires_unpaid` in
  * drizzle/0011_loads_expiry_guard.sql; the append-only guards of `pix_payments` and
  * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql; the driver link guards in drizzle/0015_load_code_guards.sql
- * and 0016_load_code_guards_swap.sql; the tracking consent guard in drizzle/0018_tracking_consent_guard.sql.
+ * and 0016_load_code_guards_swap.sql; the tracking consent guard in drizzle/0018_tracking_consent_guard.sql; the closing and receipt guards in
+ * drizzle/0020_load_closing_guards.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -228,6 +229,9 @@ const LOAD_OUTCOMES = [
   "unproven_delivery",
 ] as const;
 
+/** What closed a tracked load: the receipt photo or the shipper's confirmation (section 6.4). */
+const LOAD_CLOSERS = ["receipt", "shipper"] as const;
+
 export const loads = pgTable(
   "loads",
   {
@@ -267,6 +271,9 @@ export const loads = pgTable(
     trackingConsentVersion: text(),
     trackingConsentAt: timestamp({ withTimezone: true }),
     closedAt: timestamp({ withTimezone: true }),
+    closedBy: text({ enum: LOAD_CLOSERS }),
+    /** Tracking coverage at closing (section 7), whole percent rounded down. */
+    coveragePercent: integer(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -325,6 +332,12 @@ export const loads = pgTable(
     check(
       "loads_outcome_matches_tracking",
       sql`${t.outcome} is null or (${t.outcome} in ('cancelled', 'code_expired')) = (${t.trackingStartedAt} is null)`,
+    ),
+    check("loads_closed_by_valid", sql`${t.closedBy} in ${LOAD_CLOSERS}`.inlineParams()),
+    // The driver is paid only with enough coverage (70 = MIN_COVERAGE_PERCENT; sections 7 and 8).
+    check(
+      "loads_coverage_matches_outcome",
+      sql`(${t.closedBy} is null) = (${t.coveragePercent} is null) and (${t.coveragePercent} is null or (${t.coveragePercent} between 0 and 100 and coalesce(${t.outcome} in ('completed', 'low_coverage'), false) and (${t.outcome} = 'completed') = (${t.coveragePercent} >= 70)))`,
     ),
     // A driver has at most 1 active load (section 5.3).
     uniqueIndex("loads_one_active_per_driver")
@@ -408,6 +421,40 @@ export const trackingPoints = pgTable(
       "tracking_points_accuracy_non_negative",
       sql`${t.accuracyMeters} is null or (${t.accuracyMeters} >= 0 and ${t.accuracyMeters} < 'Infinity')`,
     ),
+  ],
+);
+
+/**
+ * The delivery receipt of a load (section 6.4): at most one, never changed. The photo itself is in
+ * the receipt storage, under `storageKey`; it is never served by a public URL.
+ */
+export const deliveryReceipts = pgTable(
+  "delivery_receipts",
+  {
+    loadId: uuid()
+      .primaryKey()
+      .references(() => loads.id),
+    driverId: uuid()
+      .notNull()
+      .references(() => users.id),
+    /** Device time of the photo: the official end of the load. */
+    takenAt: timestamp({ withTimezone: true }).notNull(),
+    /** Where the photo was taken. */
+    lat: doublePrecision().notNull(),
+    lng: doublePrecision().notNull(),
+    isMocked: boolean().notNull().default(false),
+    storageKey: text().notNull(),
+    sizeBytes: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "delivery_receipts_coordinates_valid",
+      sql`${t.lat} between -90 and 90 and ${t.lng} between -180 and 180`,
+    ),
+    check("delivery_receipts_size_valid", sql`${t.sizeBytes} > 0`),
+    uniqueIndex("delivery_receipts_storage_key_unique").on(t.storageKey),
+    index("delivery_receipts_driver_idx").on(t.driverId),
   ],
 );
 
