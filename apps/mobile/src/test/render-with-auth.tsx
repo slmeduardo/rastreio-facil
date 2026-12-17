@@ -4,13 +4,10 @@ import { type RenderRouterResult, renderRouter } from "expo-router/testing-libra
 import type { ReactElement } from "react";
 import type { FetchInit, FetchLike, FetchResponseLike } from "@/api/client";
 import type { LocalDataCleaner } from "@/features/auth/local-data";
-import type {
-  AccountOwnerStorage,
-  SessionStorage,
-  StoredSession,
-} from "@/features/auth/session-format";
+import type { StoredSession } from "@/features/auth/session-format";
 import { createSessionStore, type SessionStore } from "@/features/auth/session-store";
 import { AppRoot } from "@/navigation/app-root";
+import { memoryOwner, memorySession } from "./memory-session";
 
 // Screen tests mount the real routes (src/app) with the real root (AppRoot) over an in-memory
 // session store. `renderRouter` turns on fake timers by itself: wait with `flush()`/`advance(ms)`.
@@ -96,43 +93,6 @@ export function scriptedFetch(baseUrl: string) {
     },
     callsTo: (route: string) => calls.filter((call) => call.route === route),
   };
-}
-
-function memorySession(initial: StoredSession | null) {
-  let session = initial;
-  const storage: SessionStorage & { failWrite: boolean; failClear: number } = {
-    failWrite: false,
-    failClear: 0,
-    read: async () => session,
-    write: async (next) => {
-      if (storage.failWrite) {
-        throw new Error("disk full");
-      }
-      session = next;
-    },
-    clear: async () => {
-      if (storage.failClear > 0) {
-        storage.failClear -= 1;
-        throw new Error("locked");
-      }
-      session = null;
-    },
-  };
-  return { storage, current: () => session };
-}
-
-function memoryOwner(initial: string | null) {
-  let owner = initial;
-  const storage: AccountOwnerStorage = {
-    read: async () => owner,
-    write: async (id) => {
-      owner = id;
-    },
-    clear: async () => {
-      owner = null;
-    },
-  };
-  return { storage, current: () => owner };
 }
 
 const BASE_URL = "http://localhost:3000";

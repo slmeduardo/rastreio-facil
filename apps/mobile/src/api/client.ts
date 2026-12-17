@@ -38,6 +38,11 @@ type RequestBase = {
   auth: boolean | { token: string };
   /** `"end"` (default): a `401 unauthorized` ends the session that sent it. `"return"`: only returns it. */
   sessionExpiry?: "end" | "return";
+  /**
+   * The account scope of the action (`accountScope()` of the session store). Already aborted: not
+   * sent. Aborted while in flight: cancelled. Both return `network`.
+   */
+  signal?: AbortSignal;
 };
 
 export type ApiRequest<T> = RequestBase & { response: ResponseSchema<T> };
@@ -70,6 +75,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   async function request(
     req: RequestBase & { response: ResponseSchema<unknown> | null },
   ): Promise<ApiResult<unknown>> {
+    if (req.signal?.aborted) {
+      return { ok: false, error: { kind: "network" } };
+    }
     const sentToken = typeof req.auth === "object" ? req.auth.token : req.auth ? getToken() : null;
     const controller = new AbortController();
     const headers: Record<string, string> = {};
@@ -89,6 +97,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     }
 
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const abort = () => controller.abort();
+    req.signal?.addEventListener("abort", abort);
     let response: FetchResponseLike;
     let text: string;
     try {
@@ -98,6 +108,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return { ok: false, error: { kind: "network" } };
     } finally {
       clearTimeout(timer);
+      req.signal?.removeEventListener("abort", abort);
+    }
+    // The account changed while waiting: whoever asked is gone, even if the answer arrived anyway.
+    if (req.signal?.aborted) {
+      return { ok: false, error: { kind: "network" } };
     }
 
     const { status } = response;

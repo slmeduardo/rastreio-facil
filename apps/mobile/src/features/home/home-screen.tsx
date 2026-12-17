@@ -45,7 +45,7 @@ function RoleContent({ role, web }: { role: AuthUser["role"]; web: boolean }) {
   switch (role) {
     case "driver":
       return web ? (
-        // Store links come with plan 0023.
+        // Store links come with plan 0024.
         <Text style={[type.body, { color: colors.label }]}>
           O rastreio funciona no app do celular.
         </Text>

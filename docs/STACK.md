@@ -114,7 +114,7 @@ recusam a rodar.
   garante que `toLowerCase()` do JS e `lower()` do Postgres concordem. Se um dia for preciso aceitar
   e-mails internacionalizados, comparar só no banco (`citext` ou índice único em `lower(email)`) e
   tirar a normalização duplicada.
-- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0023); a API não sobe
+- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0024); a API não sobe
   com `NODE_ENV=production` e essa versão.
 - **Tokens de e-mail** (`email_tokens`; `auth/email-token.service.ts`): mesmo token das sessões (32
   bytes em base64url, `auth/session-token.ts`), guardado só como `sha256` hex (check de formato). Um
@@ -138,7 +138,7 @@ recusam a rodar.
   fragmento não vai ao servidor que serve a página, nem ao log dele, nem ao `Referer`. `APP_URL` é uma
   origem canônica (`new URL(v).origin === v`), com `https://` obrigatório em produção; fora dela o
   padrão é `http://localhost:8081` (`pnpm web`). **Contrato das telas com token** (`/reset-password` e
-  `/verify-email`, ambas do 0013):
+  `/verify-email`, ambas do 0014):
   1. ler o `location.hash` uma vez, guardar o token em memória e logo em seguida
      `history.replaceState(null, "", "<caminho>")`, para a URL com o token não ficar no histórico;
   2. nenhum script de terceiros na rota (analytics, SDK de erro, chat); um SDK de erro global precisa
@@ -162,7 +162,7 @@ recusam a rodar.
   `AuthResponse`: quem troca a senha entra na hora, mesmo com o login trancado. `sendResetLink` (sem
   limites HTTP) fica para o painel de suporte (regra 12); quem chama pelo painel grava a auditoria.
 - **Verificação de e-mail** (`auth/email-verification.service.ts`, plano 0006): login, cargas e
-  rastreio são livres sem ela; só o saque a exige (regras 3 e 4.5, plano 0021). `POST
+  rastreio são livres sem ela; só o saque a exige (regras 3 e 4.5, plano 0022). `POST
   /auth/email-verification/request` é `@Roles("driver")` (só motorista saca), sem corpo, e responde
   `202` sem corpo: conta já verificada não conta tentativa nem recebe e-mail; senão
   `verify_request_email` (chave = e-mail da sessão) → `issue` → e-mail com papel, data do cadastro
@@ -248,7 +248,7 @@ recusam a rodar.
     para um cadastro novo), `password_hash = '!'` (nunca confere), datas de verificação e de troca de
     senha nulas e `deleted_at`. O check `users_deleted_anonymized` exige isso; o trigger
     `users_deleted_final` recusa qualquer `UPDATE` em linha excluída (`DELETE` continua permitido,
-    rotina do 0022); a função `assert_user_active('<coluna>')` (`BEFORE INSERT` em `sessions` e
+    rotina do 0023); a função `assert_user_active('<coluna>')` (`BEFORE INSERT` em `sessions` e
     `email_tokens`) recusa vínculo novo com conta excluída. Ela lê a linha com `FOR SHARE`: conflita
     com o `FOR UPDATE` da exclusão, espera o commit e relê a versão nova (uma leitura simples veria a
     versão antiga, e a FK, que não conflita com o `UPDATE`, deixaria a sessão nascer).
@@ -257,16 +257,16 @@ recusam a rodar.
     `UPDATE` das confirmações por link.
   - **Carga ativa bloqueia** (`ACTIVE_LOAD_STATUSES_BY_ROLE`): embarcador com carga
     `awaiting_payment`, `paid`, `linked` ou `tracking`; motorista com `linked` ou `tracking`. `closed`
-    e `payment_expired` não bloqueiam, e a carga fica como está. A tela do 0014 mostra, por papel e
+    e `payment_expired` não bloqueiam, e a carga fica como está. A tela do 0015 mostra, por papel e
     `loadStatus`, a ação no próprio app e o prazo máximo (tabela da decisão 7 do plano 0008).
-  - **Contrato da tela (0014):** antes do campo de senha, dizer o que é apagado (e-mail, senha,
+  - **Contrato da tela (0015):** antes do campo de senha, dizer o que é apagado (e-mail, senha,
     acesso em todos os aparelhos), o que fica (cargas e registros financeiros, ligados a um
     identificador interno e não ao e-mail, pelo prazo da lei), que não dá para desfazer e que o
     e-mail fica livre. `403` → "senha incorreta"; `429` → "tente de novo em N minutos"; `204` →
-    `clearLocalUserData({ scope: "account" })` (sessão, dono dos dados e, a partir do 0017/0019, a
+    `clearLocalUserData({ scope: "account" })` (sessão, dono dos dados e, a partir do 0018/0020, a
     fila de pontos e as fotos do canhoto, com a coleta parada antes; usada também pelo logout; ver
     "App") e voltar ao início, sem chamar `/auth/logout`.
-  - **Contrato de dinheiro (0015, 0016, 0021):** Pix atrasado ou duplicado de conta excluída é
+  - **Contrato de dinheiro (0016, 0017, 0022):** Pix atrasado ou duplicado de conta excluída é
     **devolvido** pelo Pix e registrado como lançamento próprio, nunca vira crédito; a cobrança vence
     com os 30 min da carga. Crédito do embarcador > 0 não bloqueia, mas exige
     `acknowledgeBalanceLoss: true` no corpo (senão `409 balance_not_acknowledged`) e vira perda
@@ -275,8 +275,8 @@ recusam a rodar.
     criar a coluna declara o que guarda (por exemplo, HMAC do CPF) e a linha no inventário.
   - **Contrato de escrita em nome de um usuário:** toda tabela nova com FK para `users` que cria
     vínculo ativo ganha um trigger `assert_user_active('<coluna>')` na migration do plano que a escreve
-    pela primeira vez (`loads.shipper_id` no 0015; `loads.driver_id` e `load_codes.used_by` no 0016;
-    saque e carteira no 0021). O serviço responde certo antes: a transação começa por `SELECT id FROM
+    pela primeira vez (`loads.shipper_id` no 0016; `loads.driver_id` e `load_codes.used_by` no 0017;
+    saque e carteira no 0022). O serviço responde certo antes: a transação começa por `SELECT id FROM
     users WHERE id = $u AND deleted_at IS NULL FOR SHARE` (sem linha → `401`); o trigger é a rede de
     segurança.
   - **Inventário** (o que acontece com cada dado pessoal; base legal pela LGPD, art. 7 e 16; prazos
@@ -287,17 +287,17 @@ recusam a rodar.
     | `users.email`                                                | `deleted-<id>@invalid`                                                                | —                                     | apagado na hora                                                                                                         | 0008               |
     | `users.password_hash`                                        | `'!'` (nunca confere)                                                                 | —                                     | apagado na hora                                                                                                         | 0008               |
     | `users.email_verified_at`, `password_changed_at`             | `NULL`                                                                                | —                                     | apagado na hora                                                                                                         | 0008               |
-    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                 | art. 16 I e art. 7 VI                 | até não haver FK apontando (0022)                                                                                       | 0008 / 0022        |
+    | `users.id`, `role`, `created_at`, `updated_at`, `deleted_at` | mantidos (pseudônimo)                                                                 | art. 16 I e art. 7 VI                 | até não haver FK apontando (0023)                                                                                       | 0008 / 0023        |
     | `sessions`, `email_tokens`                                   | apagados (`email_tokens` antes)                                                       | —                                     | apagados na hora                                                                                                        | 0008               |
-    | `terms_acceptances`                                          | mantidos                                                                              | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0022        |
+    | `terms_acceptances`                                          | mantidos                                                                              | art. 7 VI (prova do aceite)           | 5 anos depois da exclusão `[A CONFIRMAR]`                                                                               | 0003 / 0023        |
     | `auth_throttles` com e-mail na chave (5 escopos)             | `clear` depois do commit                                                              | art. 7 IX                             | apagado na hora (exceção: pedido de verificação em voo, até a janela)                                                   | 0008               |
     | `auth_throttles` por IP e `login_email_ip` de outros IPs     | sem e-mail em claro (HMAC)                                                            | art. 7 IX                             | janela + 10 min (expurgo)                                                                                               | 0004               |
-    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                  | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0015 / 0022        |
-    | `tracking_points`                                            | mantidos                                                                              | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0018 / 0022        |
-    | Crédito, carteira, saque, CPF                                | contrato de dinheiro acima                                                            | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0016 / 0021        |
+    | `loads` (endereços, coordenadas), `load_codes`               | mantidos apontando para o pseudônimo                                                  | art. 16 I (serviço pago, nota fiscal) | 5 anos depois do fim da carga `[A CONFIRMAR]`; depois, endereços apagados e coordenadas com 2 casas, ou a carga apagada | 0016 / 0023        |
+    | `tracking_points`                                            | mantidos                                                                              | art. 7 VI (contestação da cobertura)  | 90 dias (6.3)                                                                                                           | 0019 / 0023        |
+    | Crédito, carteira, saque, CPF                                | contrato de dinheiro acima                                                            | art. 16 I; CPF a definir              | no plano dono `[A CONFIRMAR]`                                                                                           | 0017 / 0022        |
     | Provedor de e-mail                                           | nada a apagar hoje; o plano do provedor decide apagar o contato e avisar (art. 18 §6) | art. 7 V                              | retenção do provedor                                                                                                    | plano do provedor  |
-    | PSP (pagador do Pix)                                         | definido no 0015; aviso da eliminação (art. 18 §6) se compartilhar dado da conta      | art. 16 I (do lado do PSP)            | definido no 0015                                                                                                        | 0015               |
-    | Aparelho (sessão, dono dos dados, filas offline)             | apagado pelo app no `204`                                                             | —                                     | apagado na hora                                                                                                         | 0009 / 0017 / 0019 |
+    | PSP (pagador do Pix)                                         | definido no 0016; aviso da eliminação (art. 18 §6) se compartilhar dado da conta      | art. 16 I (do lado do PSP)            | definido no 0016                                                                                                        | 0016               |
+    | Aparelho (sessão, dono dos dados, filas offline)             | apagado pelo app no `204`                                                             | —                                     | apagado na hora                                                                                                         | 0009 / 0018 / 0020 |
     | Logs da API                                                  | nada de e-mail nem senha; fica `account deleted <uuid>`                               | art. 7 II e VI                        | retenção dos logs ≥ retenção dos backups                                                                                | 0008 / deploy      |
     | Backups                                                      | ficam até o prazo do backup; restaurar reaplica a exclusão                            | art. 7 IX                             | prazo do backup (deploy)                                                                                                | deploy             |
 
@@ -361,8 +361,9 @@ Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
 ## App
 
 Base das telas de conta (plano 0009); login, sair e rotas protegidas (0010); cadastro, termos e
-navegação zerada na troca de conta (0011); sincronização entre abas (0012), links do e-mail (0013) e
-minha conta (0014) vêm depois.
+navegação zerada na troca de conta (0011); base da sincronização entre abas (escopo da conta, porta
+`TabSync`, projeto jest web: 0012); sincronização entre abas (0013), links do e-mail (0014) e minha
+conta (0015) vêm depois.
 
 - **URL da API:** `EXPO_PUBLIC_API_URL` (`apps/mobile/.env.example`; copiar para `.env.local`), lida
   estaticamente em `src/config/api-url.ts`. Só uma origem (sem caminho nem `/` no fim), `https://`
@@ -382,7 +383,10 @@ minha conta (0014) vêm depois.
   `redirect: "error"`; timeout de 15 s; **nenhuma repetição automática** (regra 11: `429`/`503`
   devolvem o `Retry-After` e a tela desliga o botão até lá); **nenhum log**. Um `401 unauthorized`
   chama `onSessionExpired(tokenEnviado)`, e só encerra a sessão se o token ainda é o atual;
-  `sessionExpiry: "return"` (logout, exclusão) só devolve o erro. Rotas em `src/api/auth-api.ts`.
+  `sessionExpiry: "return"` (logout, exclusão) só devolve o erro. `signal?` (o do escopo da conta,
+  abaixo): já abortado, o pedido não sai; abortado durante, o pedido é cancelado (o mesmo
+  `AbortController` do timeout); nos dois casos devolve `network`, sem `ClientError` novo. Rotas em
+  `src/api/auth-api.ts`.
 - **Sessão no aparelho** (`src/features/auth/session-storage.ts` e `.web.ts`): `{ token, user }` em
   `rastreio.session`, validado na gravação e na leitura (`OPAQUE_TOKEN_PATTERN` do `shared`).
   Nativo: `expo-secure-store` com `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` (legível com a tela
@@ -391,9 +395,18 @@ minha conta (0014) vêm depois.
   `localStorage` (risco de XSS aceito no 0003; nenhum script de terceiros nem HTML do servidor; CSP
   nos pré-requisitos do deploy). Marcador de instalação `rastreio.installed` no
   `expo-sqlite/kv-store` (nativo): ausente → apaga o Keychain antes de ler, porque o do iOS sobrevive
-  à desinstalação.
+  à desinstalação. **Porta `TabSync`** (`tab-sync.ts`: `null` no nativo, um processo só;
+  `tab-sync.web.ts`): `subscribe(listener)` avisa "outra aba pode ter mudado a sessão; leia de novo"
+  no evento `storage` da chave `rastreio.session` (ou `key: null`, armazenamento inteiro apagado) e
+  no `pageshow` com `persisted` (volta do bfcache, que perdeu os eventos de enquanto estava
+  guardada). O listener não recebe valor: quem ouve sempre relê. O `window` é lido na assinatura
+  (importar sem página não quebra). Separada do `SessionStorage` (que só lê, grava e apaga), como o
+  marcador de instalação. Com ela, `createCoalescedRunner(run, canRun)`
+  (`coalesced-runner.ts`): rajadas viram no máximo uma releitura em andamento e uma na fila, nenhum
+  pedido se perde, `canRun` falso adia até `resume()`. **Ainda não ligadas ao store:** o 0013 faz a
+  sincronização.
 - **`session-store`** (`src/features/auth/session-store.ts`): dono do token e do cliente, fora do
-  React (as tarefas em segundo plano do 0017 usam o mesmo). `hydrate()` antes da primeira tela (a
+  React (as tarefas em segundo plano do 0018 usam o mesmo). `hydrate()` antes da primeira tela (a
   splash fica até lá); com sessão guardada abre entrado na hora e relê `/auth/me` em segundo plano:
   sem rede, `5xx` ou corpo inesperado continua entrado (offline); `401` sai. `signIn` de outro
   `user.id` apaga os dados da conta anterior antes de gravar; se gravar falhar, não entra.
@@ -402,7 +415,16 @@ minha conta (0014) vêm depois.
   `signedOut` com `notice: "logout_incomplete"`, que o login mostra (a tela inicial já desmontou).
   O estado pode ir de `signedIn` (A) direto a `signedIn` (B): o `AccountStack` zera componentes e
   navegação da área logada (ver "Rotas"), e todo cache em memória por conta é zerado quando o
-  `user.id` muda, não só no `signedOut`. O `AuthProvider`
+  `user.id` muda, não só no `signedOut`. **Toda troca de token** passa por `replaceToken` (o único
+  lugar que atribui o token): avança a `generation` (respostas de `/auth/me` mais velhas são
+  descartadas) e aborta o escopo da conta, criando outro; `enter(token, user)` e `leave(notice)`
+  juntam a troca com o estado. **Escopo da conta** (`accountScope()`: `{ token, signal }` ou `null`
+  sem sessão; regras 2.6, 4 e 5.1): toda ação de tela que continua depois de um `await` e manda
+  pedido autenticado captura o escopo no começo (`null` → não faz nada), manda cada pedido com
+  `auth: { token: scope.token }` e `signal: scope.signal`, e confere `scope.signal.aborted` antes de
+  cada etapa que não é pedido (navegar, gravar estado local). Depois de uma troca de conta a etapa
+  seguinte não sai; se já saiu, vai com o token de A, e um `401` dela não encerra B. Primeiros
+  consumidores: 0015 e 0016. O `AuthProvider`
   (`auth-context.tsx`) só expõe o estado por `useSyncExternalStore`. O papel guardado escolhe a
   tela, nunca uma permissão: autorização é sempre da API.
 - **Limpeza local** (`src/features/auth/local-data.ts`): `clearLocalUserData({ scope })` roda todos
@@ -424,17 +446,17 @@ minha conta (0014) vêm depois.
   (sem o `redirectTo`, o guarda manda para o próprio grupo, que não tem rota). Entrar ou sair só
   muda o `session-store`; quem navega é o guarda (nenhum `router.replace` nas telas). O
   `(app)/_layout.tsx` é o `AccountStack` (`src/navigation/account-stack.tsx`): o guarda decide o
-  grupo; quando o `user.id` muda sem passar pelo login (`signIn` sobre outra sessão; no 0012, a
+  grupo; quando o `user.id` muda sem passar pelo login (`signIn` sobre outra sessão; no 0013, a
   adoção de outra aba), o `AccountStack` despacha `CommonActions.reset` no navegador raiz
   (`useNavigation("/")`, com o estado raiz completo: o roteador ignora `RESET` parcial) para
   `(app)` em `index` e desenha `null` até lá; depois, `<Stack key={user.id} />`. Resultado: caminho
   `/`, nada para "voltar", nenhum componente nem rota de A desenhado para B. A mesma conta (`signIn`
   de novo, `refreshUser`) mantém rota e estado. O contrato vale para a pilha do app, não para o
-  histórico do navegador (o "avançar" do web fica para o 0012). Nomes de rota usados em ações ficam
+  histórico do navegador (o "avançar" do web fica para o 0013). Nomes de rota usados em ações ficam
   em `src/navigation/route-names.ts` (o `typedRoutes` não os confere). `(auth)/_layout.tsx` usa
   `unstable_settings.anchor = "login"` (o `initialRouteName` está obsoleto na SDK 58): `/signup`
   aberto direto fica com o login embaixo. Fora dos dois grupos, abertas com ou sem sessão: `/terms`
-  (regra 13; provisória até o 0023) e `/reset-password` e `/verify-email` (0013), com o token do
+  (regra 13; provisória até o 0024) e `/reset-password` e `/verify-email` (0014), com o token do
   fragmento capturado por `src/entry.ts` antes do roteador. Essas rotas desenham `ExitToStart`
   (`src/navigation/exit-to-start.tsx`): sem nada embaixo na pilha raiz (aberta direto, ou a sessão
   terminou com ela aberta), "Ir para o início" faz `replace("/")` e o guarda escolhe o grupo. Títulos com `Stack.Title` (no
@@ -459,7 +481,7 @@ minha conta (0014) vêm depois.
   (`components/space-key.ts`, espaço com `preventDefault`). Dicas de preenchimento: e-mail sempre
   `autoComplete="username"`/`textContentType="username"`; senha do login `current-password`, do
   cadastro `new-password`/`newPassword` com `passwordRules` (8 a 128); o aviso "salvar senha" ligado
-  ao domínio no iOS/Android é do 0023.
+  ao domínio no iOS/Android é do 0024.
 - **Cadastro** (`src/features/auth/signup-screen.tsx`): tipo de conta em cartões de rádio
   (`role-choice.tsx`, nenhum marcado, ordem fixa), e-mail, senha e aceite dos termos com a versão
   (`features/legal/terms-version.ts`) e o link "Ler os termos". Valida com o `signupRequestSchema`;
@@ -473,20 +495,29 @@ minha conta (0014) vêm depois.
   `src/api/field-errors.ts`; não gasta tentativa). O texto do erro vem de `messageForError`
   (`src/api/error-messages.ts`, `switch` exaustivo nos códigos; `{wait}` = `formatRetryAfter`, com o
   `Retry-After` limitado a 24 h). Formulários que respondem `AuthResponse` (login, cadastro, nova
-  senha do 0013) usam `useAuthSubmit()` (`src/features/auth/use-auth-submit.ts`): `submitAndSignIn`
+  senha do 0014) usam `useAuthSubmit()` (`src/features/auth/use-auth-submit.ts`): `submitAndSignIn`
   grava a sessão dentro do envio (o botão fica ocupado até gravar) e devolve `skipped`, `signedIn`,
   `storeFailed` (texto `STORE_FAILED`, limpo no próximo envio) ou `failed`. `withoutField` limpa só o
   erro do campo editado.
 - **Tokens** (`src/theme.ts`): `colors` com o `Color` do `expo-router` (`Color.ios.*`,
   `Color.android.dynamic.*`, hex no web), `spacing`, `radius`, `type` e `FORM_MAX_WIDTH`.
 - **Testes:** jest-expo para todo o app, inclusive a lógica pura (um runner por pacote); Vitest
-  continua no `shared` e na API. `jest.setup.ts` define `EXPO_PUBLIC_API_URL`. O preset é iOS; os
-  arquivos `.web.ts` são importados pelo caminho explícito (o `form-screen.web.tsx` só tem teste
-  manual). Telas pelas rotas de verdade: `src/test/render-with-auth.tsx` (`createTestStore` em
-  memória com `fetch` roteirizado; `renderWithAuth` com `<AppRoot store>` como `_layout` no
-  `renderRouter`). O `renderRouter` liga timers falsos: os testes esperam com `flush()`/
-  `advance(ms)`, chamam o store de fora da tela com `fromOutside()`, e o `afterEach` volta aos
-  timers reais.
+  continua no `shared` e na API. `jest.setup.ts` define `EXPO_PUBLIC_API_URL`. Dois projetos jest
+  em `apps/mobile/package.json`, rodados **um de cada vez** (`pnpm test` roda `native` e depois
+  `web`; `pnpm test:web` só o `web`; 8 GB de RAM): `native` (preset `jest-expo`, iOS) com tudo menos
+  `*.web.test.ts(x)`, e `web` (preset `jest-expo/web`, jsdom com `StorageEvent`,
+  `PageTransitionEvent`, `window` e armazenamento do navegador de verdade) só com
+  `src/**/*.web.test.ts(x)`. No `web` só entram testes **sem** a Testing Library de React Native
+  (ela não desenha sobre o `react-native-web` no jsdom: "Text strings must be rendered within a
+  `<Text>`"). No `native`, os arquivos `.web.ts(x)` são importados pelo caminho explícito: o
+  `form-screen.web.tsx` tem `form-screen-web.test.tsx` (sem DOM, o caso do Safari sem
+  `requestSubmit`); o `<form>` de verdade só tem teste manual. Fakes de sessão em memória
+  (`memorySession` com falhas, escrita e leitura seguradas e contadores de leituras; `memoryOwner`)
+  num arquivo só: `src/test/memory-session.ts`. Telas pelas rotas de verdade:
+  `src/test/render-with-auth.tsx` (`createTestStore` em memória com `fetch` roteirizado;
+  `renderWithAuth` com `<AppRoot store>` como `_layout` no `renderRouter`). O `renderRouter` liga
+  timers falsos: os testes esperam com `flush()`/`advance(ms)`, chamam o store de fora da tela com
+  `fromOutside()`, e o `afterEach` volta aos timers reais.
 
 ## CI
 

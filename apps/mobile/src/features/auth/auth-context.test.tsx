@@ -36,6 +36,7 @@ function fakeStore() {
     endSession: jest.fn(() => Promise.resolve()),
     refreshUser: jest.fn(() => Promise.resolve()),
     getToken: () => null,
+    accountScope: () => null,
     api: { request: jest.fn() },
   };
   const set = (next: AuthState) => {

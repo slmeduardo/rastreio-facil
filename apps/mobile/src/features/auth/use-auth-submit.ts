@@ -24,7 +24,7 @@ export type AuthSubmit = {
 
 /**
  * The submit of the forms answered with `AuthResponse` (login, signup, the new password of plan
- * 0013): one request at a time (`useSubmit`), and the session is written inside the submit, so the
+ * 0014): one request at a time (`useSubmit`), and the session is written inside the submit, so the
  * button stays busy until it is stored (deviation 4 of plan 0010). The screen keeps its own field
  * texts for `invalid_body`.
  */
