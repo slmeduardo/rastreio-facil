@@ -10,3 +10,4 @@ export * from "./places.ts";
 export * from "./receipt.ts";
 export * from "./rules.ts";
 export * from "./tracking.ts";
+export * from "./wallet.ts";

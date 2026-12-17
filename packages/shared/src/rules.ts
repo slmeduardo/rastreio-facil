@@ -23,4 +23,10 @@ export const RULES = {
   CODE_VALID_DAYS: 30,
   /** Pix payment validity (section 4.2). */
   PIX_VALID_MINUTES: 30,
+  /** Safety period between the conclusion and the withdrawal (section 4.4) [A CONFIRMAR]. */
+  REWARD_HOLD_HOURS: 24,
+  /** Smallest withdrawal (section 4.5) [A CONFIRMAR]. */
+  MIN_WITHDRAWAL_CENTS: 700,
+  /** No withdrawal for this long after a Pix key or password change (section 11) [A CONFIRMAR]. */
+  WITHDRAWAL_BLOCK_HOURS: 24,
 } as const;

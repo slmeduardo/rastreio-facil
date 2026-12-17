@@ -68,6 +68,8 @@ export const THROTTLE_RULES = {
   link_code_email: { kind: "email", limit: 10, windowMinutes: 60 },
   // Point uploads of a driver (every request counts): room to drain days of offline queue.
   tracking_points_email: { kind: "email", limit: 120, windowMinutes: 10 },
+  // Password asked again to set the Pix key: a stolen session cannot guess it (nor probe CPFs).
+  wallet_password_email: { kind: "email", limit: 5, windowMinutes: 60 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;

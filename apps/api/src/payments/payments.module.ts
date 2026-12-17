@@ -1,7 +1,10 @@
 import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Env } from "../config/env.js";
+import { DriverWalletService } from "./driver-wallet.service.js";
+import { FakePayoutProvider } from "./fake-payout-provider.js";
 import { FakePixProvider } from "./fake-pix-provider.js";
+import { PayoutProvider } from "./payout-provider.js";
 import { PixChargesService } from "./pix-charges.service.js";
 import { PixProvider } from "./pix-provider.js";
 import { PixRecordsService } from "./pix-records.service.js";
@@ -34,10 +37,28 @@ export function createPixProvider(
         }),
       inject: [ConfigService],
     },
+    {
+      // Same provider and same local-only guard as the incoming Pix (PIX_PROVIDER).
+      provide: PayoutProvider,
+      useFactory: (config: ConfigService<Env, true>) =>
+        new FakePayoutProvider({
+          nodeEnv: config.get("NODE_ENV", { infer: true }),
+          databaseUrl: config.get("DATABASE_URL", { infer: true }),
+        }),
+      inject: [ConfigService],
+    },
+    DriverWalletService,
     PixChargesService,
     PixRecordsService,
     ShipperCreditService,
   ],
-  exports: [PixProvider, PixChargesService, PixRecordsService, ShipperCreditService],
+  exports: [
+    PayoutProvider,
+    DriverWalletService,
+    PixProvider,
+    PixChargesService,
+    PixRecordsService,
+    ShipperCreditService,
+  ],
 })
 export class PaymentsModule {}
