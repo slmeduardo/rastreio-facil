@@ -7,6 +7,7 @@ import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
 import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
+import { Loading } from "@/components/loading";
 import { SubmitButton } from "@/components/submit-button";
 import { useAuth } from "@/features/auth/auth-context";
 import { useApiQuery } from "@/hooks/use-api-query";
@@ -99,6 +100,7 @@ function Checkout({ pickup, dropoff }: { pickup: Place; dropoff: Place }) {
           </Text>
         </>
       )}
+      {data === null && quote.error === null ? <Loading /> : null}
       <FormAlert message={message} />
       {data === null ? (
         quote.error === null ? null : (

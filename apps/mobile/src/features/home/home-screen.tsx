@@ -1,7 +1,7 @@
 import type { AuthUser } from "@rastreio/shared";
-import { Link } from "expo-router";
 import { Text } from "react-native";
 import { ContentPage } from "@/components/content-page";
+import { LinkRow } from "@/components/link-row";
 import { useAuth } from "@/features/auth/auth-context";
 import { LogoutButton } from "@/features/auth/logout-button";
 import { DriverLoad } from "@/features/load/driver-load";
@@ -25,14 +25,8 @@ export function HomeContent({ user, platform }: { user: AuthUser; platform: stri
   return (
     <ContentPage title={TITLE}>
       <RoleContent role={user.role} web={web} />
-      {user.role === "driver" ? (
-        <Link href="/wallet" style={[type.body, { color: colors.tint }]}>
-          <Text>Carteira</Text>
-        </Link>
-      ) : null}
-      <Link href="/account" style={[type.body, { color: colors.tint }]}>
-        <Text>Minha conta</Text>
-      </Link>
+      {user.role === "driver" ? <LinkRow href="/wallet" label="Carteira" /> : null}
+      <LinkRow href="/account" label="Minha conta" />
       <Text selectable style={[type.footnote, { color: colors.secondaryLabel }]}>
         Você entrou como {user.email}
       </Text>

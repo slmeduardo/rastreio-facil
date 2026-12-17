@@ -39,6 +39,7 @@ export function FormScreen({ onSubmit, children }: FormScreenProps) {
       >
         <form ref={formRef} noValidate onSubmit={handleSubmit} style={{ display: "contents" }}>
           <View
+            role="main"
             style={{
               width: "100%",
               maxWidth: FORM_MAX_WIDTH,

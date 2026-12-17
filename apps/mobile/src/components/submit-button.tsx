@@ -12,6 +12,8 @@ export type SubmitButtonProps = {
   onPress?: () => void;
   /** An action that cannot be undone ("Excluir conta", plan 0018): the danger color. */
   destructive?: boolean;
+  /** `secondary` is outlined: every action that is not the main one of the screen. */
+  variant?: "primary" | "secondary";
 };
 
 export function SubmitButton({
@@ -21,9 +23,13 @@ export function SubmitButton({
   disabled = false,
   onPress,
   destructive = false,
+  variant = "primary",
 }: SubmitButtonProps) {
   const form = useFormSubmit();
   const off = busy || disabled;
+  const accent = destructive ? colors.danger : colors.tint;
+  const filled = variant === "primary";
+  const content = filled ? colors.onTint : accent;
   return (
     <Pressable
       accessibilityRole="button"
@@ -46,13 +52,15 @@ export function SubmitButton({
           gap: spacing.sm,
           paddingHorizontal: spacing.lg,
           borderRadius: radius.md,
-          backgroundColor: destructive ? colors.danger : colors.tint,
+          backgroundColor: filled ? accent : "transparent",
+          borderWidth: 1,
+          borderColor: accent,
           opacity: off ? 0.5 : pressed ? 0.8 : 1,
         },
       ]}
     >
-      {busy ? <ActivityIndicator color={colors.onTint} /> : null}
-      <Text style={[type.body, { color: colors.onTint, fontWeight: "600" }]}>
+      {busy ? <ActivityIndicator color={content} /> : null}
+      <Text style={[type.body, { color: content, fontWeight: "600" }]}>
         {busy ? busyLabel : label}
       </Text>
     </Pressable>

@@ -10,6 +10,7 @@ import { colors, FORM_MAX_WIDTH, spacing } from "@/theme";
 export function ContentPage({ title, children }: { title: string; children: ReactNode }) {
   return (
     <ScrollView
+      role="main"
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={{

@@ -1,8 +1,9 @@
 import type { AuthUser } from "@rastreio/shared";
-import { Link, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback } from "react";
 import { Text, View } from "react-native";
 import { ContentPage } from "@/components/content-page";
+import { LinkRow } from "@/components/link-row";
 import { useAuth } from "@/features/auth/auth-context";
 import { colors, spacing, type } from "@/theme";
 import { emailVerificationOf } from "./email-verification";
@@ -48,13 +49,9 @@ function AccountContent({ user }: { user: AuthUser }) {
         <Text style={[type.body, { color: colors.label }]}>{ROLE_LABEL[user.role]}</Text>
       </Item>
       <EmailVerificationStatus user={user} />
-      <Link href="/terms" style={[type.body, { color: colors.tint }]}>
-        <Text>Termos de uso e privacidade</Text>
-      </Link>
+      <LinkRow href="/terms" label="Termos de uso e privacidade" />
       {/* Plan 0018: pushed, so "back" returns here. */}
-      <Link href="/delete-account" style={[type.body, { color: colors.danger }]}>
-        <Text>Excluir conta</Text>
-      </Link>
+      <LinkRow href="/delete-account" label="Excluir conta" destructive />
     </ContentPage>
   );
 }

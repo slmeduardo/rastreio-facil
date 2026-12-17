@@ -93,7 +93,7 @@ export function TextField({
             paddingHorizontal: spacing.md,
             borderRadius: radius.md,
             borderWidth: 1,
-            borderColor: error === undefined ? colors.separator : colors.danger,
+            borderColor: error === undefined ? colors.fieldBorder : colors.danger,
             backgroundColor: colors.fieldBackground,
             color: colors.label,
           },
