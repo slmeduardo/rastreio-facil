@@ -430,6 +430,56 @@ describe("POST /auth/password-reset/confirm", () => {
   });
 });
 
+describe("reset_confirm_ip: only invalid tokens count", () => {
+  const LIMIT = THROTTLE_RULES.reset_confirm_ip.limit;
+
+  it("refuses an invalid token past the limit without a hash, yet a valid one goes through", async () => {
+    const { email } = await account();
+    const token = await requestToken(email);
+    const ip = uniqueIp();
+    await seedThrottle(testApp.db, "reset_confirm_ip", { ip }, LIMIT);
+    const run = vi.spyOn(hashLimiter, "run");
+
+    const res = await confirm(randomBytes(32).toString("base64url"), NEW_PASSWORD, ip);
+
+    expectApiError(res, 429, "too_many_attempts");
+    expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
+    expect(run).not.toHaveBeenCalled();
+    expect((await confirm(token, NEW_PASSWORD, ip)).statusCode).toBe(200);
+    expect((await throttleRow(testApp.db, "reset_confirm_ip", { ip }))?.attempts).toBe(LIMIT + 1);
+  });
+
+  it("does not count a valid token, nor its 503; counts a 400", async () => {
+    const { email } = await account();
+    const token = await requestToken(email);
+    const ip = uniqueIp();
+    vi.spyOn(hashLimiter, "run").mockRejectedValueOnce(new CapacityExceededError());
+
+    expectApiError(await confirm(token, NEW_PASSWORD, ip), 503, "service_unavailable");
+    expect(await throttleRow(testApp.db, "reset_confirm_ip", { ip })).toBeUndefined();
+
+    expect((await confirm(token, NEW_PASSWORD, ip)).statusCode).toBe(200);
+    expect(await throttleRow(testApp.db, "reset_confirm_ip", { ip })).toBeUndefined();
+
+    expectApiError(await confirm(token, NEW_PASSWORD, ip), 400, "invalid_token");
+    expect((await throttleRow(testApp.db, "reset_confirm_ip", { ip }))?.attempts).toBe(1);
+  });
+
+  it("counts the loser of a race on the same token", async () => {
+    const { email } = await account();
+    const token = await requestToken(email);
+    const ip = uniqueIp();
+
+    const results = await Promise.all([
+      confirm(token, "password one", ip),
+      confirm(token, "password two", ip),
+    ]);
+
+    expect(results.map((res) => res.statusCode).sort()).toEqual([200, 400]);
+    expect((await throttleRow(testApp.db, "reset_confirm_ip", { ip }))?.attempts).toBe(1);
+  });
+});
+
 describe("races", () => {
   it("lets one of two simultaneous uses of the same token through", async () => {
     const { user, email } = await account();

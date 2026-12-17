@@ -8,7 +8,8 @@ export interface MailMessage {
 /**
  * Sends transactional email. An abstract class, so it is also the Nest injection token; the
  * implementation is chosen by `MAIL_TRANSPORT` (mail.module.ts). Callers never await it on the
- * response path and log failures only with `describeError` (never the message or the recipient).
+ * response path: they use `sendInBackground` (send-in-background.ts), which logs failures only with
+ * `describeError` (never the message or the recipient).
  */
 export abstract class Mailer {
   abstract send(message: MailMessage): Promise<void>;

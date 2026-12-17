@@ -1,16 +1,20 @@
-import { Injectable } from "@nestjs/common";
+import {
+  type BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+  type OnModuleInit,
+} from "@nestjs/common";
 import { and, eq, sql } from "drizzle-orm";
-import { type Database, DatabaseService } from "../db/database.service.js";
+import { PeriodicTask } from "../common/periodic-task.js";
+import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { emailTokens, users } from "../db/schema.js";
 import {
   EMAIL_TOKEN_MAX_VALID,
+  EMAIL_TOKEN_PURGE_EVERY_MS,
   EMAIL_TOKEN_TTL_MINUTES,
   type EmailTokenPurpose,
 } from "./auth.constants.js";
 import { generateSessionToken, hashSessionToken, isWellFormedToken } from "./session-token.js";
-
-/** Anything that can delete: the database or a transaction. */
-type Executor = Pick<Database, "delete">;
 
 export interface ConsumeInput {
   userId: string;
@@ -22,10 +26,17 @@ export interface ConsumeInput {
  * Single-use tokens sent by email (section 3; decisions 1 to 4 of plan 0005). The database keeps only
  * `sha256(token)`; every deadline uses the database clock. At most `EMAIL_TOKEN_MAX_VALID` valid
  * tokens per user and purpose, so asking again never kills a link already in hand; using one deletes
- * them all.
+ * them all. Expired rows are purged at boot and then every hour (decision 6 of plan 0006).
  */
 @Injectable()
-export class EmailTokenService {
+export class EmailTokenService implements OnModuleInit, BeforeApplicationShutdown {
+  private readonly logger = new Logger(EmailTokenService.name);
+  private readonly purge = new PeriodicTask(
+    () => this.purgeExpired(),
+    EMAIL_TOKEN_PURGE_EVERY_MS,
+    this.logger,
+  );
+
   constructor(private readonly database: DatabaseService) {}
 
   /**
@@ -89,7 +100,7 @@ export class EmailTokenService {
    * unknown, expired, of another user or purpose, or already used. Runs inside the caller's
    * transaction, after the UPDATE that locks the user row.
    */
-  async consume(executor: Executor, { userId, token, purpose }: ConsumeInput): Promise<boolean> {
+  async consume(executor: DbExecutor, { userId, token, purpose }: ConsumeInput): Promise<boolean> {
     if (!isWellFormedToken(token)) return false;
     const consumed = await executor
       .delete(emailTokens)
@@ -107,5 +118,19 @@ export class EmailTokenService {
       .delete(emailTokens)
       .where(and(eq(emailTokens.userId, userId), eq(emailTokens.purpose, purpose)));
     return true;
+  }
+
+  /** Deletes every expired token, with the database clock (rule 13: no stale rows are kept). */
+  async purgeExpired(): Promise<void> {
+    await this.database.db.execute(sql`delete from email_tokens where expires_at < now()`);
+  }
+
+  async onModuleInit(): Promise<void> {
+    await this.purge.start();
+  }
+
+  /** Before DatabaseService closes the pool (its `onApplicationShutdown` runs after this). */
+  async beforeApplicationShutdown(): Promise<void> {
+    await this.purge.stop();
   }
 }

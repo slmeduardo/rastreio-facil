@@ -121,6 +121,9 @@ const THROTTLE_SCOPES = [
   "signup_ip",
   "reset_request_ip",
   "reset_request_email",
+  "verify_request_email",
+  "reset_confirm_ip",
+  "verify_confirm_ip",
 ] as const;
 
 /**
@@ -157,6 +160,7 @@ const EMAIL_TOKEN_PURPOSES = ["password_reset", "email_verification"] as const;
  * Single-use tokens sent by email (section 3): at most 3 valid per user and purpose, and using one
  * deletes them all (auth/email-token.service.ts). Only `sha256(token)` is stored, as in `sessions`.
  * No email column: the recipient is `users.email` at send time. Deleted with the account (plan 0008).
+ * Expired rows are purged by EmailTokenService (plan 0006).
  */
 export const emailTokens = pgTable(
   "email_tokens",
@@ -180,6 +184,7 @@ export const emailTokens = pgTable(
     check("email_tokens_expires_after_created", sql`${t.expiresAt} > ${t.createdAt}`),
     uniqueIndex("email_tokens_token_hash_unique").on(t.tokenHash),
     index("email_tokens_user_purpose_idx").on(t.userId, t.purpose),
+    index("email_tokens_expires_idx").on(t.expiresAt),
   ],
 );
 

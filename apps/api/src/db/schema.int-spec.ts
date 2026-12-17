@@ -924,6 +924,9 @@ describe("auth_throttles", () => {
         "signup_ip",
         "reset_request_ip",
         "reset_request_email",
+        "verify_request_email",
+        "reset_confirm_ip",
+        "verify_confirm_ip",
         "login",
       ]) {
         const values = throttle({ scope });

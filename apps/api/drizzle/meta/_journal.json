@@ -43,6 +43,13 @@
       "when": 1796433503860,
       "tag": "0005_email_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796435027055,
+      "tag": "0006_email_verification",
+      "breakpoints": true
     }
   ]
 }

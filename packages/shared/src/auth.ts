@@ -71,6 +71,10 @@ export const passwordResetConfirmSchema = z.object({
 });
 export type PasswordResetConfirm = z.infer<typeof passwordResetConfirmSchema>;
 
+/** Email verification by link (plan 0006): only the token; answered with `204`. */
+export const emailVerificationConfirmSchema = z.object({ token: emailTokenSchema });
+export type EmailVerificationConfirm = z.infer<typeof emailVerificationConfirmSchema>;
+
 export const authUserSchema = z.object({
   id: z.uuid(),
   email: emailSchema,

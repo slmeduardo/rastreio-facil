@@ -41,7 +41,9 @@ export interface ThrottleRule {
  * `auth_throttles_scope_valid` check list (`THROTTLE_SCOPES` in db/schema.ts; the int-spec compares
  * both). Login: only failures count for `login_ip` (a success refunds), and a success clears the
  * two email scopes. Signup and password reset requests: every attempt counts, account or not
- * (plan 0005, decision 9).
+ * (plan 0005, decision 9). Email verification requests: every request of an unverified account
+ * counts, keyed by its email (plan 0006). The two confirmations by link: only invalid tokens count,
+ * one scope per route, so a valid token is never refused (decision 4 of plan 0006).
  */
 export const THROTTLE_RULES = {
   login_ip: { kind: "ip", limit: 50, windowMinutes: 15 },
@@ -50,6 +52,9 @@ export const THROTTLE_RULES = {
   signup_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
   reset_request_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
   reset_request_email: { kind: "email", limit: 3, windowMinutes: 60 },
+  verify_request_email: { kind: "email", limit: 3, windowMinutes: 60 },
+  reset_confirm_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
+  verify_confirm_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;
@@ -83,10 +88,17 @@ function atLeastOne<const N extends number>(value: N & AtLeastOne<N>): N {
 
 /**
  * Valid tokens kept per user and purpose: asking again never kills the link already in hand
- * (decision 2 of plan 0005). Same number as the `reset_request_email` limit. At least 1 (checked by
+ * (decision 2 of plan 0005). Same number as the `reset_request_email` and `verify_request_email`
+ * limits (auth.constants.spec.ts). At least 1 (checked by
  * the type): `issue` keeps the newest `EMAIL_TOKEN_MAX_VALID - 1`, and Postgres refuses `limit -1`.
  */
 export const EMAIL_TOKEN_MAX_VALID = atLeastOne(3);
 
 /** Screen of the app that opens the password reset link (plan 0009). */
 export const RESET_PASSWORD_PATH = "/reset-password";
+
+/** Screen of the app that opens the email verification link (plan 0009). */
+export const VERIFY_EMAIL_PATH = "/verify-email";
+
+/** Expired `email_tokens` rows are deleted at boot and then every hour (tokens live 60 min to 48 h). */
+export const EMAIL_TOKEN_PURGE_EVERY_MS = 60 * 60_000;

@@ -224,10 +224,10 @@ export function mailsTo(app: NestFastifyApplication, email: string): MailMessage
   return mailer.sentTo(email);
 }
 
-/** The raw token of a password reset email; the link must point to `<APP_URL>/reset-password`. */
-export function tokenFromMail(message: MailMessage): string {
+/** The raw token of an email with a link; the link must point to `<APP_URL><path>`. */
+export function tokenFromMail(message: MailMessage, path = RESET_PASSWORD_PATH): string {
   const match = /(\S+)#token=([A-Za-z0-9_-]+)/.exec(message.text);
-  expect(match?.[1]).toBe(`${DEFAULT_APP_URL}${RESET_PASSWORD_PATH}`);
+  expect(match?.[1]).toBe(`${DEFAULT_APP_URL}${path}`);
   const token = match?.[2];
   if (token === undefined) throw new Error("no token in the email");
   return token;

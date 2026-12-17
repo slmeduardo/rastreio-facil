@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { AuthUser } from "@rastreio/shared";
 import { and, eq, sql } from "drizzle-orm";
-import { type Database, DatabaseService } from "../db/database.service.js";
+import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { sessions, users } from "../db/schema.js";
 import {
   SESSION_MAX_AGE_DAYS,
@@ -17,9 +17,6 @@ export interface FoundSession {
   user: AuthUser;
 }
 
-/** Anything that can insert: the database or a transaction. */
-type Executor = Pick<Database, "insert">;
-
 /**
  * Every deadline uses the database clock (`now()`) and the constants, never the Node clock:
  * expires_at and created_at always come from the same clock.
@@ -33,7 +30,7 @@ export class SessionService {
   constructor(private readonly database: DatabaseService) {}
 
   /** Creates a session and returns the raw token: it only exists in the response. */
-  async create(executor: Executor, userId: string): Promise<string> {
+  async create(executor: DbExecutor, userId: string): Promise<string> {
     const { token, tokenHash } = generateSessionToken();
     await executor.insert(sessions).values({ userId, tokenHash, expiresAt: sql`now() + ${TTL}` });
     return token;

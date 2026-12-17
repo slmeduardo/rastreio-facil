@@ -13,6 +13,7 @@ import { DatabaseService } from "../db/database.service.js";
 import { sessions, users } from "../db/schema.js";
 import { buildAppLink } from "../mail/app-link.js";
 import { Mailer } from "../mail/mailer.js";
+import { sendInBackground } from "../mail/send-in-background.js";
 import { RESET_PASSWORD_PATH, type ThrottleScope } from "./auth.constants.js";
 import { toAuthUser } from "./auth-user.js";
 import { EmailTokenService } from "./email-token.service.js";
@@ -38,6 +39,9 @@ function invalidToken(): BadRequestException {
   const body: ApiError = { code: "invalid_token" };
   return new BadRequestException(body);
 }
+
+/** Thrown inside the transaction when the token was lost meanwhile: rolls back, then counts. */
+class TokenLost extends Error {}
 
 /**
  * Password recovery by email (section 3; plan 0005). A request always answers the same way, whether
@@ -77,56 +81,49 @@ export class PasswordResetService {
   }
 
   /**
-   * Issues a token and sends the link, without the HTTP limits: the support panel (rule 12) calls it
-   * with its own audit. The send is not awaited (decision 8): its failure is logged with
-   * `describeError` only, never the message or the recipient.
+   * Issues a token and sends the link, without the HTTP limits: the support panel (rule 12) may call
+   * it. Whoever calls it from the panel records the audit of the action (rule 12); this method does
+   * not. The send is not awaited (`sendInBackground`): its failure is logged with `describeError`
+   * only, never the message or the recipient.
    */
   async sendResetLink(user: { id: string; email: string }): Promise<void> {
     const token = await this.emailTokens.issue(user.id, "password_reset");
     const link = buildAppLink(this.appUrl, RESET_PASSWORD_PATH, token);
-    void this.mailer.send(passwordResetMail(user.email, link)).catch((error: unknown) => {
-      this.logger.error(describeError(error));
-    });
+    sendInBackground(
+      this.mailer,
+      passwordResetMail(user.email, link),
+      this.logger,
+      "password reset mail failed",
+    );
   }
 
   /**
-   * Changes the password with a link (decisions 5, 6 and 14):
-   * 1. an unknown or expired token answers `400 invalid_token` without computing a hash;
-   * 2. the hash runs outside the transaction (a `503` keeps the token valid: nothing was used);
+   * Changes the password with a link (decisions 5, 6 and 14 of plan 0005; decision 4 of plan 0006):
+   * 1. an unknown or expired token takes one `reset_confirm_ip` attempt and answers
+   *    `400 invalid_token` (or `429` past the limit) without computing a hash. A valid token never
+   *    counts, so whoever shares the IP with someone insisting still gets through;
+   * 2. the hash runs outside the transaction (a `503` keeps the token valid and does not count);
    * 3. one transaction, in this order: the UPDATE of the user row first (it locks the row, so a
    *    login in progress, an `issue`, another change and the account deletion wait for it), then
-   *    the token is consumed (gone meanwhile → `400` and rollback), every session is deleted (also
-   *    one created by a login that committed while this waited) and a new one is created;
+   *    the token is consumed (gone meanwhile → rollback, one attempt and `400`), every session is
+   *    deleted (also one created by a login that committed while this waited) and a new one is
+   *    created;
    * 4. after the commit, best effort: the login locks of the email are cleared. A failure is logged
    *    and the new session is returned anyway, because the password already changed.
    * Opening the link proves the email is received, so it is marked as verified.
    */
   async confirm(input: PasswordResetConfirm, ip: string): Promise<AuthResponse> {
     const userId = await this.emailTokens.findValid(input.token, "password_reset");
-    if (userId === null) throw invalidToken();
+    if (userId === null) return this.refuseToken(ip);
     const passwordHash = await hashPassword(input.password);
 
-    const response = await this.database.db.transaction(async (tx) => {
-      const [user] = await tx
-        .update(users)
-        .set({
-          passwordHash,
-          emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())`,
-          passwordChangedAt: sql`now()`,
-        })
-        .where(eq(users.id, userId))
-        .returning();
-      if (!user) throw invalidToken();
-      const consumed = await this.emailTokens.consume(tx, {
-        userId,
-        token: input.token,
-        purpose: "password_reset",
-      });
-      if (!consumed) throw invalidToken();
-      await tx.delete(sessions).where(eq(sessions.userId, userId));
-      const token = await this.sessions.create(tx, userId);
-      return { token, user: toAuthUser(user) };
-    });
+    let response: AuthResponse;
+    try {
+      response = await this.updatePassword(userId, input.token, passwordHash);
+    } catch (error: unknown) {
+      if (error instanceof TokenLost) return this.refuseToken(ip);
+      throw error;
+    }
 
     const subject: ThrottleSubject = { email: response.user.email, ip };
     for (const scope of LOGIN_LOCK_SCOPES) {
@@ -137,5 +134,40 @@ export class PasswordResetService {
       }
     }
     return response;
+  }
+
+  /** Counts one invalid token for the IP: `429` past the limit, otherwise `400 invalid_token`. */
+  private async refuseToken(ip: string): Promise<never> {
+    await this.throttle.hit("reset_confirm_ip", { email: "", ip });
+    throw invalidToken();
+  }
+
+  /** Step 3 of `confirm`. Throws `TokenLost` (after the rollback) when the token is gone. */
+  private updatePassword(
+    userId: string,
+    token: string,
+    passwordHash: string,
+  ): Promise<AuthResponse> {
+    return this.database.db.transaction(async (tx) => {
+      const [user] = await tx
+        .update(users)
+        .set({
+          passwordHash,
+          emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())`,
+          passwordChangedAt: sql`now()`,
+        })
+        .where(eq(users.id, userId))
+        .returning();
+      if (!user) throw new TokenLost();
+      const consumed = await this.emailTokens.consume(tx, {
+        userId,
+        token,
+        purpose: "password_reset",
+      });
+      if (!consumed) throw new TokenLost();
+      await tx.delete(sessions).where(eq(sessions.userId, userId));
+      const session = await this.sessions.create(tx, userId);
+      return { token: session, user: toAuthUser(user) };
+    });
   }
 }

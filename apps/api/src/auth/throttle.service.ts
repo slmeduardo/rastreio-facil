@@ -8,7 +8,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { sql } from "drizzle-orm";
 import { TooManyAttemptsException } from "../common/http-errors.js";
-import { describeError } from "../common/safe-exception.filter.js";
+import { PeriodicTask } from "../common/periodic-task.js";
 import type { Env } from "../config/env.js";
 import { DatabaseService } from "../db/database.service.js";
 import { THROTTLE_PURGE_EVERY_MS, THROTTLE_RULES, type ThrottleScope } from "./auth.constants.js";
@@ -48,8 +48,11 @@ export function resolveThrottleKeySecret(
 export class ThrottleService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly logger = new Logger(ThrottleService.name);
   private readonly secret: string;
-  private purgeTimer: ReturnType<typeof setInterval> | undefined;
-  private runningPurge: Promise<void> | undefined;
+  private readonly purge = new PeriodicTask(
+    () => this.purgeExpired(),
+    THROTTLE_PURGE_EVERY_MS,
+    this.logger,
+  );
 
   constructor(
     private readonly database: DatabaseService,
@@ -137,29 +140,14 @@ export class ThrottleService implements OnModuleInit, BeforeApplicationShutdown 
     await this.database.db.execute(sql`delete from auth_throttles where expires_at < now()`);
   }
 
+  /** Purges at boot, then every `THROTTLE_PURGE_EVERY_MS` (a failure is logged, allowlist only). */
   async onModuleInit(): Promise<void> {
-    await this.purgeExpired();
-    this.purgeTimer = setInterval(() => this.runScheduledPurge(), THROTTLE_PURGE_EVERY_MS);
-    this.purgeTimer.unref();
+    await this.purge.start();
   }
 
   /** Before DatabaseService closes the pool (its `onApplicationShutdown` runs after this). */
   async beforeApplicationShutdown(): Promise<void> {
-    clearInterval(this.purgeTimer);
-    this.purgeTimer = undefined;
-    await this.runningPurge;
-  }
-
-  /** A failing purge is logged (allowlist only) and never brings the process down. */
-  private runScheduledPurge(): void {
-    if (this.runningPurge !== undefined) return;
-    this.runningPurge = this.purgeExpired()
-      .catch((error: unknown) => {
-        this.logger.error(describeError(error));
-      })
-      .finally(() => {
-        this.runningPurge = undefined;
-      });
+    await this.purge.stop();
   }
 
   private keyHash(scope: ThrottleScope, subject: ThrottleSubject): string {
