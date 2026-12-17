@@ -9,6 +9,7 @@ import { type FormScreenProps, type FormSubmit, FormSubmitContext } from "./form
 export function FormScreen({ onSubmit, children }: FormScreenProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const onSubmitRef = useRef(onSubmit);
+  // eslint-disable-next-line react-hooks/refs -- latest handler, read only in the submit event
   onSubmitRef.current = onSubmit;
   // `requestSubmit()` fires a real `submit` event (Safari 16+). No hidden submit button: Enter
   // would submit twice; the button and the last field call this instead. A browser without

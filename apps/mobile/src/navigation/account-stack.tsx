@@ -34,6 +34,7 @@ export function AccountStack() {
       if (root !== undefined) {
         rootNavigation.dispatch(CommonActions.reset({ ...root, index: 0, routes: [APP_AT_HOME] }));
       }
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- draws only after the reset
       setShownFor(userId);
     }
   }, [rootNavigation, userId, shownFor]);

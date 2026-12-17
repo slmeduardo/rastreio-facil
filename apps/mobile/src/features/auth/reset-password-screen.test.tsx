@@ -93,7 +93,7 @@ describe("ResetPasswordScreen: no request without a tap (contract, item 4)", () 
     expect(field()).toBeOnTheScreen();
     await advance(60_000);
     expect(first.http.callsTo(CONFIRM)).toHaveLength(0);
-    first.result.unmount();
+    await first.result.unmount();
     const second = await openReset({ session });
     expect(field()).toBeOnTheScreen();
     await advance(60_000);

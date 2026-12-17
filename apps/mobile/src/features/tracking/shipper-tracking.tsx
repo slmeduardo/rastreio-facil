@@ -37,6 +37,7 @@ export function ShipperTracking({ loadId }: { loadId: string }) {
     return <FormAlert message={error === null ? null : messageForSignedInAction(error)} />;
   }
   const { lastSignalAt, points } = data;
+  // eslint-disable-next-line react-hooks/purity -- recomputed on every poll, which is precise enough
   const silent = lastSignalAt === null || Date.now() - Date.parse(lastSignalAt) > SILENT_AFTER_MS;
   return (
     <>

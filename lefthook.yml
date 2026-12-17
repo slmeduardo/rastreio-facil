@@ -1,0 +1,15 @@
+# Installed by `pnpm install` (root "prepare" script). Only looks at what is being committed.
+pre-commit:
+  commands:
+    biome:
+      glob: "*.{ts,tsx,js,mjs,json,jsonc,css,md}"
+      run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+    docs:
+      glob: "{docs/**,*.md,.claude/**/*.md}"
+      run: pnpm docs:check
+
+commit-msg:
+  commands:
+    commitlint:
+      run: pnpm exec commitlint --edit {1}

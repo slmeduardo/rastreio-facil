@@ -33,6 +33,7 @@ export function useLinkToken(
   const raw = useSyncExternalStore(store.subscribe, read, read);
   // Computed in render, so the notice and the new form show up in the same render. Idempotent:
   // a second render with the same value changes nothing (StrictMode).
+  /* eslint-disable react-hooks/refs */
   const seen = useRef<{ last: string | null; replaced: boolean }>({ last: null, replaced: false });
   if (raw !== null) {
     if (seen.current.last !== null && seen.current.last !== raw) {
@@ -41,6 +42,7 @@ export function useLinkToken(
     seen.current.last = raw;
   }
   return { link: classifyLinkToken(raw), replaced: seen.current.replaced };
+  /* eslint-enable react-hooks/refs */
 }
 
 /**

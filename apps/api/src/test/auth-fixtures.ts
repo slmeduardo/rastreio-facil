@@ -25,7 +25,7 @@ import { TEST_THROTTLE_KEY_SECRET } from "../db/test-database.js";
 import { Mailer, type MailMessage } from "../mail/mailer.js";
 import { MemoryMailer } from "../mail/memory.mailer.js";
 
-export { insertLoad, type LoadFixture } from "./load-fixtures.js";
+export { insertLoad } from "./load-fixtures.js";
 
 /**
  * Test-only: never import from production code.

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "exclude": ["duplicates"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.test.ts"]
+    },
+    "apps/api": {
+      "entry": ["src/**/*.{spec,int-spec}.ts"]
+    },
+    "apps/mobile": {
+      "expo": false,
+      "entry": ["src/app/**/*.{ts,tsx}", "src/**/*.web.{ts,tsx}", "src/**/*.test.{ts,tsx}"]
+    },
+    "packages/shared": {
+      "entry": ["src/**/*.test.ts"]
+    }
+  }
+}

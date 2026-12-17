@@ -2,7 +2,15 @@
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!pnpm-lock.yaml", "!REGRAS_DE_NEGOCIO.md", "!apps/api/drizzle", "!.claude"]
+    "includes": [
+      "**",
+      "!pnpm-lock.yaml",
+      "!docs/product/business-rules.md",
+      "!apps/api/drizzle",
+      "!.claude",
+      "!**/.impeccable",
+      "!docs/design/*.html"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
