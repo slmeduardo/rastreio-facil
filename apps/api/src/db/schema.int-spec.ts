@@ -1,4 +1,4 @@
-import { CODE_ALPHABET, RULES } from "@rastreio/shared";
+import { CODE_ALPHABET, RULES, userRoleSchema } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -144,6 +144,41 @@ describe("users", () => {
           .insert(schema.users)
           .values({ email: "NEW@example.com", passwordHash: "hash", role: "driver" }),
       );
+    });
+  });
+
+  it("accepts exactly the roles of userRoleSchema", async () => {
+    await inRollback(async (tx) => {
+      const accepted: string[] = [];
+      for (const role of [...userRoleSchema.options, "admin", "support"]) {
+        const values = { email: `role-${role}@example.com`, passwordHash: "hash", role };
+        if (userRoleSchema.safeParse(role).success) {
+          await tx.insert(schema.users).values(values as typeof schema.users.$inferInsert);
+          accepted.push(role);
+        } else {
+          await expectViolation(tx, "users_role_valid", (sp) =>
+            sp.insert(schema.users).values(values as typeof schema.users.$inferInsert),
+          );
+        }
+      }
+      expect(accepted).toEqual(["shipper", "driver"]);
+    });
+  });
+
+  it("rejects a role change (users_role_immutable)", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "users_role_immutable", (sp) =>
+        sp.update(schema.users).set({ role: "shipper" }).where(eq(schema.users.id, DRIVER)),
+      );
+    });
+  });
+
+  it("allows changing the email and the password hash (anonymization, plan 0005)", async () => {
+    await inRollback(async (tx) => {
+      await tx
+        .update(schema.users)
+        .set({ email: "deleted@invalid", passwordHash: "invalid" })
+        .where(eq(schema.users.id, DRIVER));
     });
   });
 
@@ -715,6 +750,124 @@ describe("tracking points", () => {
           ...changes,
         }),
       );
+    });
+  });
+});
+
+/** A valid `sha256` in lowercase hex. */
+const TOKEN_HASH = "a".repeat(64);
+
+describe("sessions", () => {
+  it("accepts a lowercase hex sha256 with a deadline after its creation", async () => {
+    await inRollback(async (tx) => {
+      await tx.insert(schema.sessions).values({
+        userId: DRIVER,
+        tokenHash: TOKEN_HASH,
+        expiresAt: sql`now() + interval '30 days'`,
+      });
+    });
+  });
+
+  it.each([
+    ["the raw 43-character token", "A".repeat(43)],
+    ["uppercase hex", "A".repeat(64)],
+    ["63 characters", "a".repeat(63)],
+  ])("rejects %s as token_hash", async (_label, tokenHash) => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "sessions_token_hash_format", (sp) =>
+        sp.insert(schema.sessions).values({
+          userId: DRIVER,
+          tokenHash,
+          expiresAt: sql`now() + interval '30 days'`,
+        }),
+      );
+    });
+  });
+
+  it("rejects a deadline that is not after the creation", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "sessions_expires_after_created", (sp) =>
+        sp.insert(schema.sessions).values({
+          userId: DRIVER,
+          tokenHash: TOKEN_HASH,
+          expiresAt: sql`now()`,
+        }),
+      );
+    });
+  });
+
+  it("rejects a repeated token_hash, even for another user", async () => {
+    await inRollback(async (tx) => {
+      const session = { tokenHash: TOKEN_HASH, expiresAt: sql`now() + interval '30 days'` };
+      await tx.insert(schema.sessions).values({ ...session, userId: DRIVER });
+      await expectViolation(tx, "sessions_token_hash_unique", (sp) =>
+        sp.insert(schema.sessions).values({ ...session, userId: SHIPPER }),
+      );
+    });
+  });
+});
+
+describe("terms acceptances", () => {
+  it.each([1, 32])("accepts a version of %i characters", async (length) => {
+    await inRollback(async (tx) => {
+      await tx
+        .insert(schema.termsAcceptances)
+        .values({ userId: DRIVER, termsVersion: "v".repeat(length) });
+    });
+  });
+
+  it.each([0, 33])("rejects a version of %i characters", async (length) => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "terms_acceptances_version_length", (sp) =>
+        sp
+          .insert(schema.termsAcceptances)
+          .values({ userId: DRIVER, termsVersion: "v".repeat(length) }),
+      );
+    });
+  });
+
+  it("allows one acceptance per user and version", async () => {
+    await inRollback(async (tx) => {
+      await tx.insert(schema.termsAcceptances).values([
+        { userId: DRIVER, termsVersion: "2027-01-01" },
+        { userId: DRIVER, termsVersion: "2027-06-01" },
+        { userId: SHIPPER, termsVersion: "2027-01-01" },
+      ]);
+      await expectViolation(tx, "terms_acceptances_user_version_unique", (sp) =>
+        sp.insert(schema.termsAcceptances).values({ userId: DRIVER, termsVersion: "2027-01-01" }),
+      );
+    });
+  });
+
+  it.each<[string, Partial<typeof schema.termsAcceptances.$inferInsert>]>([
+    ["terms_version", { termsVersion: "2027-06-01" }],
+    ["accepted_at", { acceptedAt: new Date("2020-01-01T00:00:00Z") }],
+  ])("rejects an UPDATE of %s (terms_acceptances_immutable)", async (_label, changes) => {
+    await inRollback(async (tx) => {
+      const [row] = await tx
+        .insert(schema.termsAcceptances)
+        .values({ userId: DRIVER, termsVersion: "2027-01-01" })
+        .returning({ id: schema.termsAcceptances.id });
+      if (!row) throw new Error("insert returned no row");
+      await expectViolation(tx, "terms_acceptances_immutable", (sp) =>
+        sp
+          .update(schema.termsAcceptances)
+          .set(changes)
+          .where(eq(schema.termsAcceptances.id, row.id)),
+      );
+    });
+  });
+
+  it("still allows a DELETE (decided by plan 0005)", async () => {
+    await inRollback(async (tx) => {
+      await tx
+        .insert(schema.termsAcceptances)
+        .values({ userId: DRIVER, termsVersion: "2027-01-01" });
+      const deleted = await tx
+        .delete(schema.termsAcceptances)
+        .where(eq(schema.termsAcceptances.userId, DRIVER))
+        .returning();
+      expect(deleted).toHaveLength(1);
     });
   });
 });

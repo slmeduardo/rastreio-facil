@@ -1,0 +1,69 @@
+import {
+  type CanActivate,
+  type ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import type { ApiError, UserRole } from "@rastreio/shared";
+import { ANY_ROLE_KEY, PUBLIC_KEY, ROLES_KEY } from "./access.decorators.js";
+import type { AuthenticatedRequest } from "./current-auth.decorator.js";
+import { SessionService } from "./session.service.js";
+import { isWellFormedToken } from "./session-token.js";
+
+const BEARER = /^Bearer (\S+)$/;
+
+function unauthorized(): UnauthorizedException {
+  const body: ApiError = { code: "unauthorized" };
+  return new UnauthorizedException(body);
+}
+
+/** Global guard: closed by default for the session and for the role (decision 4 of plan 0003). */
+@Injectable()
+export class SessionGuard implements CanActivate {
+  private readonly logger = new Logger(SessionGuard.name);
+
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly sessions: SessionService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const targets = [context.getHandler(), context.getClass()];
+    const isPublic = this.reflector.getAllAndOverride<true | undefined>(PUBLIC_KEY, targets);
+    const anyRole = this.reflector.getAllAndOverride<true | undefined>(ANY_ROLE_KEY, targets);
+    const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES_KEY, targets);
+
+    const marks = [isPublic, anyRole, roles].filter((mark) => mark !== undefined).length;
+    if (marks !== 1) {
+      this.logger.error(
+        `Route without access metadata: ${context.getClass().name}.${context.getHandler().name}`,
+      );
+      const body: ApiError = { code: "internal_error" };
+      throw new InternalServerErrorException(body);
+    }
+    if (isPublic) return true;
+
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const header = request.headers.authorization;
+    const token = typeof header === "string" ? BEARER.exec(header)?.[1] : undefined;
+    if (token === undefined || !isWellFormedToken(token)) throw unauthorized();
+
+    const session = await this.sessions.find(token);
+    if (!session) throw unauthorized();
+
+    // Awaited, so the response only leaves once the new deadline is stored.
+    if (session.needsRenewal) await this.sessions.renew(session.sessionId);
+
+    if (roles && !roles.includes(session.user.role)) {
+      const body: ApiError = { code: "forbidden" };
+      throw new ForbiddenException(body);
+    }
+
+    request.auth = { sessionId: session.sessionId, user: session.user };
+    return true;
+  }
+}

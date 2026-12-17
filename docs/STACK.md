@@ -51,11 +51,12 @@ recusam a rodar.
 
 - O schema fica em `apps/api/src/db/schema.ts`. Nomes em camelCase no TS e snake_case no Postgres.
 - Invariantes de negócio ficam **no próprio banco** (checks, índices únicos parciais e triggers de
-  `UPDATE` em `loads`), cobertos por `schema.int-spec.ts`. Exemplos: a divisão soma o preço e não muda
-  depois da criação, uma carga fechada tem um desfecho que não muda, uma carga ativa por motorista,
-  contadores limitados a 2 edições e 1 troca que nunca diminuem, e pontos repetidos não duplicam a rota.
-  O banco **não** garante as transições válidas, o incremento dos contadores, papéis e acesso: isso é
-  da API. As travas também não valem para `DELETE` nem para o dono das tabelas.
+  `UPDATE` em `loads`, papel imutável em `users` e aceite imutável em `terms_acceptances`), cobertos
+  por `schema.int-spec.ts`. Exemplos: a divisão soma o preço e não muda depois da criação, uma carga
+  fechada tem um desfecho que não muda, uma carga ativa por motorista, contadores limitados a 2
+  edições e 1 troca que nunca diminuem, e pontos repetidos não duplicam a rota. O banco **não**
+  garante as transições válidas, o incremento dos contadores e o acesso por papel: isso é da API.
+  As travas também não valem para `DELETE` nem para o dono das tabelas.
 - Triggers e outras travas ficam em migrations custom: `pnpm db:generate --custom --name <descricao>`.
 - Listas de valores usam `text({ enum })` + um check nomeado com `.inlineParams()`. Teste cada valor
   usado numa regra (check, índice parcial ou `WHEN`): um valor digitado errado desativa a regra sem erro.
@@ -71,6 +72,50 @@ recusam a rodar.
   `VALIDATE`. Para índices, crie-os antes com `CONCURRENTLY`, fora do migrator; depois confira a
   definição e `indisvalid` e use `IF NOT EXISTS`, com o mesmo nome, na migration ainda não commitada.
   Sinal de que isso é necessário: mais de ~1 s numa cópia com volume real, ou o `lock_timeout` estoura.
+
+## Autenticação
+
+- **Sessão = token opaco, sem JWT.** 32 bytes aleatórios em base64url (43 caracteres), enviados em
+  `Authorization: Bearer <token>`. O banco guarda só `sha256(token)` em hex (`sessions.token_hash`,
+  com check de formato): quem lê o banco não usa as sessões. Revogar é apagar a linha (logout, troca de
+  senha, exclusão). Header e não cookie: o app nativo não tem cookie e sem cookie não há CSRF.
+- **Senha com Argon2id do próprio Node** (`crypto.argon2`, sem dependência), parâmetros da OWASP
+  (`m = 19456 KiB, t = 2, p = 1`, sal de 16 bytes, tag de 32), senha em `normalize("NFKC")`. Guardada no
+  formato PHC (`$argon2id$v=19$m=19456,t=2,p=1$<sal>$<hash>`): os parâmetros ficam no hash, então dá
+  para subir o custo sem invalidar senhas antigas. A verificação recusa, sem calcular, outro algoritmo,
+  outra versão ou parâmetros acima de `m = 65536, t = 10, p = 4`. Login com e-mail inexistente compara
+  contra um hash fictício, para o tempo não revelar o e-mail.
+- **Prazos:** a sessão vale 30 dias desde o último uso (renovada no máximo uma vez por dia) e nunca
+  mais que 180 dias desde o login. Todo prazo usa **só o relógio do banco** (`now()` com
+  `make_interval` das constantes de `auth/auth.constants.ts`), nunca o do Node. Testes movem o tempo
+  pelo banco (`ageSession`), nunca com `vi.useFakeTimers`.
+- **Toda rota declara quem pode chamá-la**, com exatamente uma marca: `@Public()`, `@AnyRole()` ou
+  `@Roles("shipper" | "driver")`. A guarda global (`SessionGuard`) responde `500` para rota sem marca
+  ou com duas, `401 unauthorized` sem sessão válida e `403 forbidden` com o papel errado. O
+  `app.routes.int-spec.ts` chama toda rota registrada sem token: tornar uma rota pública exige editar a
+  lista `PUBLIC_ROUTES` dele. Dono da carga (2.6) é regra de cada serviço.
+- **Toda resposta de erro é um `ApiError`** (`packages/shared/src/errors.ts`): `{ code }`, e
+  `{ code: "invalid_body", fields }` só com o caminho dos campos, nunca o valor. O `SafeExceptionFilter`
+  global normaliza também os erros que o Fastify cria (JSON malformado, corpo grande, rota inexistente).
+- **E-mail só em ASCII imprimível** (`emailSchema`), minúsculo e sem espaços. Restrição consciente:
+  garante que `toLowerCase()` do JS e `lower()` do Postgres concordem. Se um dia for preciso aceitar
+  e-mails internacionalizados, comparar só no banco (`citext` ou índice único em `lower(email)`) e
+  tirar a normalização duplicada.
+- **Termos:** `CURRENT_TERMS_VERSION = "draft"` até o texto ser publicado (plano 0015); a API não sobe
+  com `NODE_ENV=production` e essa versão.
+
+Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
+
+- **Erros:** só `name`, `code` (SQLSTATE ou código do Fastify), `constraint_name` e os frames da `stack`
+  (linhas que começam com `"    at "`, 4 espaços, o formato do V8, depois de pular as linhas do
+  cabeçalho `Nome: mensagem`, pois uma linha da mensagem pode imitar um frame), mais os mesmos campos
+  de um nível de `cause`. **Nunca** `message`, `detail`, `query`, `parameters`, `cause` inteiro nem o
+  objeto do erro: `console.log(error)` e `logger.error(error)` são proibidos. A mensagem do
+  `DrizzleQueryError` traz o SQL com os parâmetros (e-mail, hash) e o `detail` do `PostgresError` traz
+  o valor repetido. Erros `4xx` não são logados. A forma do erro do driver é lida só em
+  `common/db-errors.ts`.
+- **Requisições:** quem ligar log de requisição (`pino`/`logger: true`) usa
+  `redact: ['req.headers.authorization', 'req.body']` e nunca loga corpo de `/auth/*`.
 
 ## CI
 
@@ -146,9 +191,12 @@ apps/mobile/src
   app/            só rotas (arquivos finos que apontam para features)
   features/       uma pasta por domínio (home, load, tracking, receipt…)
 apps/api/src
+  auth/           contas, sessões, guarda global e marcas de acesso (@Public, @AnyRole, @Roles)
+  common/         filtro de erros, pipe do Zod e leitura de erros do banco
   config/         validação do env
   db/             conexão (DatabaseService), schema e seus testes de integração
   health/         um módulo Nest por domínio
+  test/           só testes: app de teste (createTestApp) e fixtures (fora do build)
 apps/api/drizzle  migrations SQL: revise antes do commit; nunca edite depois
 packages/shared   regras de negócio, formatação e validações compartilhadas
 docs/             decisões e documentação
