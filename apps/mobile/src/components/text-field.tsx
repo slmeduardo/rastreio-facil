@@ -21,6 +21,8 @@ export type TextFieldProps = Omit<
   label: string;
   /** Shown under the field and repeated in its hint for the screen reader. */
   error?: string;
+  /** Help under the field ("De 8 a 128 caracteres."), also in its hint; the error replaces it. */
+  description?: string;
   disabled?: boolean;
   /** Password field: hidden, with a "Mostrar senha" button, and never learned by the keyboard. */
   secureToggle?: boolean;
@@ -32,6 +34,7 @@ export type TextFieldProps = Omit<
 export function TextField({
   label,
   error,
+  description,
   disabled = false,
   secureToggle = false,
   autoCorrect,
@@ -54,6 +57,7 @@ export function TextField({
       }
     : { autoCorrect, autoCapitalize, keyboardType };
   const toggleLabel = revealed ? "Ocultar senha" : "Mostrar senha";
+  const hint = error ?? description;
 
   return (
     <View style={{ gap: spacing.xs }}>
@@ -79,7 +83,7 @@ export function TextField({
         ref={ref}
         editable={!disabled}
         accessibilityLabel={label}
-        accessibilityHint={error}
+        accessibilityHint={hint}
         placeholderTextColor={colors.secondaryLabel}
         style={[
           type.body,
@@ -95,9 +99,15 @@ export function TextField({
           },
         ]}
       />
-      {error === undefined ? null : (
-        <Text selectable style={[type.footnote, { color: colors.danger }]}>
-          {error}
+      {hint === undefined ? null : (
+        <Text
+          selectable
+          style={[
+            type.footnote,
+            { color: error === undefined ? colors.secondaryLabel : colors.danger },
+          ]}
+        >
+          {hint}
         </Text>
       )}
     </View>

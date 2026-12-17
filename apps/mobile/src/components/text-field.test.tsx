@@ -23,3 +23,24 @@ describe("TextField with secureToggle", () => {
     expect(screen.getByLabelText("Senha").props.keyboardType).toBeUndefined();
   });
 });
+
+describe("TextField description", () => {
+  it("shows the help and reads it in the hint; an error takes the place of both", async () => {
+    const view = (error?: string) => (
+      <TextField
+        label="Senha"
+        description="De 8 a 128 caracteres."
+        error={error}
+        value=""
+        onChangeText={() => {}}
+      />
+    );
+    const { rerender } = await render(view());
+    expect(screen.getByText("De 8 a 128 caracteres.")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Senha").props.accessibilityHint).toBe("De 8 a 128 caracteres.");
+    await rerender(view("Confira a senha."));
+    expect(screen.queryByText("De 8 a 128 caracteres.")).toBeNull();
+    expect(screen.getByText("Confira a senha.")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Senha").props.accessibilityHint).toBe("Confira a senha.");
+  });
+});

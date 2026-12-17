@@ -1,23 +1,28 @@
-import { type AuthResponse, loginRequestSchema } from "@rastreio/shared";
-import { Stack } from "expo-router";
-import { type Ref, useRef, useState } from "react";
-import { Text, type TextInputInstance } from "react-native";
+import { loginRequestSchema } from "@rastreio/shared";
+import { Link, Stack } from "expo-router";
+import { useRef, useState } from "react";
+import { Text, type TextInputInstance, View } from "react-native";
 import * as authApi from "@/api/auth-api";
 import { messageForError } from "@/api/error-messages";
-import { type FieldErrors, fieldErrorsFrom, fieldErrorsFromApi } from "@/api/field-errors";
+import {
+  type FieldErrors,
+  fieldErrorsFrom,
+  fieldErrorsFromApi,
+  withoutField,
+} from "@/api/field-errors";
 import { FormAlert } from "@/components/form-alert";
-import { FormScreen, useFormSubmit } from "@/components/form-screen";
+import { FormScreen } from "@/components/form-screen";
+import { PasswordField } from "@/components/password-field";
 import { SubmitButton } from "@/components/submit-button";
-import { TextField, type TextFieldProps } from "@/components/text-field";
-import { useSubmit } from "@/hooks/use-submit";
-import { colors, type } from "@/theme";
+import { TextField } from "@/components/text-field";
+import { colors, spacing, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { type LoginField, loginFieldMessages } from "./login-field-messages";
 import type { SignedOutNotice } from "./session-store";
+import { STORE_FAILED, useAuthSubmit } from "./use-auth-submit";
 
 /** Header title; on the web, the tab title. */
 const TITLE = "Entrar";
-const STORE_FAILED = "Não foi possível guardar a sessão neste aparelho. Tente de novo.";
 
 /** Why the user is back at the login (`signedOut.notice`); `platform` is `process.env.EXPO_OS`. */
 export function noticeMessage(notice: SignedOutNotice, platform: string | undefined): string {
@@ -35,24 +40,18 @@ export function noticeMessage(notice: SignedOutNotice, platform: string | undefi
   }
 }
 
-function withoutField(errors: FieldErrors<LoginField>, field: LoginField) {
-  const { [field]: _removed, ...rest } = errors;
-  return rest;
-}
-
 /**
  * Login (rules 3 and 11): validates with the API schema before sending, one request at a time,
  * keeps what was typed on every error. The email never goes to the URL and nothing is logged
  * (rules 2.6 and 13). On success the guard of the root navigator leaves this screen.
  */
 export function LoginScreen() {
-  const { state, signIn, api } = useAuth();
+  const { state, api } = useAuth();
   const notice = state.status === "signedOut" ? state.notice : null;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<LoginField>>({});
-  const [storeFailed, setStoreFailed] = useState(false);
-  const { submit, busy, coolingDown, error } = useSubmit<AuthResponse>();
+  const { submitAndSignIn, busy, coolingDown, error, storeFailed } = useAuthSubmit();
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
 
@@ -65,22 +64,15 @@ export function LoginScreen() {
       (errors.email !== undefined ? emailRef : passwordRef).current?.focus();
       return;
     }
-    let signInFailed = false;
-    const result = await submit(async () => {
-      const response = await authApi.login(api, parsed.data);
-      // Inside the submit, so the button stays busy until the session is written.
-      if (response.ok) {
-        signInFailed = !(await signIn(response.data)).ok;
-      }
-      return response;
-    });
-    if (result === null || (result.ok && !signInFailed)) {
+    const outcome = await submitAndSignIn(() => authApi.login(api, parsed.data));
+    if (outcome.kind === "skipped" || outcome.kind === "signedIn") {
       return; // Already sending or cooling down; or signed in, and the guard left this screen.
     }
-    setStoreFailed(signInFailed);
     setFieldErrors(
-      !result.ok && result.error.kind === "api" && result.error.error.code === "invalid_body"
-        ? fieldErrorsFromApi(result.error.error.fields, loginFieldMessages)
+      outcome.kind === "failed" &&
+        outcome.error.kind === "api" &&
+        outcome.error.error.code === "invalid_body"
+        ? fieldErrorsFromApi(outcome.error.error.fields, loginFieldMessages)
         : {},
     );
   }
@@ -128,19 +120,19 @@ export function LoginScreen() {
       />
       <FormAlert message={general} />
       <SubmitButton label="Entrar" busyLabel="Entrando…" busy={busy} disabled={coolingDown} />
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          justifyContent: "center",
+          gap: spacing.xs,
+        }}
+      >
+        <Text style={[type.body, { color: colors.secondaryLabel }]}>Ainda não tem conta?</Text>
+        <Link href="/signup" style={[type.body, { color: colors.tint }]}>
+          <Text>Criar conta</Text>
+        </Link>
+      </View>
     </FormScreen>
-  );
-}
-
-/** The last field: "go" on the keyboard submits the enclosing form (a real submit on the web). */
-function PasswordField(props: TextFieldProps & { ref: Ref<TextInputInstance> }) {
-  const form = useFormSubmit();
-  return (
-    <TextField
-      {...props}
-      secureToggle
-      returnKeyType="go"
-      onSubmitEditing={() => form?.requestSubmit()}
-    />
   );
 }
