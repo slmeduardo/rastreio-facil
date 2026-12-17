@@ -2,7 +2,7 @@ import { type AccountDeletionBlockingStatus, type AuthUser, RULES } from "@rastr
 
 /**
  * Rule 6.4: a load without a delivery receipt nor the shipper's confirmation closes on its own after
- * this much tracking (`[A CONFIRMAR]`, "padrão: 96 h"). Local until plan 0024 (closing) moves it to
+ * this much tracking (`[A CONFIRMAR]`, "padrão: 96 h"). Local until plan 0029 (closing) moves it to
  * the shared package for the API; then this imports it.
  */
 const RECEIPT_DEADLINE_HOURS = 96;
@@ -11,7 +11,7 @@ const RECEIPT_DEADLINE_HOURS = 96;
  * Why a `409 active_load` blocks the deletion, by role and `loadStatus` (plan 0008, decision 7;
  * rules 4.2, 4.3, 5.5, 5.6 and 6.4): the action in the app that unblocks it, and the deadline when
  * waiting does. Exhaustive in both: a new role or blocking status breaks the typecheck until it
- * gets a text. Plans 0019 to 0024 add the button of each action.
+ * gets a text. Plans 0024 to 0029 add the button of each action.
  */
 export function activeLoadMessage(
   role: AuthUser["role"],
@@ -36,7 +36,7 @@ function shipperMessage(status: AccountDeletionBlockingStatus): string {
       return `Você tem uma carga aguardando pagamento. Se não for paga, ela expira sozinha em até ${RULES.PIX_VALID_MINUTES} minutos. Depois, tente de novo.`;
     case "paid":
     case "linked":
-      // Rules 5.5 and 4.3; the credit is lost on deletion (`[A CONFIRMAR]`, rule 3; checked by 0019).
+      // Rules 5.5 and 4.3; the credit is lost on deletion (`[A CONFIRMAR]`, rule 3; checked by 0025).
       return "Você tem uma carga que ainda não começou a ser rastreada. Cancele a carga para excluir a conta. Os R$ 15 viram crédito, que se perde com a exclusão.";
     case "tracking":
       return "Uma carga sua está em rastreio. Use 'Encerrar carga' quando ela for entregue. Depois, tente de novo.";

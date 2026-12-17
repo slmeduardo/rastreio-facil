@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   doublePrecision,
@@ -23,7 +24,8 @@ import {
  * Triggers on `loads` live in drizzle/0001_loads_update_guards.sql; the ones on `users` and
  * `terms_acceptances` in drizzle/0003_accounts_guards.sql; the account deletion guards
  * (`users_deleted_final` and `assert_user_active` on `sessions` and `email_tokens`) in
- * drizzle/0008_account_deletion_guards.sql.
+ * drizzle/0008_account_deletion_guards.sql; the money guards (`pix_charges`, `shipper_credit_*` and
+ * the payment checks of `loads`) in drizzle/0010_payments_guards.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -52,7 +54,7 @@ export const users = pgTable(
     /** Login is free; verification is only required to withdraw (section 3). */
     emailVerifiedAt: timestamp({ withTimezone: true }),
     /**
-     * Last password change by email link (`now()` in the same UPDATE). The wallet (plans 0019/0025)
+     * Last password change by email link (`now()` in the same UPDATE). The wallet (plan 0030)
      * reads it for the anti-fraud grace period after a change (rule 11).
      */
     passwordChangedAt: timestamp({ withTimezone: true }),
@@ -235,6 +237,10 @@ export const loads = pgTable(
 
     /** Prices are copied from RULES at creation, so later price changes never touch old loads. */
     priceCents: integer().notNull(),
+    /** Part of the price paid with credit (section 4.2); the Pix part is the rest. Never changes. */
+    creditAppliedCents: integer().notNull().default(0),
+    /** Idempotency key of the creation, one per submission (plan 0021). Never changes. */
+    createRequestId: uuid().notNull(),
     driverRewardCents: integer().notNull(),
     platformShareCents: integer().notNull(),
 
@@ -268,6 +274,7 @@ export const loads = pgTable(
       "loads_amounts_non_negative",
       sql`${t.priceCents} > 0 and ${t.driverRewardCents} >= 0 and ${t.platformShareCents} >= 0`,
     ),
+    check("loads_credit_applied_valid", sql`${t.creditAppliedCents} between 0 and ${t.priceCents}`),
     check("loads_address_edits_limit", sql`${t.addressEdits} between 0 and 2`),
     check("loads_driver_swaps_limit", sql`${t.driverSwaps} between 0 and 1`),
     check(
@@ -306,7 +313,13 @@ export const loads = pgTable(
     uniqueIndex("loads_one_active_per_driver")
       .on(t.driverId)
       .where(sql`${t.status} in ('linked', 'tracking')`),
-    index("loads_shipper_idx").on(t.shipperId),
+    uniqueIndex("loads_shipper_create_request_unique").on(t.shipperId, t.createRequestId),
+    // The shipper's list, newest first (also serves the FK).
+    index("loads_shipper_created_idx").on(t.shipperId, t.createdAt.desc()),
+    // Cap of unpaid loads per shipper (plan 0021).
+    index("loads_shipper_awaiting_payment_idx")
+      .on(t.shipperId)
+      .where(sql`${t.status} = 'awaiting_payment'`),
   ],
 );
 
@@ -378,5 +391,156 @@ export const trackingPoints = pgTable(
       "tracking_points_accuracy_non_negative",
       sql`${t.accuracyMeters} is null or (${t.accuracyMeters} >= 0 and ${t.accuracyMeters} < 'Infinity')`,
     ),
+  ],
+);
+
+/** Same list as the future `PIX_PROVIDER_NAMES` of the API env (plan 0020). */
+const PIX_PROVIDERS = ["fake"] as const;
+
+/**
+ * `creating`: saved, the provider has not answered yet; `pending`: Pix issued; `expired`: never paid
+ * in time; `failed`: the provider refused or was down at creation. The last three are final.
+ */
+const PIX_CHARGE_STATUSES = ["creating", "pending", "paid", "expired", "failed"] as const;
+const OPEN_PIX_CHARGE_STATUSES = ["creating", "pending"] as const;
+
+/**
+ * The charge can still be paid or expired. The partial index and the expiry query (plan 0021) must
+ * use this same literal SQL, or the planner skips the index.
+ */
+export const isOpenPixCharge = (status: AnyPgColumn) =>
+  sql`${status} in ${OPEN_PIX_CHARGE_STATUSES}`.inlineParams();
+
+/**
+ * One Pix charge per load (section 4.2). No personal data: the payer is never stored.
+ * A financial record: it is only deleted after the retention period (`pix_charges_retention`).
+ */
+export const pixCharges = pgTable(
+  "pix_charges",
+  {
+    /** Also the base of the Pix `txid`. */
+    id: uuid().primaryKey().defaultRandom(),
+    loadId: uuid()
+      .notNull()
+      .references(() => loads.id),
+    provider: text({ enum: PIX_PROVIDERS }).notNull(),
+    /** Set once, together with `copyPasteCode`, when the provider answers. */
+    providerChargeId: text(),
+    /** Part of the load price paid by Pix. */
+    baseCents: integer().notNull(),
+    /** Incoming Pix fee, copied at creation (section 4.1). */
+    feeCents: integer().notNull(),
+    /** What the shipper pays. */
+    totalCents: integer().notNull(),
+    copyPasteCode: text(),
+    status: text({ enum: PIX_CHARGE_STATUSES }).notNull().default("creating"),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    paidAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("pix_charges_provider_valid", sql`${t.provider} in ${PIX_PROVIDERS}`.inlineParams()),
+    check("pix_charges_status_valid", sql`${t.status} in ${PIX_CHARGE_STATUSES}`.inlineParams()),
+    // Money is never created (section 2.3). A load fully paid with credit has no charge.
+    check(
+      "pix_charges_amounts_valid",
+      sql`${t.baseCents} > 0 and ${t.feeCents} >= 0 and ${t.totalCents} = ${t.baseCents} + ${t.feeCents}`,
+    ),
+    check(
+      "pix_charges_issued_pair",
+      sql`(${t.providerChargeId} is null) = (${t.copyPasteCode} is null)`,
+    ),
+    check(
+      "pix_charges_issued_matches_status",
+      sql`(${t.status} <> 'creating' or ${t.providerChargeId} is null) and (${t.status} not in ('pending', 'paid') or ${t.providerChargeId} is not null)`,
+    ),
+    check(
+      "pix_charges_paid_at_matches_status",
+      sql`(${t.status} = 'paid') = (${t.paidAt} is not null)`,
+    ),
+    check("pix_charges_expires_after_created", sql`${t.expiresAt} > ${t.createdAt}`),
+    check(
+      "pix_charges_provider_charge_id_length",
+      sql`length(${t.providerChargeId}) between 1 and 128`,
+    ),
+    check("pix_charges_copy_paste_length", sql`length(${t.copyPasteCode}) between 1 and 1024`),
+    uniqueIndex("pix_charges_load_unique").on(t.loadId),
+    uniqueIndex("pix_charges_provider_charge_unique").on(t.provider, t.providerChargeId),
+    index("pix_charges_open_expires_idx").on(t.expiresAt).where(isOpenPixCharge(t.status)),
+  ],
+);
+
+/**
+ * Why the credit of a shipper changed (section 4.3). `cancelled` and `code_expired` are named as in
+ * `LOAD_OUTCOMES`, so the guard compares them with `loads.outcome`.
+ */
+const CREDIT_ENTRY_KINDS = [
+  "cancelled",
+  "code_expired",
+  "applied_to_load",
+  "released_from_load",
+  "account_deleted_forfeit",
+] as const;
+
+/**
+ * Ledger of the shipper credit, append-only (a correction is a new entry). Positive amounts enter
+ * the balance, negative ones leave it.
+ */
+export const shipperCreditEntries = pgTable(
+  "shipper_credit_entries",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    shipperId: uuid()
+      .notNull()
+      .references(() => users.id),
+    /** Null only for the forfeit of the account deletion. */
+    loadId: uuid().references(() => loads.id),
+    kind: text({ enum: CREDIT_ENTRY_KINDS }).notNull(),
+    amountCents: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "shipper_credit_entries_kind_valid",
+      sql`${t.kind} in ${CREDIT_ENTRY_KINDS}`.inlineParams(),
+    ),
+    check(
+      "shipper_credit_entries_sign_matches_kind",
+      sql`${t.amountCents} <> 0 and (${t.kind} in ('applied_to_load', 'account_deleted_forfeit')) = (${t.amountCents} < 0)`,
+    ),
+    check(
+      "shipper_credit_entries_load_matches_kind",
+      sql`(${t.kind} = 'account_deleted_forfeit') = (${t.loadId} is null)`,
+    ),
+    // Repeating an operation never writes twice.
+    uniqueIndex("shipper_credit_entries_load_kind_unique").on(t.loadId, t.kind),
+    // A load gives credit at most once (sections 2.2 and 8).
+    uniqueIndex("shipper_credit_entries_one_origin_per_load")
+      .on(t.loadId)
+      .where(sql`${t.kind} in ('cancelled', 'code_expired')`),
+    uniqueIndex("shipper_credit_entries_one_forfeit_per_shipper")
+      .on(t.shipperId)
+      .where(sql`${t.kind} = 'account_deleted_forfeit'`),
+    index("shipper_credit_entries_shipper_idx").on(t.shipperId, t.createdAt),
+  ],
+);
+
+/**
+ * Credit balance per shipper, written only by the ledger trigger. It exists so that concurrent uses
+ * compete for one row; cash reconciliation compares it with the sum of the ledger (rule 11).
+ */
+export const shipperCreditBalances = pgTable(
+  "shipper_credit_balances",
+  {
+    shipperId: uuid()
+      .primaryKey()
+      .references(() => users.id),
+    balanceCents: integer().notNull(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Credit is never used beyond the balance (section 2.3).
+    check("shipper_credit_balances_non_negative", sql`${t.balanceCents} >= 0`),
   ],
 );

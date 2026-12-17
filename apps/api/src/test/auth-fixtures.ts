@@ -4,7 +4,6 @@ import {
   type ApiErrorCode,
   apiErrorSchema,
   RESET_PASSWORD_PATH,
-  RULES,
   type UserRole,
 } from "@rastreio/shared";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -21,17 +20,12 @@ import { hashSessionToken } from "../auth/session-token.js";
 import { type ThrottleSubject, throttleKeyHash } from "../auth/throttle-key.js";
 import { DEFAULT_APP_URL } from "../config/env.js";
 import { type Database, DatabaseService } from "../db/database.service.js";
-import {
-  authThrottles,
-  emailTokens,
-  loads,
-  sessions,
-  termsAcceptances,
-  users,
-} from "../db/schema.js";
+import { authThrottles, emailTokens, sessions, termsAcceptances, users } from "../db/schema.js";
 import { TEST_THROTTLE_KEY_SECRET } from "../db/test-database.js";
 import { Mailer, type MailMessage } from "../mail/mailer.js";
 import { MemoryMailer } from "../mail/memory.mailer.js";
+
+export { insertLoad, type LoadFixture } from "./load-fixtures.js";
 
 /**
  * Test-only: never import from production code.
@@ -264,54 +258,6 @@ export async function markAccountDeleted(db: Database, userId: string): Promise<
 export async function userRow(db: Database, id: string) {
   const [row] = await db.select().from(users).where(eq(users.id, id));
   return row;
-}
-
-type LoadStatus = typeof loads.$inferSelect.status;
-
-export interface LoadFixture {
-  shipperId: string;
-  /** Required by `linked` and `tracking`; optional for `closed` (completed with it, cancelled without). */
-  driverId?: string;
-  status: LoadStatus;
-}
-
-/**
- * A load in `status` with the smallest set of columns its checks accept (no route writes loads yet,
- * plans 0019 and 0020). Returns its id.
- */
-export async function insertLoad(
-  db: Database,
-  { shipperId, driverId, status }: LoadFixture,
-): Promise<string> {
-  const paid = status !== "awaiting_payment" && status !== "payment_expired";
-  const withDriver =
-    status === "linked" || status === "tracking" || (status === "closed" && !!driverId);
-  if (withDriver && driverId === undefined) throw new Error(`a ${status} load needs a driver`);
-  const tracked = status === "tracking" || (status === "closed" && withDriver);
-  const closed = status === "closed";
-  const [row] = await db
-    .insert(loads)
-    .values({
-      shipperId,
-      driverId: withDriver ? driverId : null,
-      status,
-      outcome: closed ? (tracked ? "completed" : "cancelled") : null,
-      priceCents: RULES.LOAD_PRICE_CENTS,
-      driverRewardCents: RULES.DRIVER_REWARD_CENTS,
-      platformShareCents: RULES.PLATFORM_SHARE_CENTS,
-      pickupAddress: "Rua A, 1",
-      pickupLat: -23.55,
-      pickupLng: -46.63,
-      dropoffAddress: "Rua B, 2",
-      dropoffLat: -22.9,
-      dropoffLng: -43.2,
-      paidAt: paid ? sql`now() - interval '2 hours'` : null,
-      trackingStartedAt: tracked ? sql`now() - interval '1 hour'` : null,
-      closedAt: closed ? sql`now()` : null,
-    })
-    .returning({ id: loads.id });
-  if (!row) throw new Error("insert returned no row");
-  return row.id;
 }
 
 /** The emails the app sent to one address (`MAIL_TRANSPORT=memory` in pnpm test:db). */

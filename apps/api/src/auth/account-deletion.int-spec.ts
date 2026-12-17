@@ -41,6 +41,7 @@ import {
   uniqueIp,
   userRow,
 } from "../test/auth-fixtures.js";
+import { insertCreditEntry } from "../test/load-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
 import { ACCOUNT_DELETION_INVENTORY } from "./account-deletion.inventory.js";
 import { ACCOUNT_DELETION_SUBJECT } from "./account-deletion.mail.js";
@@ -209,7 +210,8 @@ async function rowsByForeignKey(userId: string): Promise<Record<string, unknown[
 /**
  * A driver with everything the inventory lists: 2 sessions, a token of each purpose, verified and
  * with a password change, an acceptance of the terms, a closed load as driver with the code it used,
- * a closed load as shipper (so every FK has a row) and one counter in each email scope.
+ * a closed load as shipper with the credit it gave back (so every FK has a row) and one counter in
+ * each email scope.
  */
 async function fullAccount() {
   const base = await account("driver");
@@ -237,7 +239,13 @@ async function fullAccount() {
     usedAt: sql`now()`,
     usedBy: userId,
   });
-  await insertLoad(db, { shipperId: userId, status: "closed" });
+  const cancelled = await insertLoad(db, { shipperId: userId, status: "closed" });
+  await insertCreditEntry(db, {
+    shipperId: userId,
+    loadId: cancelled,
+    kind: "cancelled",
+    amountCents: RULES.LOAD_PRICE_CENTS,
+  });
   const ip = uniqueIp();
   for (const scope of EMAIL_SCOPES) {
     await seedThrottle(db, scope, { email: base.email, ip }, 1);
