@@ -1,0 +1,238 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  doublePrecision,
+  index,
+  integer,
+  pgTable,
+  primaryKey,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/**
+ * Database schema. Section numbers refer to REGRAS_DE_NEGOCIO.md.
+ * Column names are camelCase here and snake_case in Postgres (`casing: "snake_case"`).
+ * Business invariants that must never break are enforced by the database itself
+ * (checks and partial unique indexes), not only by application code.
+ *
+ * Triggers on `loads` live in drizzle/0001_loads_update_guards.sql.
+ * Do not import @rastreio/shared here: db:generate must not depend on its build.
+ * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
+ */
+
+const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp({ withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+
+/** One account has exactly one role (section 3). */
+const USER_ROLES = ["shipper", "driver"] as const;
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** Always lowercase (`users_email_lowercase`), so the plain unique index is case-insensitive. */
+    email: text().notNull(),
+    passwordHash: text().notNull(),
+    role: text({ enum: USER_ROLES }).notNull(),
+    /** Login is free; verification is only required to withdraw (section 3). */
+    emailVerifiedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("users_role_valid", sql`${t.role} in ${USER_ROLES}`.inlineParams()),
+    check("users_email_lowercase", sql`${t.email} = lower(${t.email})`),
+    uniqueIndex("users_email_unique").on(t.email),
+  ],
+);
+
+/**
+ * Lifecycle of a load (section 5). `closed` always carries an `outcome`.
+ * `payment_expired` means the Pix was never paid: no money moved, so no outcome.
+ */
+const LOAD_STATUSES = [
+  "awaiting_payment",
+  "payment_expired",
+  "paid",
+  "linked",
+  "tracking",
+  "closed",
+] as const;
+
+/** Where the R$ 15 ends up. Exactly one per load, decided once (section 8). */
+const LOAD_OUTCOMES = [
+  "completed",
+  "cancelled",
+  "code_expired",
+  "low_coverage",
+  "unproven_delivery",
+] as const;
+
+export const loads = pgTable(
+  "loads",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    shipperId: uuid()
+      .notNull()
+      .references(() => users.id),
+    /** Current driver. Null until a code is used, and again after a swap. */
+    driverId: uuid().references(() => users.id),
+    status: text({ enum: LOAD_STATUSES }).notNull().default("awaiting_payment"),
+    outcome: text({ enum: LOAD_OUTCOMES }),
+
+    /** Prices are copied from RULES at creation, so later price changes never touch old loads. */
+    priceCents: integer().notNull(),
+    driverRewardCents: integer().notNull(),
+    platformShareCents: integer().notNull(),
+
+    pickupAddress: text().notNull(),
+    pickupLat: doublePrecision().notNull(),
+    pickupLng: doublePrecision().notNull(),
+    dropoffAddress: text().notNull(),
+    dropoffLat: doublePrecision().notNull(),
+    dropoffLng: doublePrecision().notNull(),
+
+    /** Address corrections before tracking starts: at most 2 (section 5.4). */
+    addressEdits: integer().notNull().default(0),
+    /** Driver releases or withdrawals: at most 1 per load (section 5.6). */
+    driverSwaps: integer().notNull().default(0),
+
+    paidAt: timestamp({ withTimezone: true }),
+    trackingStartedAt: timestamp({ withTimezone: true }),
+    closedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("loads_status_valid", sql`${t.status} in ${LOAD_STATUSES}`.inlineParams()),
+    check("loads_outcome_valid", sql`${t.outcome} in ${LOAD_OUTCOMES}`.inlineParams()),
+    // Money is never created: the split always adds up to the price (section 2).
+    check(
+      "loads_split_matches_price",
+      sql`${t.driverRewardCents} + ${t.platformShareCents} = ${t.priceCents}`,
+    ),
+    check(
+      "loads_amounts_non_negative",
+      sql`${t.priceCents} > 0 and ${t.driverRewardCents} >= 0 and ${t.platformShareCents} >= 0`,
+    ),
+    check("loads_address_edits_limit", sql`${t.addressEdits} between 0 and 2`),
+    check("loads_driver_swaps_limit", sql`${t.driverSwaps} between 0 and 1`),
+    check(
+      "loads_coordinates_valid",
+      sql`${t.pickupLat} between -90 and 90 and ${t.pickupLng} between -180 and 180 and ${t.dropoffLat} between -90 and 90 and ${t.dropoffLng} between -180 and 180`,
+    ),
+    // State checks: together they leave only the valid combinations (sections 5 and 8).
+    check(
+      "loads_paid_at_matches_status",
+      sql`(${t.status} in ('awaiting_payment', 'payment_expired')) = (${t.paidAt} is null)`,
+    ),
+    check(
+      "loads_closed_iff_closed_at",
+      sql`(${t.status} = 'closed') = (${t.closedAt} is not null)`,
+    ),
+    // A closed load has exactly one outcome; an open load has none (section 8).
+    check("loads_outcome_iff_closed", sql`(${t.status} = 'closed') = (${t.outcome} is not null)`),
+    check(
+      "loads_driver_matches_status",
+      sql`${t.status} = 'closed' or (${t.status} in ('linked', 'tracking')) = (${t.driverId} is not null)`,
+    ),
+    check(
+      "loads_tracking_start_matches_status",
+      sql`${t.status} = 'closed' or (${t.status} = 'tracking') = (${t.trackingStartedAt} is not null)`,
+    ),
+    check(
+      "loads_tracked_has_driver",
+      sql`${t.trackingStartedAt} is null or ${t.driverId} is not null`,
+    ),
+    // Outcomes that give credit back are only possible before tracking starts (sections 5.5 and 8).
+    check(
+      "loads_outcome_matches_tracking",
+      sql`${t.outcome} is null or (${t.outcome} in ('cancelled', 'code_expired')) = (${t.trackingStartedAt} is null)`,
+    ),
+    // A driver has at most 1 active load (section 5.3).
+    uniqueIndex("loads_one_active_per_driver")
+      .on(t.driverId)
+      .where(sql`${t.status} in ('linked', 'tracking')`),
+    index("loads_shipper_idx").on(t.shipperId),
+  ],
+);
+
+const LOAD_CODE_STATUSES = ["active", "used", "revoked", "expired"] as const;
+
+/**
+ * Single-use codes that link a driver to a load (section 5.2).
+ * A swap revokes the current code and issues a new one, so a load may have several rows.
+ */
+export const loadCodes = pgTable(
+  "load_codes",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    loadId: uuid()
+      .notNull()
+      .references(() => loads.id),
+    /** Normalized (uppercase, no separators) by `normalizeLoadCode` from @rastreio/shared. */
+    code: text().notNull(),
+    /** `active` = not used, revoked or expired by the job; also check `expiresAt`. */
+    status: text({ enum: LOAD_CODE_STATUSES }).notNull().default("active"),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+    /** History only: never use it to authorize access. */
+    usedBy: uuid().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("load_codes_status_valid", sql`${t.status} in ${LOAD_CODE_STATUSES}`.inlineParams()),
+    // Same alphabet as CODE_ALPHABET in @rastreio/shared; the int-spec compares both.
+    check("load_codes_format", sql`${t.code} ~ '^[2-9A-HJKMNP-Z]{12}$'`),
+    check("load_codes_use_complete", sql`(${t.usedAt} is null) = (${t.usedBy} is null)`),
+    check(
+      "load_codes_use_matches_status",
+      sql`(${t.status} <> 'active' or ${t.usedAt} is null) and (${t.status} <> 'used' or ${t.usedAt} is not null)`,
+    ),
+    uniqueIndex("load_codes_code_unique").on(t.code),
+    uniqueIndex("load_codes_one_active_per_load").on(t.loadId).where(sql`${t.status} = 'active'`),
+  ],
+);
+
+/**
+ * GPS points sent in batches by the app (section 6.2).
+ * `recordedAt` is the device time and is what coverage uses (section 7);
+ * the primary key (load, recorded time) makes retried batch uploads idempotent.
+ * Raw points are deleted after 90 days (section 6.3).
+ */
+export const trackingPoints = pgTable(
+  "tracking_points",
+  {
+    loadId: uuid()
+      .notNull()
+      .references(() => loads.id),
+    recordedAt: timestamp({ withTimezone: true }).notNull(),
+    receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lat: doublePrecision().notNull(),
+    lng: doublePrecision().notNull(),
+    accuracyMeters: real(),
+    /** Point came from a mock-location provider (section 7). Flagged, not rejected. */
+    isMocked: boolean().notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ name: "tracking_points_load_recorded_pk", columns: [t.loadId, t.recordedAt] }),
+    check(
+      "tracking_points_coordinates_valid",
+      sql`${t.lat} between -90 and 90 and ${t.lng} between -180 and 180`,
+    ),
+    // In Postgres, NaN sorts above every number, so `>= 0` alone would accept NaN and Infinity.
+    check(
+      "tracking_points_accuracy_non_negative",
+      sql`${t.accuracyMeters} is null or (${t.accuracyMeters} >= 0 and ${t.accuracyMeters} < 'Infinity')`,
+    ),
+  ],
+);
