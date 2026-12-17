@@ -1,0 +1,6 @@
+ALTER TABLE "auth_throttles" DROP CONSTRAINT "auth_throttles_scope_valid";--> statement-breakpoint
+ALTER TABLE "loads" ADD COLUMN "tracking_consent_version" text;--> statement-breakpoint
+ALTER TABLE "loads" ADD COLUMN "tracking_consent_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "auth_throttles" ADD CONSTRAINT "auth_throttles_scope_valid" CHECK ("auth_throttles"."scope" in ('login_ip', 'login_email_ip', 'login_email', 'signup_ip', 'reset_request_ip', 'reset_request_email', 'verify_request_email', 'reset_confirm_ip', 'verify_confirm_ip', 'delete_account_email', 'link_code_email', 'tracking_points_email'));--> statement-breakpoint
+ALTER TABLE "loads" ADD CONSTRAINT "loads_tracking_consent_complete" CHECK (("loads"."tracking_consent_version" is null) = ("loads"."tracking_consent_at" is null) and ("loads"."tracking_consent_at" is null or "loads"."tracking_started_at" is not null));--> statement-breakpoint
+ALTER TABLE "loads" ADD CONSTRAINT "loads_tracking_consent_version_length" CHECK (length("loads"."tracking_consent_version") between 1 and 32);

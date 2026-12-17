@@ -1171,6 +1171,7 @@ describe("auth_throttles", () => {
         "verify_confirm_ip",
         "delete_account_email",
         "link_code_email",
+        "tracking_points_email",
         "login",
       ]) {
         const values = throttle({ scope });

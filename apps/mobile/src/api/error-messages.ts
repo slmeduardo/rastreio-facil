@@ -90,6 +90,8 @@ function defaultMessage(code: ApiErrorCode): string {
       return "Esta carga não pode mais ser cancelada. Se precisar, fale com o suporte.";
     case "balance_not_acknowledged":
       return "Você tem crédito, que se perde com a exclusão da conta.";
+    case "consent_outdated":
+      return "O termo de localização mudou. Atualize o app para ver a versão nova.";
     case "not_found":
     case "payload_too_large":
     case "bad_request":

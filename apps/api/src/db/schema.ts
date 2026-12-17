@@ -28,7 +28,7 @@ import {
  * the payment checks of `loads`) in drizzle/0010_payments_guards.sql; `loads_expiry_requires_unpaid` in
  * drizzle/0011_loads_expiry_guard.sql; the append-only guards of `pix_payments` and
  * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql; the driver link guards in drizzle/0015_load_code_guards.sql
- * and 0016_load_code_guards_swap.sql.
+ * and 0016_load_code_guards_swap.sql; the tracking consent guard in drizzle/0018_tracking_consent_guard.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -141,6 +141,7 @@ const THROTTLE_SCOPES = [
   "verify_confirm_ip",
   "delete_account_email",
   "link_code_email",
+  "tracking_points_email",
 ] as const;
 
 /**
@@ -262,6 +263,9 @@ export const loads = pgTable(
 
     paidAt: timestamp({ withTimezone: true }),
     trackingStartedAt: timestamp({ withTimezone: true }),
+    /** Location consent of the driver, written once when tracking starts (section 6.3). */
+    trackingConsentVersion: text(),
+    trackingConsentAt: timestamp({ withTimezone: true }),
     closedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -303,6 +307,15 @@ export const loads = pgTable(
     check(
       "loads_tracking_start_matches_status",
       sql`${t.status} = 'closed' or (${t.status} = 'tracking') = (${t.trackingStartedAt} is not null)`,
+    ),
+    check(
+      "loads_tracking_consent_complete",
+      sql`(${t.trackingConsentVersion} is null) = (${t.trackingConsentAt} is null) and (${t.trackingConsentAt} is null or ${t.trackingStartedAt} is not null)`,
+    ),
+    // 32 = TERMS_VERSION_MAX_LENGTH in @rastreio/shared.
+    check(
+      "loads_tracking_consent_version_length",
+      sql`length(${t.trackingConsentVersion}) between 1 and 32`,
     ),
     check(
       "loads_tracked_has_driver",

@@ -66,6 +66,8 @@ export const THROTTLE_RULES = {
   delete_account_email: { kind: "email", limit: 5, windowMinutes: 60 },
   // Wrong load codes block the driver account for a while (rule 5.2). Only they keep the attempt.
   link_code_email: { kind: "email", limit: 10, windowMinutes: 60 },
+  // Point uploads of a driver (every request counts): room to drain days of offline queue.
+  tracking_points_email: { kind: "email", limit: 120, windowMinutes: 10 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;

@@ -120,6 +120,20 @@
       "when": 1796674868268,
       "tag": "0016_load_code_guards_swap",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796675096659,
+      "tag": "0017_tracking_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796675097216,
+      "tag": "0018_tracking_consent_guard",
+      "breakpoints": true
     }
   ]
 }
