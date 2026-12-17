@@ -83,7 +83,7 @@ export function PixKeyForm({ askCpf, onSaved }: { askCpf: boolean; onSaved(): vo
           <Pressable
             key={option}
             accessibilityRole="radio"
-            accessibilityState={{ checked: option === pixKeyType }}
+            aria-checked={option === pixKeyType}
             onPress={() => setPixKeyType(option)}
             style={{
               minHeight: 44,

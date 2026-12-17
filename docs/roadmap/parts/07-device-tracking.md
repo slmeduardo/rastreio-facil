@@ -18,7 +18,7 @@ Aprovadas pelo dono em 2026-12-17.
 
 | Tema                | Decisão                                                                                                                                    |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Execução            | Só quando o dono pedir. Primeiro as etapas 1 a 3, antes das telas; as outras, depois da parte 06                                           |
+| Execução            | Guardada para o futuro: só quando o dono pedir. Aí, as etapas 1 a 3 podem vir antes das telas; as outras, depois da parte 06               |
 | Custo               | Só bibliotecas gratuitas: `expo-location`, já em uso ([0020](../../decisions/0020-expo-location-tracking.md))                              |
 | Dependências novas  | `expo-notifications`, `expo-background-task` e `expo-battery`                                                                              |
 | Cadência            | 1 ponto a cada 5 min em movimento e a cada 10 min parado, escolhido pelo app ([0046](../../decisions/0046-tracking-cadence.md))            |
