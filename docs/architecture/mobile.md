@@ -247,7 +247,9 @@ embaixo (o `accessibilityHint` é o erro ou a ajuda) e
 senha visível, o Android usa `keyboardType="visible-password"`. Sem `requestSubmit` (Safari < 16),
 o formulário web chama o envio direto. `CheckboxField` é um `Pressable` com
 `accessibilityRole="checkbox"` (no web, `role="checkbox"` com `aria-checked`, Tab e Enter), sem
-`@expo/ui`; o erro sai com `role="alert"`. O `react-native-web` só aceita espaço em
+`@expo/ui`; o erro sai com `role="alert"`. Estado (marcado, selecionado, ocupado)
+vai sempre por `aria-checked`, `aria-selected` e `aria-busy`: o `react-native-web` ignora o
+`accessibilityState`, e o React Native entende os dois. O `react-native-web` só aceita espaço em
 `role="button"`: a caixa e os cartões de papel recebem `onKeyDown` só no web
 (`components/space-key.ts`, espaço com `preventDefault`). Dicas de preenchimento: e-mail sempre
 `autoComplete="username"`/`textContentType="username"`; senha do login `current-password`, do

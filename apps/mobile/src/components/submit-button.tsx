@@ -36,7 +36,7 @@ export function SubmitButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: off, busy }}
+      aria-busy={busy}
       disabled={off}
       onPress={() => {
         if (onPress !== undefined) {

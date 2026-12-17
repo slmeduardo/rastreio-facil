@@ -50,7 +50,7 @@ export function RoleChoice({ value, onChange, error, disabled = false, ref }: Ro
               key={role}
               ref={index === 0 ? ref : undefined}
               accessibilityRole="radio"
-              accessibilityState={{ checked, disabled }}
+              aria-checked={checked}
               accessibilityLabel={`${title}. ${description}`}
               disabled={disabled}
               // A radio: tapping the chosen card keeps it chosen.
