@@ -1,6 +1,6 @@
 import { Stack } from "expo-router";
 import { useAuth } from "@/features/auth/auth-context";
-import { APP_GROUP } from "./route-names";
+import { APP_GROUP, RESET_PASSWORD_ROUTE } from "./route-names";
 
 /**
  * The guard decides which group is shown; on an account switch, `AccountStack` resets the
@@ -24,6 +24,7 @@ export function RootNavigator() {
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
       <Stack.Screen name="terms" options={{ headerShown: true }} />
+      <Stack.Screen name={RESET_PASSWORD_ROUTE} options={{ headerShown: true }} />
     </Stack>
   );
 }

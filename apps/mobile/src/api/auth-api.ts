@@ -4,6 +4,7 @@ import {
   type LoginRequest,
   type MeResponse,
   meResponseSchema,
+  type PasswordResetConfirm,
   type SignupRequest,
 } from "@rastreio/shared";
 import type { ApiClient, ApiResult } from "./client";
@@ -24,6 +25,20 @@ export function signup(api: ApiClient, body: SignupRequest): Promise<ApiResult<A
   return api.request({
     method: "POST",
     path: "/auth/signup",
+    body,
+    response: authResponseSchema,
+    auth: false,
+  });
+}
+
+/** The new password of an email link (plan 0015); signs in like the login. */
+export function confirmPasswordReset(
+  api: ApiClient,
+  body: PasswordResetConfirm,
+): Promise<ApiResult<AuthResponse>> {
+  return api.request({
+    method: "POST",
+    path: "/auth/password-reset/confirm",
     body,
     response: authResponseSchema,
     auth: false,

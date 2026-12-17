@@ -1,8 +1,12 @@
+import { RESET_PASSWORD_PATH } from "@rastreio/shared";
 import { type Href, router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
 import { useState } from "react";
 import { TextInput } from "react-native";
 import { useAuth } from "@/features/auth/auth-context";
+import { noLinkMessage } from "@/links/link-messages";
+import { linkTokens } from "@/links/link-token";
+import { captureLink } from "@/test/link-capture";
 import {
   createTestStore,
   DRIVER,
@@ -13,6 +17,7 @@ import {
   SHIPPER,
   SHIPPER_SESSION,
 } from "@/test/render-with-auth";
+import { RESET_PASSWORD_ROUTE } from "./route-names";
 
 const HOME = /Conclua a carga e receba/;
 const SHIPPER_HOME = "As telas do embarcador ficam no site.";
@@ -277,5 +282,78 @@ describe("another tab (plan 0013)", () => {
     expect(router.canGoBack()).toBe(false);
     expect(screen.getByText(SHIPPER_HOME)).toBeOnTheScreen();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("/reset-password (plan 0015)", () => {
+  const CONFIRM = "POST /auth/password-reset/confirm";
+  const LINK = "l".repeat(43);
+  const PASSWORD = "senha-nova-1";
+  /** The session of the link's account (B, the shipper) answered by the `200`. */
+  const B_SESSION = { token: "S".repeat(43), user: SHIPPER };
+
+  it("the route name is the shared path without the slash", () => {
+    expect(`/${RESET_PASSWORD_ROUTE}`).toBe(RESET_PASSWORD_PATH);
+  });
+
+  // The native stack header is not drawn by `renderRouter` (no title of /terms either), so the
+  // `headerShown` of the route is checked by hand; here, the route opens the real screen.
+  it("opens the screen, not the not-found one", async () => {
+    const { store } = createTestStore();
+    await renderWithAuth(store, { initialUrl: RESET_PASSWORD_PATH });
+    expect(screen).toHavePathname(RESET_PASSWORD_PATH);
+    // The native jest project is iOS: the phone text of "no link".
+    expect(screen.getByText(noLinkMessage("ios"))).toBeOnTheScreen();
+    await captureLink(RESET_PASSWORD_PATH, LINK);
+    expect(screen.getByLabelText("Nova senha")).toBeOnTheScreen();
+  });
+
+  /** Signed in as A (the driver) with B's link open, the password typed. */
+  async function driverWithLinkOfShipper() {
+    await captureLink(RESET_PASSWORD_PATH, LINK);
+    const t = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(t.store, { initialUrl: RESET_PASSWORD_PATH });
+    await fireEvent.changeText(screen.getByLabelText("Nova senha"), PASSWORD);
+    return t;
+  }
+
+  it("signed in as A with B's link: the notice masks A; the 200 signs B in and revokes A", async () => {
+    const { http, session } = await driverWithLinkOfShipper();
+    expect(
+      screen.getByText(
+        "Você está conectado como a…@example.com. Ao salvar a nova senha, você entra na conta deste link.",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
+    http.script(CONFIRM, { status: 200, body: B_SESSION });
+    http.script("POST /auth/logout", { status: 401, body: { code: "unauthorized" } });
+    await fireEvent.press(screen.getByRole("button", { name: "Salvar nova senha" }));
+    await flush();
+    const logout = http.callsTo("POST /auth/logout");
+    expect(logout.map((call) => call.init.headers.Authorization)).toEqual([
+      `Bearer ${DRIVER_SESSION.token}`,
+    ]);
+    expect(session.current()).toEqual(B_SESSION);
+    expect(screen).toHavePathname("/");
+    expect(router.canGoBack()).toBe(false);
+    expect(screen.getByText(`Você entrou como ${SHIPPER.email}`)).toBeOnTheScreen();
+  });
+
+  it("leaving with the request in flight: A's home, then the 200 moves to B's home", async () => {
+    const { http } = await driverWithLinkOfShipper();
+    http.script(CONFIRM, "hold");
+    await fireEvent.press(screen.getByRole("button", { name: "Salvar nova senha" }));
+    await flush();
+    const held = http.callsTo(CONFIRM)[0];
+    if (held === undefined) throw new Error("no confirm request");
+    await fireEvent.press(screen.getByText(EXIT));
+    await flush();
+    expect(screen).toHavePathname("/");
+    expect(screen.getByText(HOME)).toBeOnTheScreen();
+    await fromOutside(async () => held.answer({ status: 200, body: B_SESSION }));
+    expect(screen).toHavePathname("/");
+    expect(screen.getByText(SHIPPER_HOME)).toBeOnTheScreen();
+    expect(screen.getByText(`Você entrou como ${SHIPPER.email}`)).toBeOnTheScreen();
+    expect(linkTokens.get(RESET_PASSWORD_PATH)).toBeNull();
   });
 });

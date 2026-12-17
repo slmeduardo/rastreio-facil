@@ -68,7 +68,7 @@ export function createLinkTokenStore(): LinkTokenStore {
   };
 }
 
-/** The app's instance: the capture module writes it, the link screens (0015, 0016) read it. */
+/** The app's instance: the capture module writes it, the link screens (0015, 0017) read it. */
 export const linkTokens: LinkTokenStore = createLinkTokenStore();
 
 /** The page events the capture listens to; `hashchange` is a fallback for a browser without `popstate`. */

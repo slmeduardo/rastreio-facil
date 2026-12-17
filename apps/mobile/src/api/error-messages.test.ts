@@ -1,4 +1,5 @@
 import { API_ERROR_CODES, type ApiError, type ApiErrorCode } from "@rastreio/shared";
+import { LINK_INVALID_MESSAGE } from "@/links/link-messages";
 import type { ClientError } from "./client";
 import { messageForError } from "./error-messages";
 
@@ -35,10 +36,8 @@ describe("messageForError", () => {
     ["invalid_credentials", "E-mail ou senha incorretos."],
     ["unauthorized", "Sua sessão terminou. Entre de novo."],
     ["forbidden", "Esta ação não está disponível para o seu tipo de conta."],
-    [
-      "invalid_token",
-      "Este link não vale mais: já foi usado, venceu ou veio incompleto. Peça um novo.",
-    ],
+    // One source: the literal is checked where it lives (link-messages.test.ts).
+    ["invalid_token", LINK_INVALID_MESSAGE],
     ["service_unavailable", "O serviço está ocupado. Tente de novo em alguns segundos."],
     ["active_load", "Você tem uma carga em andamento."],
     ["not_found", SOMETHING_WRONG],
