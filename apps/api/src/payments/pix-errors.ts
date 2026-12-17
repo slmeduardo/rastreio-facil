@@ -20,3 +20,12 @@ export class PixProviderRejectedError extends Error {
     super("Pix provider rejected the request");
   }
 }
+
+/** The webhook is not signed by the provider, or the signature is too old. */
+export class PixWebhookSignatureError extends Error {
+  override readonly name = "PixWebhookSignatureError";
+
+  constructor() {
+    super("Invalid Pix webhook signature");
+  }
+}

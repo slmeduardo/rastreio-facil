@@ -15,7 +15,13 @@ import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { loads, pixCharges, users } from "../db/schema.js";
 import { PixChargesService } from "../payments/pix-charges.service.js";
 import { PixProviderRejectedError, PixProviderUnavailableError } from "../payments/pix-errors.js";
-import { PixProvider } from "../payments/pix-provider.js";
+import {
+  type PixChargeState,
+  PixProvider,
+  type PixWebhookRequest,
+} from "../payments/pix-provider.js";
+import { type PixPaymentDisposition, PixRecordsService } from "../payments/pix-records.service.js";
+import { pixTxid } from "../payments/pix-txid.js";
 import { quoteLoad } from "../payments/quote-load.js";
 import { ShipperCreditService } from "../payments/shipper-credit.service.js";
 import { markLoadPaid, markLoadPaymentExpired } from "./load-state.js";
@@ -42,6 +48,7 @@ export interface CreatedLoad {
 /** Everything that changes a load together with its money (rules 4.2, 4.3 and 5.1). */
 @Injectable()
 export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
+  private readonly logger = new Logger(LoadPaymentsService.name);
   private readonly expiry = new PeriodicTask(
     () => this.expireUnpaid(),
     EXPIRY_EVERY_MS,
@@ -53,6 +60,7 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
     private readonly charges: PixChargesService,
     private readonly credit: ShipperCreditService,
     private readonly provider: PixProvider,
+    private readonly records: PixRecordsService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -82,6 +90,37 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
     if (charge?.status === "creating") await this.issue(loadId, charge.id);
     if ((await this.chargeOf(loadId))?.status === "failed") throw new PixUnavailableException();
     return { loadId, created };
+  }
+
+  /**
+   * A webhook is only a notice: the state and the amount come from the provider. Repeated, unknown
+   * or already applied notices change nothing; a failure throws, so the provider sends it again.
+   * Throws `PixWebhookSignatureError`.
+   */
+  async handleWebhook(request: PixWebhookRequest): Promise<void> {
+    const event = this.provider.verifyWebhook(request);
+    if (!event) return;
+    const chargeId = await this.charges.findByProviderId(event.providerChargeId);
+    if (!chargeId) return;
+    const state = await this.provider.getCharge(event.providerChargeId);
+    // Nothing happened yet: the event is not kept, so a redelivery is read again.
+    if (!state || (state.status !== "paid" && state.reversals.length === 0)) return;
+
+    const forSupport = await this.database.db.transaction(async (tx) => {
+      if (!(await this.records.claimEvent(tx, event.eventId))) return [];
+      const charge = await this.charges.lock(tx, chargeId);
+      const lines = state.status === "paid" ? await this.receive(tx, charge, state) : [];
+      for (const reversal of await this.records.addReversals(tx, chargeId, state.reversals)) {
+        lines.push(
+          `reversal_${reversal.reason} endToEndId=${reversal.endToEndId} cents=${reversal.amountCents}`,
+        );
+      }
+      return lines;
+    });
+    // After the commit, with nothing from the payload but ids and amounts.
+    for (const line of forSupport) {
+      this.logger.warn(`Pix for support: txid=${pixTxid(chargeId)} ${line}`);
+    }
   }
 
   /** Ends every charge past its deadline, one short transaction per batch. No network calls. */
@@ -182,6 +221,44 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
       // A refusal is our bug: `500`. Being down is the `503` of `create`.
       if (!unavailable) throw error;
     }
+  }
+
+  /**
+   * Applies the first payment of an open charge; every other one is only recorded. The charge turns
+   * `paid` while the load still waits (database guard). Returns what support must see.
+   */
+  private async receive(
+    tx: DbExecutor,
+    charge: Awaited<ReturnType<PixChargesService["lock"]>>,
+    state: PixChargeState,
+  ): Promise<string[]> {
+    if (state.endToEndIds.length === 0) throw new Error("paid charge with no payment");
+    const matches = state.totalCents === charge.totalCents;
+    const applies = charge.status === "pending" && matches;
+    if (applies) {
+      if (!(await this.charges.confirm(tx, charge.id))) throw new Error("charge is not pending");
+      await markLoadPaid(tx, charge.loadId);
+    }
+
+    const forSupport: string[] = [];
+    for (const [index, endToEndId] of state.endToEndIds.entries()) {
+      let disposition: PixPaymentDisposition;
+      if (applies) disposition = index === 0 ? "applied" : "duplicate";
+      else if (charge.status === "paid") disposition = "duplicate";
+      else if (charge.status === "pending") disposition = "amount_mismatch";
+      else disposition = "late";
+      const added = await this.records.addPayment(tx, {
+        chargeId: charge.id,
+        endToEndId,
+        amountCents: state.totalCents,
+        disposition,
+        paidAt: state.paidAt,
+      });
+      if (added && disposition !== "applied") {
+        forSupport.push(`${disposition} endToEndId=${endToEndId} cents=${state.totalCents}`);
+      }
+    }
+    return forSupport;
   }
 
   /** The load leaves `awaiting_payment` before the credit goes back (database guard). */

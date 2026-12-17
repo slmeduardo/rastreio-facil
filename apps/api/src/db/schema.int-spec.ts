@@ -1918,19 +1918,30 @@ describe("payments (plan 0019)", () => {
       });
     });
 
-    it.each(["pix_charges", "shipper_credit_entries", "shipper_credit_balances"])(
-      "refuses TRUNCATE of %s",
-      async (table) => {
-        await inRollback(async (tx) => {
-          await expectViolation(tx, `${table}_no_truncate`, (sp) =>
-            sp.execute(sql`truncate ${sql.identifier(table)}`),
-          );
-        });
-      },
-    );
+    // TRUNCATE locks whole tables while other test files write them. Giving up before the deadlock
+    // detector runs (1 s) keeps those files from being picked as the victim; the test then retries.
+    const TRUNCATE_LOCK_TIMEOUT = sql`set local lock_timeout = '500ms'`;
+    const TRUNCATE_OPTIONS = { retry: 5 };
 
-    it("refuses TRUNCATE loads CASCADE", async () => {
+    it.each([
+      "pix_charges",
+      "pix_payments",
+      "pix_charge_reversals",
+      "shipper_credit_entries",
+      "shipper_credit_balances",
+    ])("refuses TRUNCATE of %s", TRUNCATE_OPTIONS, async (table) => {
       await inRollback(async (tx) => {
+        await tx.execute(TRUNCATE_LOCK_TIMEOUT);
+        await expectViolation(tx, `${table}_no_truncate`, (sp) =>
+          // `cascade`: without it Postgres refuses a referenced table before any trigger.
+          sp.execute(sql`truncate ${sql.identifier(table)} cascade`),
+        );
+      });
+    });
+
+    it("refuses TRUNCATE loads CASCADE", TRUNCATE_OPTIONS, async () => {
+      await inRollback(async (tx) => {
+        await tx.execute(TRUNCATE_LOCK_TIMEOUT);
         await expect(
           tx.transaction(async (sp) => {
             await sp.execute(sql`truncate loads cascade`);

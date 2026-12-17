@@ -26,7 +26,8 @@ import {
  * (`users_deleted_final` and `assert_user_active` on `sessions` and `email_tokens`) in
  * drizzle/0008_account_deletion_guards.sql; the money guards (`pix_charges`, `shipper_credit_*` and
  * the payment checks of `loads`) in drizzle/0010_payments_guards.sql; `loads_expiry_requires_unpaid` in
- * drizzle/0011_loads_expiry_guard.sql.
+ * drizzle/0011_loads_expiry_guard.sql; the append-only guards of `pix_payments` and
+ * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -469,6 +470,97 @@ export const pixCharges = pgTable(
     uniqueIndex("pix_charges_load_unique").on(t.loadId),
     uniqueIndex("pix_charges_provider_charge_unique").on(t.provider, t.providerChargeId),
     index("pix_charges_open_expires_idx").on(t.expiresAt).where(isOpenPixCharge(t.status)),
+  ],
+);
+
+/**
+ * What a received payment did: `applied` paid the load; the others go to support to be returned and
+ * never become credit on their own (section 4.2).
+ */
+const PIX_PAYMENT_DISPOSITIONS = ["applied", "late", "duplicate", "amount_mismatch"] as const;
+
+/**
+ * Every Pix received, one row per `endToEndId`, append-only. No payer data. Cash reconciliation sums
+ * it together with `pix_charge_reversals` (rule 11).
+ */
+export const pixPayments = pgTable(
+  "pix_payments",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    chargeId: uuid()
+      .notNull()
+      .references(() => pixCharges.id),
+    endToEndId: text().notNull(),
+    amountCents: integer().notNull(),
+    disposition: text({ enum: PIX_PAYMENT_DISPOSITIONS }).notNull(),
+    /** Provider time. */
+    paidAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "pix_payments_disposition_valid",
+      sql`${t.disposition} in ${PIX_PAYMENT_DISPOSITIONS}`.inlineParams(),
+    ),
+    check("pix_payments_amount_positive", sql`${t.amountCents} > 0`),
+    check("pix_payments_end_to_end_id_format", sql`${t.endToEndId} ~ '^[A-Za-z0-9]{1,64}$'`),
+    uniqueIndex("pix_payments_end_to_end_unique").on(t.endToEndId),
+    uniqueIndex("pix_payments_one_applied_per_charge")
+      .on(t.chargeId)
+      .where(sql`${t.disposition} = 'applied'`),
+    index("pix_payments_charge_idx").on(t.chargeId),
+  ],
+);
+
+const PIX_REVERSAL_REASONS = ["med", "refund"] as const;
+const PIX_REVERSAL_ORIGINS = ["webhook", "support"] as const;
+
+/** Money sent back (MED and refunds), append-only: the charge stays `paid`. No payer data. */
+export const pixChargeReversals = pgTable(
+  "pix_charge_reversals",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    chargeId: uuid()
+      .notNull()
+      .references(() => pixCharges.id),
+    /** Of the return. */
+    endToEndId: text().notNull(),
+    amountCents: integer().notNull(),
+    reason: text({ enum: PIX_REVERSAL_REASONS }).notNull(),
+    origin: text({ enum: PIX_REVERSAL_ORIGINS }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "pix_charge_reversals_reason_valid",
+      sql`${t.reason} in ${PIX_REVERSAL_REASONS}`.inlineParams(),
+    ),
+    check(
+      "pix_charge_reversals_origin_valid",
+      sql`${t.origin} in ${PIX_REVERSAL_ORIGINS}`.inlineParams(),
+    ),
+    check("pix_charge_reversals_amount_positive", sql`${t.amountCents} > 0`),
+    check(
+      "pix_charge_reversals_end_to_end_id_format",
+      sql`${t.endToEndId} ~ '^[A-Za-z0-9]{1,64}$'`,
+    ),
+    uniqueIndex("pix_charge_reversals_end_to_end_unique").on(t.endToEndId),
+    index("pix_charge_reversals_charge_idx").on(t.chargeId),
+  ],
+);
+
+/** Webhook notices already applied (idempotency); purged after 30 days by PixRecordsService. */
+export const pixWebhookEvents = pgTable(
+  "pix_webhook_events",
+  {
+    provider: text({ enum: PIX_PROVIDERS }).notNull(),
+    eventId: text().notNull(),
+    receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "pix_webhook_events_pk", columns: [t.provider, t.eventId] }),
+    check("pix_webhook_events_event_id_length", sql`length(${t.eventId}) between 1 and 128`),
+    index("pix_webhook_events_received_idx").on(t.receivedAt),
   ],
 );
 
