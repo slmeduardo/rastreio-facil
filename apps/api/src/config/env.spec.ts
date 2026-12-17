@@ -16,6 +16,7 @@ function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "c
     PORT: 3000,
     DATABASE_URL,
     TRUST_PROXY: false,
+    CORS_ORIGINS: [],
     APP_URL: "https://app.test",
     MAIL_TRANSPORT: mailTransport,
   };
@@ -102,6 +103,82 @@ describe("APP_URL", () => {
     const issues = appUrlIssues({ ...PRODUCTION, APP_URL: value });
 
     expect(issues).toEqual(["required in production, with https://"]);
+  });
+});
+
+describe("CORS_ORIGINS", () => {
+  const SAFE = { ...REQUIRED, NODE_ENV: "development" };
+  const PRODUCTION = {
+    ...REQUIRED,
+    NODE_ENV: "production",
+    THROTTLE_KEY_SECRET: SECRET_32,
+    APP_URL: "https://app.test",
+  };
+
+  /** The messages of the CORS_ORIGINS issues of `envSchema`, without the boot locks. */
+  function corsIssues(raw: Record<string, string | undefined>): string[] {
+    const result = envSchema.safeParse(raw);
+    if (result.success) return [];
+    return result.error.issues
+      .filter((issue) => issue.path.join(".") === "CORS_ORIGINS")
+      .map((issue) => issue.message);
+  }
+
+  it.each<[string, string | undefined, string[]]>([
+    ["absent", undefined, []],
+    ["empty", "", []],
+    ["only commas and spaces", " , ,, ", []],
+    [
+      "two items with spaces",
+      " http://localhost:8081 , https://a.test ",
+      ["http://localhost:8081", "https://a.test"],
+    ],
+  ])("accepts %s", (_label, value, expected) => {
+    expect(validateEnv({ ...SAFE, CORS_ORIGINS: value }).CORS_ORIGINS).toEqual(expected);
+  });
+
+  it.each([
+    ["a trailing slash", "http://x.test/", "must be an origin only"],
+    ["a path", "http://x.test/path", "must be an origin only"],
+    ["a query", "http://x.test?q", "must be an origin only"],
+    ["uppercase in the host", "https://App.test", "must be an origin only"],
+    ["the default port", "https://a.test:443", "must be an origin only"],
+    ["a lone *", "*", "must not contain *"],
+    ["* inside the host", "https://*.a.test", "must not contain *"],
+    ["null", "null", "must not be null"],
+    ["an ftp: URL", "ftp://x.test", "must use http:// or https://"],
+    ["a value that is not a URL", "not a url", "must be an origin only"],
+  ])("refuses %s, pointing to the item without echoing it", (_label, value, message) => {
+    const issues = corsIssues({ ...SAFE, CORS_ORIGINS: `http://localhost:8081,${value}` });
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain("CORS_ORIGINS item 2");
+    expect(issues[0]).toContain(message);
+    // `*` and `null` are named by the message itself; every other value must not appear.
+    if (value !== "*" && value !== "null") expect(issues.join()).not.toContain(value);
+  });
+
+  it("refuses an http:// item among https:// ones in production (rule 12)", () => {
+    const issues = corsIssues({
+      ...PRODUCTION,
+      CORS_ORIGINS: "https://a.test,http://b.test,https://c.test",
+    });
+
+    expect(issues).toEqual(["CORS_ORIGINS item 2 must use https:// in production"]);
+  });
+
+  it("accepts only https:// items in production (schema only)", () => {
+    const result = envSchema.safeParse({
+      ...PRODUCTION,
+      CORS_ORIGINS: "https://a.test,https://b.test",
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.CORS_ORIGINS).toEqual(["https://a.test", "https://b.test"]);
+  });
+
+  it("accepts http://localhost:8081 outside production", () => {
+    expect(corsIssues({ ...SAFE, CORS_ORIGINS: "http://localhost:8081" })).toEqual([]);
   });
 });
 
@@ -214,14 +291,19 @@ describe("THROTTLE_KEY_SECRET", () => {
 });
 
 describe("readBootEnv", () => {
-  it("validates the raw strings: defaults included", () => {
-    const booted = readBootEnv({ ...REQUIRED, PORT: "4000" });
+  it("validates the raw strings: defaults included, CORS_ORIGINS split into an array", () => {
+    const booted = readBootEnv({
+      ...REQUIRED,
+      PORT: "4000",
+      CORS_ORIGINS: "http://localhost:8081",
+    });
 
     expect(booted).toEqual({
       NODE_ENV: "development",
       PORT: 4000,
       DATABASE_URL,
       TRUST_PROXY: false,
+      CORS_ORIGINS: ["http://localhost:8081"],
       APP_URL: "http://localhost:8081",
       MAIL_TRANSPORT: "console",
     });

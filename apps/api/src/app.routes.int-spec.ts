@@ -18,6 +18,9 @@ const PUBLIC_ROUTES = [
   "POST /auth/email-verification/confirm",
 ];
 
+/** The preflight route of @fastify/cors (no Nest guard): skipped by the walk, but required. */
+const CORS_PREFLIGHT_ROUTE = "OPTIONS *";
+
 let testApp: TestApp;
 
 beforeAll(async () => {
@@ -42,8 +45,10 @@ function isMethod(value: string): value is Method {
 describe("access to every registered route", () => {
   it("registers routes, all with a known method", () => {
     const routes = [...new Set(testApp.routes)];
+    expect(routes).toContain(CORS_PREFLIGHT_ROUTE);
     expect(routes.length).toBeGreaterThan(PUBLIC_ROUTES.length);
     for (const route of routes) {
+      if (route === CORS_PREFLIGHT_ROUTE) continue;
       const [method = ""] = route.split(" ");
       expect(isMethod(method), route).toBe(true);
     }
