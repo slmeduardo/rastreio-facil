@@ -69,11 +69,12 @@ const DEFAULT_INJECT_IP = "127.0.0.1";
  * Isolation guard, called in the `afterAll` of the files that call throttled routes (an error thrown
  * by a globalSetup teardown does not fail `pnpm test:db`). Test files run in parallel and share the
  * attempt counters, so every request to a throttled route must use a unique IP (`inject` from
- * test/auth-fixtures.ts). A `login_ip` or `signup_ip` row for the default inject IP means a test did
- * not (every `login_email_ip` hit goes through `login_ip` first, so the IP scopes are enough).
+ * test/auth-fixtures.ts). A `login_ip`, `signup_ip` or `reset_request_ip` row for the default inject
+ * IP means a test did not (every `login_email_ip` hit goes through `login_ip` first, and every
+ * `reset_request_email` hit through `reset_request_ip`, so the IP scopes are enough).
  */
 export async function assertDefaultInjectIpUnused(db: Database): Promise<void> {
-  const keyHashes = (["login_ip", "signup_ip"] as const).map((scope) =>
+  const keyHashes = (["login_ip", "signup_ip", "reset_request_ip"] as const).map((scope) =>
     throttleKeyHash(TEST_THROTTLE_KEY_SECRET, scope, { email: "", ip: DEFAULT_INJECT_IP }),
   );
   const rows = await db

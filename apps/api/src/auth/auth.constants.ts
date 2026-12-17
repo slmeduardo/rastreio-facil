@@ -40,16 +40,53 @@ export interface ThrottleRule {
  * Attempt limits (rule 11; numbers [A CONFIRMAR], plan 0004 "Em aberto" 1). The keys are the
  * `auth_throttles_scope_valid` check list (`THROTTLE_SCOPES` in db/schema.ts; the int-spec compares
  * both). Login: only failures count for `login_ip` (a success refunds), and a success clears the
- * two email scopes. Signup: every attempt counts.
+ * two email scopes. Signup and password reset requests: every attempt counts, account or not
+ * (plan 0005, decision 9).
  */
 export const THROTTLE_RULES = {
   login_ip: { kind: "ip", limit: 50, windowMinutes: 15 },
   login_email_ip: { kind: "email_ip", limit: 10, windowMinutes: 15 },
   login_email: { kind: "email", limit: 100, windowMinutes: 60 },
   signup_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
+  reset_request_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
+  reset_request_email: { kind: "email", limit: 3, windowMinutes: 60 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;
 
 /** Expired `auth_throttles` rows are deleted at boot and then every 10 minutes. */
 export const THROTTLE_PURGE_EVERY_MS = 10 * 60_000;
+
+/**
+ * Lifetime of an `email_tokens` row per purpose ([A CONFIRMAR], plan 0005 "Em aberto" 1). The keys
+ * are the `email_tokens_purpose_valid` check list (`EMAIL_TOKEN_PURPOSES` in db/schema.ts; the
+ * int-spec compares both). `email_verification` is used by plan 0006.
+ */
+export const EMAIL_TOKEN_TTL_MINUTES = {
+  password_reset: 60,
+  email_verification: 2880,
+} as const;
+
+export type EmailTokenPurpose = keyof typeof EMAIL_TOKEN_TTL_MINUTES;
+
+/** `N` when it is an integer literal >= 1, otherwise `never`. */
+type AtLeastOne<N extends number> = `${N}` extends "0" | `-${string}` | `${string}.${string}`
+  ? never
+  : number extends N
+    ? never
+    : N;
+
+/** Compile-time guard: the argument must be an integer literal >= 1. */
+function atLeastOne<const N extends number>(value: N & AtLeastOne<N>): N {
+  return value;
+}
+
+/**
+ * Valid tokens kept per user and purpose: asking again never kills the link already in hand
+ * (decision 2 of plan 0005). Same number as the `reset_request_email` limit. At least 1 (checked by
+ * the type): `issue` keeps the newest `EMAIL_TOKEN_MAX_VALID - 1`, and Postgres refuses `limit -1`.
+ */
+export const EMAIL_TOKEN_MAX_VALID = atLeastOne(3);
+
+/** Screen of the app that opens the password reset link (plan 0009). */
+export const RESET_PASSWORD_PATH = "/reset-password";

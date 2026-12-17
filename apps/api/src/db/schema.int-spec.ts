@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
-import { THROTTLE_RULES } from "../auth/auth.constants.js";
+import { EMAIL_TOKEN_TTL_MINUTES, THROTTLE_RULES } from "../auth/auth.constants.js";
 import type { Database } from "./database.service.js";
 import * as schema from "./schema.js";
 import { resolveTestDatabaseUrl } from "./test-database.js";
@@ -174,12 +174,22 @@ describe("users", () => {
     });
   });
 
-  it("allows changing the email and the password hash (anonymization, plan 0006)", async () => {
+  it("allows changing the email and the password hash (anonymization, plan 0008)", async () => {
     await inRollback(async (tx) => {
       await tx
         .update(schema.users)
         .set({ email: "deleted@invalid", passwordHash: "invalid" })
         .where(eq(schema.users.id, DRIVER));
+    });
+  });
+
+  it("accepts a null password_changed_at", async () => {
+    await inRollback(async (tx) => {
+      const [row] = await tx
+        .select({ value: schema.users.passwordChangedAt })
+        .from(schema.users)
+        .where(eq(schema.users.id, DRIVER));
+      expect(row).toEqual({ value: null });
     });
   });
 
@@ -859,7 +869,7 @@ describe("terms acceptances", () => {
     });
   });
 
-  it("still allows a DELETE (decided by plan 0006)", async () => {
+  it("still allows a DELETE (decided by plan 0008)", async () => {
     await inRollback(async (tx) => {
       await tx
         .insert(schema.termsAcceptances)
@@ -907,7 +917,15 @@ describe("auth_throttles", () => {
   it("accepts exactly the scopes of THROTTLE_RULES (auth_throttles_scope_valid)", async () => {
     await inRollback(async (tx) => {
       const accepted: string[] = [];
-      for (const scope of ["login_ip", "login_email_ip", "login_email", "signup_ip", "login"]) {
+      for (const scope of [
+        "login_ip",
+        "login_email_ip",
+        "login_email",
+        "signup_ip",
+        "reset_request_ip",
+        "reset_request_email",
+        "login",
+      ]) {
         const values = throttle({ scope });
         if (scope in THROTTLE_RULES) {
           await tx.insert(schema.authThrottles).values(values);
@@ -919,6 +937,77 @@ describe("auth_throttles", () => {
         }
       }
       expect(accepted.sort()).toEqual(Object.keys(THROTTLE_RULES).sort());
+    });
+  });
+});
+
+describe("email_tokens", () => {
+  type EmailToken = typeof schema.emailTokens.$inferInsert;
+  const emailToken = (changes: Partial<Record<keyof EmailToken, unknown>>) =>
+    ({
+      userId: DRIVER,
+      purpose: "password_reset",
+      tokenHash: TOKEN_HASH,
+      expiresAt: sql`now() + interval '1 hour'`,
+      ...changes,
+    }) as EmailToken;
+
+  it.each([
+    ["the raw 43-character token", "A".repeat(43)],
+    ["uppercase hex", "A".repeat(64)],
+  ])("rejects %s as token_hash (email_tokens_token_hash_format)", async (_label, tokenHash) => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "email_tokens_token_hash_format", (sp) =>
+        sp.insert(schema.emailTokens).values(emailToken({ tokenHash })),
+      );
+    });
+  });
+
+  it("accepts exactly the purposes of EMAIL_TOKEN_TTL_MINUTES (email_tokens_purpose_valid)", async () => {
+    await inRollback(async (tx) => {
+      const accepted: string[] = [];
+      for (const [i, purpose] of ["password_reset", "email_verification", "reset"].entries()) {
+        const values = emailToken({ purpose, tokenHash: String(i).repeat(64) });
+        if (purpose in EMAIL_TOKEN_TTL_MINUTES) {
+          await tx.insert(schema.emailTokens).values(values);
+          accepted.push(purpose);
+        } else {
+          await expectViolation(tx, "email_tokens_purpose_valid", (sp) =>
+            sp.insert(schema.emailTokens).values(values),
+          );
+        }
+      }
+      expect(accepted.sort()).toEqual(Object.keys(EMAIL_TOKEN_TTL_MINUTES).sort());
+    });
+  });
+
+  it("rejects a deadline in the past (email_tokens_expires_after_created)", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "email_tokens_expires_after_created", (sp) =>
+        sp
+          .insert(schema.emailTokens)
+          .values(emailToken({ expiresAt: sql`now() - interval '1 minute'` })),
+      );
+    });
+  });
+
+  it("accepts several tokens of the same user and purpose", async () => {
+    await inRollback(async (tx) => {
+      await tx
+        .insert(schema.emailTokens)
+        .values([
+          emailToken({ tokenHash: "a".repeat(64) }),
+          emailToken({ tokenHash: "b".repeat(64) }),
+        ]);
+    });
+  });
+
+  it("rejects a repeated token_hash, even for another user (email_tokens_token_hash_unique)", async () => {
+    await inRollback(async (tx) => {
+      await tx.insert(schema.emailTokens).values(emailToken({}));
+      await expectViolation(tx, "email_tokens_token_hash_unique", (sp) =>
+        sp.insert(schema.emailTokens).values(emailToken({ userId: SHIPPER })),
+      );
     });
   });
 });

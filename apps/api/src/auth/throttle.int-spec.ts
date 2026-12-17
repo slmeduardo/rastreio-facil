@@ -112,6 +112,35 @@ describe("hit", () => {
   });
 });
 
+describe("hitAll", () => {
+  const SCOPES = ["login_ip", "login_email_ip", "login_email"] as const;
+
+  it("takes one attempt in every scope when none is blocked", async () => {
+    const subject = newSubject();
+
+    await throttle.hitAll(SCOPES, subject);
+
+    for (const scope of SCOPES) {
+      expect((await throttleRow(testApp.db, scope, subject))?.attempts, scope).toBe(1);
+    }
+  });
+
+  it("stops at a blocked scope, gives the earlier ones back and leaves the later ones alone", async () => {
+    const subject = newSubject();
+    await seedThrottle(testApp.db, "login_ip", subject, 2);
+    await seedThrottle(testApp.db, "login_email_ip", subject, THROTTLE_RULES.login_email_ip.limit);
+
+    const error: unknown = await throttle.hitAll(SCOPES, subject).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(TooManyAttemptsException);
+    expect((await throttleRow(testApp.db, "login_ip", subject))?.attempts).toBe(2);
+    expect(await throttleRow(testApp.db, "login_email", subject)).toBeUndefined();
+  });
+});
+
 describe("refund", () => {
   it("takes one attempt back", async () => {
     const subject = newSubject();

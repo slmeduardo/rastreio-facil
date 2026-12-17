@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   CURRENT_TERMS_VERSION,
   emailSchema,
+  emailTokenSchema,
   loginRequestSchema,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
+  passwordResetConfirmSchema,
+  passwordResetRequestSchema,
   passwordSchema,
   signupRequestSchema,
   userRoleSchema,
@@ -94,5 +97,38 @@ describe("signupRequestSchema", () => {
     ["a terms version of 33 characters", { ...valid, acceptedTermsVersion: "x".repeat(33) }],
   ])("rejects %s", (_label, body) => {
     expect(signupRequestSchema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe("emailTokenSchema", () => {
+  it.each([
+    ["43 base64url characters", `${"A".repeat(20)}az09-_${"b".repeat(17)}`, true],
+    ["42 characters", "a".repeat(42), false],
+    ["44 characters", "a".repeat(44), false],
+    ["a +", `${"a".repeat(42)}+`, false],
+    ["a /", `${"a".repeat(42)}/`, false],
+    ["a =", `${"a".repeat(42)}=`, false],
+  ])("%s accepted: %s", (_label, token, accepted) => {
+    expect(emailTokenSchema.safeParse(token).success).toBe(accepted);
+  });
+});
+
+describe("passwordResetRequestSchema", () => {
+  it("normalizes the email like the signup", () => {
+    expect(passwordResetRequestSchema.parse({ email: " Ana@Example.COM " })).toEqual({
+      email: "ana@example.com",
+    });
+  });
+});
+
+describe("passwordResetConfirmSchema", () => {
+  const token = "a".repeat(43);
+
+  it.each([
+    [PASSWORD_MIN_LENGTH - 1, false],
+    [PASSWORD_MIN_LENGTH, true],
+  ])("password of %i characters accepted: %s (signup rules)", (length, accepted) => {
+    const body = { token, password: "x".repeat(length) };
+    expect(passwordResetConfirmSchema.safeParse(body).success).toBe(accepted);
   });
 });

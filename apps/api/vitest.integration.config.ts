@@ -13,6 +13,8 @@ export default defineConfig({
       NODE_ENV: "test",
       DATABASE_URL: resolveTestDatabaseUrl(),
       THROTTLE_KEY_SECRET: TEST_THROTTLE_KEY_SECRET,
+      // Emails stay in the process (MemoryMailer); APP_URL keeps its default (http://localhost:8081).
+      MAIL_TRANSPORT: "memory",
     },
   },
 });
