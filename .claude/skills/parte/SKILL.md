@@ -45,6 +45,8 @@ Status `em execução`. Branch a partir da `main`, ou da parte anterior enquanto
 mergeada. Instale as dependências aprovadas. O `backend` escreve em `packages/shared` os contratos que a spec
 fixou, antes de qualquer outra tarefa. Commit.
 
+Antes do primeiro código, capture o "antes" das telas que a parte muda (skill `/pr`, passo 1).
+
 ## 4. Executar cada etapa
 
 1. `test-engineer` escreve os testes dos critérios da etapa.
@@ -64,7 +66,7 @@ Encerre o que você subiu. O que só dá para ver em aparelho vai para "Not veri
 ## 6. Entregar
 
 Spec `entregue`, linha em Feito no ROADMAP, entrada no `CHANGELOG.md`, documentos de `docs/architecture/`
-atualizados e `pnpm check` verde. Push e PR com o template.
+atualizados. Depois siga a skill `/pr`: testes, o "depois" de cada critério visível e o PR, sem perguntar.
 
 **Portão 2:** relatório curto com o link do PR, o que foi verificado, o que não foi e o que depende do dono.
 Nunca faça merge.

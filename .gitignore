@@ -8,6 +8,10 @@ dist
 .env.*
 !.env.example
 *.log
+
+# Screenshots and videos for the pull request (skill /pr)
+.evidence
+
 .DS_Store
 ios
 android
