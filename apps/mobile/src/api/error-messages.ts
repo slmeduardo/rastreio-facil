@@ -76,6 +76,12 @@ function defaultMessage(code: ApiErrorCode): string {
       return "O serviço está ocupado. Tente de novo em alguns segundos.";
     case "active_load":
       return "Você tem uma carga em andamento.";
+    case "pix_unavailable":
+      return "Não foi possível gerar o Pix agora. Tente de novo em alguns instantes.";
+    case "quote_changed":
+      return "O valor mudou. Confira o novo total antes de continuar.";
+    case "too_many_pending_loads":
+      return "Você já tem cargas aguardando pagamento. Pague ou espere o Pix vencer.";
     case "not_found":
     case "payload_too_large":
     case "bad_request":

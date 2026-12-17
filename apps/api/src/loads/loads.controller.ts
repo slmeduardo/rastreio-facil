@@ -1,0 +1,76 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Res,
+} from "@nestjs/common";
+import {
+  type ApiError,
+  type CreateLoadRequest,
+  createLoadRequestSchema,
+  type Load,
+  type LoadList,
+  type LoadQuote,
+} from "@rastreio/shared";
+import { Roles } from "../auth/access.decorators.js";
+import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
+import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { LoadPaymentsService } from "./load-payments.service.js";
+import { LoadsService } from "./loads.service.js";
+
+const loadIdPipe = new ParseUUIDPipe({
+  exceptionFactory: () => {
+    const body: ApiError = { code: "not_found" };
+    return new NotFoundException(body);
+  },
+});
+
+/** The loads of the logged-in shipper. */
+@Controller("loads")
+@Roles("shipper")
+export class LoadsController {
+  constructor(
+    private readonly loads: LoadsService,
+    private readonly payments: LoadPaymentsService,
+  ) {}
+
+  /** What the app shows before the shipper pays. */
+  @Get("quote")
+  @Header("Cache-Control", "no-store")
+  quote(@CurrentAuth() auth: AuthContext): Promise<LoadQuote> {
+    return this.payments.quote(auth.user.id);
+  }
+
+  /**
+   * `201`, or `200` for a repeated `requestId`. `409 quote_changed`, `409 too_many_pending_loads`,
+   * `503 pix_unavailable`.
+   */
+  @Post()
+  @Header("Cache-Control", "no-store")
+  async create(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(createLoadRequestSchema)) body: CreateLoadRequest,
+    @Res({ passthrough: true }) reply: { status(code: number): unknown },
+  ): Promise<Load> {
+    const { loadId, created } = await this.payments.create(auth.user.id, body);
+    reply.status(created ? 201 : 200);
+    return this.loads.get(auth.user.id, loadId);
+  }
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  async list(@CurrentAuth() auth: AuthContext): Promise<LoadList> {
+    return { loads: await this.loads.list(auth.user.id) };
+  }
+
+  @Get(":id")
+  @Header("Cache-Control", "no-store")
+  get(@CurrentAuth() auth: AuthContext, @Param("id", loadIdPipe) id: string): Promise<Load> {
+    return this.loads.get(auth.user.id, id);
+  }
+}

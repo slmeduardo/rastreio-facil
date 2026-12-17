@@ -5,8 +5,8 @@ import type { Database } from "../db/database.service.js";
 import { loads, pixCharges, shipperCreditEntries } from "../db/schema.js";
 
 /**
- * Test-only: never import from production code. No route writes loads or money yet (plans 0021
- * and 0025); until then tests write the tables here, in the order the database guards require.
+ * Test-only: never import from production code. Writes states that no route reaches yet, straight in
+ * the tables and in the order the database guards require.
  */
 
 type LoadStatus = typeof loads.$inferSelect.status;

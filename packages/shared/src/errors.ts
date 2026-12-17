@@ -20,6 +20,9 @@ export const API_ERROR_CODES = [
   "service_unavailable",
   "internal_error",
   "active_load",
+  "pix_unavailable",
+  "quote_changed",
+  "too_many_pending_loads",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

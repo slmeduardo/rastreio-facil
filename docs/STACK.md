@@ -390,8 +390,14 @@ Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
 
 ## Pagamentos
 
-Desenho completo e decisões em `docs/plans/0019-payments-foundation.md`. Hoje existem o banco (0019) e a porta (0020):
-nenhuma rota cria carga nem cobrança.
+Desenho completo e decisões em `docs/plans/0019-payments-foundation.md`. Hoje existem o banco (0019), a porta (0020)
+e as rotas de carga (0021).
+
+- **Rotas** (só embarcador): `GET /loads/quote`, `POST /loads`, `GET /loads` (100 mais recentes) e
+  `GET /loads/:id`. `POST /loads` é idempotente por `requestId`; no máximo 3 cargas aguardando pagamento
+  `[A CONFIRMAR]`; provedor fora do ar desfaz a carga (`503 pix_unavailable`), que some das listas.
+- **Expiração:** a cada 60 s, 5 min de carência após o prazo `[A CONFIRMAR]`; devolve o crédito usado.
+  O banco só deixa expirar carga ainda não paga (`drizzle/0011_loads_expiry_guard.sql`).
 
 - **Tabelas:** `pix_charges` (uma cobrança por carga: `base_cents` + `fee_cents` = `total_cents`, sem
   dado do pagador), `shipper_credit_entries` (livro do crédito, só de inclusão) e
@@ -421,8 +427,7 @@ nenhuma rota cria carga nem cobrança.
 - **Porta `PixProvider`** (0020): a taxa fica atrás dela e `quoteLoad` calcula em centavos inteiros.
   `PIX_PROVIDER` é obrigatório; `fake` (único hoje, nenhum dinheiro circula) exige `NODE_ENV`
   `development`/`test` escrito no ambiente e banco local, e produção o recusa.
-- **Próximos planos:** 0021, rotas de carga e expiração do Pix, sem chamada de rede
-  com transação aberta; 0022, webhook assinado e idempotente, que só avisa (a API confirma no
+- **Próximos planos:** 0022, webhook assinado e idempotente, que só avisa (a API confirma no
   provedor); Pix atrasado ou duplicado vai para o suporte, e estorno vira linha própria (`paid` é
   final).
 
@@ -921,7 +926,8 @@ apps/api/src
                   guarda global e marcas de acesso
   common/         filtro de erros, pipe do Zod, leitura de erros do banco e semáforo
   config/         validação do env
-  payments/       dinheiro: conferência do crédito (porta PixProvider e serviços nos planos 0020-0022)
+  loads/          rotas de carga, pagamento e expiração do Pix
+  payments/       dinheiro: porta PixProvider, cobranças Pix, crédito e sua conferência
   mail/           interface Mailer e transportes de dev/teste (console, memória); link do app
   db/             conexão (DatabaseService), schema e seus testes de integração
   health/         um módulo Nest por domínio

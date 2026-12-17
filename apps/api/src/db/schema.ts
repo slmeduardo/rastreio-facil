@@ -25,7 +25,8 @@ import {
  * `terms_acceptances` in drizzle/0003_accounts_guards.sql; the account deletion guards
  * (`users_deleted_final` and `assert_user_active` on `sessions` and `email_tokens`) in
  * drizzle/0008_account_deletion_guards.sql; the money guards (`pix_charges`, `shipper_credit_*` and
- * the payment checks of `loads`) in drizzle/0010_payments_guards.sql.
+ * the payment checks of `loads`) in drizzle/0010_payments_guards.sql; `loads_expiry_requires_unpaid` in
+ * drizzle/0011_loads_expiry_guard.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */

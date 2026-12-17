@@ -7,6 +7,7 @@ import { SafeExceptionFilter } from "./common/safe-exception.filter.js";
 import { validateEnv } from "./config/env.js";
 import { DatabaseModule } from "./db/database.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { LoadsModule } from "./loads/loads.module.js";
 import { PaymentsModule } from "./payments/payments.module.js";
 
 /** Root module: infrastructure first, then one module per business domain. */
@@ -19,6 +20,7 @@ import { PaymentsModule } from "./payments/payments.module.js";
     HealthModule,
     AuthModule,
     PaymentsModule,
+    LoadsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: SessionGuard },
