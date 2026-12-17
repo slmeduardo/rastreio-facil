@@ -61,6 +61,9 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0034](0034-acceptance-criteria-in-ci.md)        | Critérios de aceite conferidos na CI                        | 2026-12-17 |
 | [0035](0035-one-branch-per-part.md)              | Fechar a pilha de PRs e usar uma branch por parte           | 2026-12-17 |
 | [0045](0045-opus-plans-opencode-writes.md)       | Opus planeja e revisa, OpenCode escreve o código            | 2026-12-17 |
+| [0046](0046-tracking-cadence.md)                 | Um ponto a cada 5 min em movimento e 10 min parado          | 2026-12-17 |
+| [0047](0047-moving-time-from-distance.md)        | Limitar o tempo em movimento pela distância                 | 2026-12-17 |
+| [0048](0048-seven-day-tracking-limit.md)         | Rastreio de até 7 dias                                      | 2026-12-17 |
 
 ## Substituídas
 
