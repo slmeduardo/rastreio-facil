@@ -14,7 +14,7 @@ import { and, count, eq, isNull, lte, sql } from "drizzle-orm";
 import { BATCH_SIZE, drainInBatches } from "../common/drain-in-batches.js";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
-import { loadCodes, loads, pixCharges, users } from "../db/schema.js";
+import { loadCodes, loads, pixChargeReversals, pixCharges, users } from "../db/schema.js";
 import { PixChargesService } from "../payments/pix-charges.service.js";
 import { PixProviderRejectedError, PixProviderUnavailableError } from "../payments/pix-errors.js";
 import {
@@ -48,6 +48,21 @@ export interface CreatedLoad {
 }
 
 /** Everything that changes a load together with its money (rules 4.2, 4.3 and 5.1). */
+/**
+ * A `paid` load with no code left to use: its code ran out, or a second driver gave up (rule 5.6)
+ * and the validity of the last code passed. A returned Pix without an active code is for support.
+ */
+const codeRanOut = sql`${loads.status} = 'paid'
+  and exists (select 1 from ${loadCodes} c where c.load_id = ${loads.id} and c.expires_at <= now())
+  and not exists (select 1 from ${loadCodes} c where c.load_id = ${loads.id} and c.expires_at > now())
+  and (
+    exists (select 1 from ${loadCodes} c where c.load_id = ${loads.id} and c.status = 'active')
+    or not exists (
+      select 1 from ${pixCharges} p join ${pixChargeReversals} r on r.charge_id = p.id
+      where p.load_id = ${loads.id}
+    )
+  )`;
+
 @Injectable()
 export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger(LoadPaymentsService.name);
@@ -187,18 +202,12 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
    * no credit: only its code expires and the load goes to support.
    */
   async expireUnusedCodes(): Promise<void> {
-    const due = and(
-      eq(loads.status, "paid"),
-      eq(loadCodes.status, "active"),
-      lte(loadCodes.expiresAt, sql`now()`),
-    );
     await drainInBatches(
       () =>
         this.database.db
           .select({ id: loads.id, shipperId: loads.shipperId })
           .from(loads)
-          .innerJoin(loadCodes, eq(loadCodes.loadId, loads.id))
-          .where(due)
+          .where(codeRanOut)
           .limit(BATCH_SIZE),
       ({ id, shipperId }) => this.expireCode(shipperId, id),
       this.logger,
@@ -212,10 +221,10 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
       const [load] = await tx
         .select({ priceCents: loads.priceCents })
         .from(loads)
-        .where(and(eq(loads.id, loadId), eq(loads.status, "paid")))
+        .where(and(eq(loads.id, loadId), codeRanOut))
         .for("update");
       if (!load) return false;
-      const expired = await tx
+      await tx
         .update(loadCodes)
         .set({ status: "expired" })
         .where(
@@ -224,9 +233,7 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
             eq(loadCodes.status, "active"),
             lte(loadCodes.expiresAt, sql`now()`),
           ),
-        )
-        .returning({ id: loadCodes.id });
-      if (expired.length === 0) return false;
+        );
       if (await this.records.wasReturned(tx, loadId)) return true;
       await tx
         .update(loads)

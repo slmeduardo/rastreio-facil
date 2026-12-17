@@ -34,7 +34,8 @@ const HINT: Partial<Record<Load["status"], string>> = {
 /** Where the load is and what happens next. */
 export function LoadProgress({ load }: { load: Load }) {
   const done = doneSteps(load);
-  const hint = load.shipperClosedAt === undefined ? HINT[load.status] : undefined;
+  const codeless = load.status === "paid" && load.code === null;
+  const hint = load.shipperClosedAt === undefined && !codeless ? HINT[load.status] : undefined;
   return (
     <View style={{ gap: spacing.sm }}>
       {done === null ? null : (

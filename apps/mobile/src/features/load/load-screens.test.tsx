@@ -149,3 +149,24 @@ describe("delivery receipt", () => {
     expect(screen.getByLabelText("Foto do canhoto")).toBeOnTheScreen();
   });
 });
+
+describe("releasing the driver", () => {
+  it("asks for confirmation and then shows the new code", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    const linked: Load = { ...LOAD, status: "linked", pix: null, canReleaseDriver: true };
+    const released: Load = { ...LOAD, status: "paid", pix: null, code: "ZZZZZZZZ2345" };
+    http.script(
+      `GET /loads/${LOAD.id}`,
+      { status: 200, body: linked },
+      { status: 200, body: released },
+    );
+    http.script(`POST /loads/${LOAD.id}/release-driver`, { status: 200, body: released });
+    await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
+
+    await press("Liberar motorista");
+    expect(http.callsTo(`POST /loads/${LOAD.id}/release-driver`)).toHaveLength(0);
+    await press("Confirmar liberação");
+
+    expect(screen.getByText("ZZZZ-ZZZZ-2345")).toBeOnTheScreen();
+  });
+});

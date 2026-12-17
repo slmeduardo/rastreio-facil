@@ -6,6 +6,7 @@ import type { ApiClient, RequestScope } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
 import { Card } from "@/components/card";
+import { ConfirmAction } from "@/components/confirm-action";
 import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
 import { LinkButton } from "@/components/link-button";
@@ -53,6 +54,7 @@ export function LoadScreen() {
   const cancellation = useSubmit<Load>();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const closing = useSubmit<Load>();
+  const releasing = useSubmit<Load>();
   const [confirmingClose, setConfirmingClose] = useState(false);
 
   async function close(): Promise<void> {
@@ -64,6 +66,17 @@ export function LoadScreen() {
     if (result !== null) {
       setConfirmingClose(false);
       reload();
+    }
+  }
+
+  async function release(): Promise<void> {
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    const result = await releasing.submit(() => loadApi.releaseDriver(api, scope, id));
+    if (result !== null) {
+      reload(); // also after a refusal: the load changed under the screen
     }
   }
 
@@ -90,7 +103,8 @@ export function LoadScreen() {
     }
   }
 
-  const failure = closing.error ?? cancellation.error ?? simulation.error ?? error;
+  const failure =
+    releasing.error ?? closing.error ?? cancellation.error ?? simulation.error ?? error;
   const line = [type.body, { color: colors.label }];
 
   return (
@@ -109,6 +123,22 @@ export function LoadScreen() {
             <PixPayment pix={load.pix} />
           ) : null}
           {load.code === null ? null : <LoadCode code={load.code} />}
+          {load.status === "paid" && load.code === null ? (
+            <Text style={line}>
+              Sem código disponível: não há mais troca de motorista. Cancele a carga para receber o
+              valor em crédito.
+            </Text>
+          ) : null}
+          {load.canReleaseDriver ? (
+            <ConfirmAction
+              label="Liberar motorista"
+              consequences="O motorista sai da carga e um novo código é gerado. Só há uma troca por carga."
+              confirmLabel="Confirmar liberação"
+              busy={releasing.busy}
+              disabled={releasing.coolingDown}
+              onConfirm={() => void release()}
+            />
+          ) : null}
           {load.receiptTakenAt === undefined ? null : (
             <ReceiptView loadId={load.id} takenAt={load.receiptTakenAt} />
           )}

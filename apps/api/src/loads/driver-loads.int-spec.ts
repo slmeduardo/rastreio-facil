@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { CODE_ALPHABET, type DriverActiveLoad, type Load, RULES } from "@rastreio/shared";
-import { eq } from "drizzle-orm";
+import {
+  CODE_ALPHABET,
+  CURRENT_TRACKING_CONSENT_VERSION,
+  type DriverActiveLoad,
+  type Load,
+  RULES,
+} from "@rastreio/shared";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { pixChargeReversals, pixCharges, shipperCreditEntries } from "../db/schema.js";
+import { loadCodes, pixChargeReversals, pixCharges, shipperCreditEntries } from "../db/schema.js";
 import { findCreditBalanceMismatches } from "../payments/credit-reconciliation.js";
 import { ShipperCreditService } from "../payments/shipper-credit.service.js";
 import {
@@ -14,6 +20,8 @@ import {
 } from "../test/auth-fixtures.js";
 import { insertCreditEntry } from "../test/load-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
+import { DriverSwapService } from "./driver-swap.service.js";
+import { LoadPaymentsService } from "./load-payments.service.js";
 
 let testApp: TestApp;
 
@@ -217,5 +225,71 @@ describe("deleting an account with credit (rule 3)", () => {
       kind: "account_deleted_forfeit",
       amount: -RULES.LOAD_PRICE_CENTS,
     });
+  });
+});
+
+describe("driver swap (rule 5.6)", () => {
+  const release = (token: string, id: string) => call(token, "POST", `/loads/${id}/release-driver`);
+  const withdraw = (token: string, id: string) =>
+    call(token, "POST", `/driver/loads/${id}/withdraw`);
+  const read = async (token: string, id: string) =>
+    (await call(token, "GET", `/loads/${id}`)).json<Load>();
+  const run = () => testApp.app.get(LoadPaymentsService).expireUnusedCodes();
+
+  it("swaps once with a new code, then leaves the load codeless until it expires", async () => {
+    const { shipper, load, code } = await paidLoad();
+    const id = load.id;
+    const first = await newUser("driver");
+    const second = await newUser("driver");
+    expect((await link(first.token, code)).statusCode).toBe(200);
+    expectApiError(await release((await newUser("shipper")).token, id), 404, "not_found");
+    expectApiError(await withdraw(second.token, id), 404, "not_found");
+
+    expect((await release(shipper.token, id)).statusCode).toBe(200);
+    expect((await release(shipper.token, id)).statusCode).toBe(200);
+    const swapped = await read(shipper.token, id);
+    expect(swapped).toMatchObject({ status: "paid" });
+    expect(swapped.code).not.toBe(code);
+    expect(await activeOf(first.token)).toBeNull();
+    expectApiError(await link(first.token, code), 404, "invalid_code");
+
+    expect((await link(second.token, swapped.code ?? "")).statusCode).toBe(200);
+    expect((await read(shipper.token, id)).canReleaseDriver).toBeUndefined();
+    expectApiError(await release(shipper.token, id), 409, "swap_not_allowed");
+    expect((await withdraw(second.token, id)).statusCode).toBe(200);
+    expect(await read(shipper.token, id)).toMatchObject({ status: "paid", code: null });
+
+    await run();
+    expect(await read(shipper.token, id)).toMatchObject({ status: "paid" });
+    await testApp.db
+      .update(loadCodes)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(loadCodes.loadId, id));
+    await run();
+    expect(await read(shipper.token, id)).toMatchObject({ outcome: "code_expired" });
+    expect(await balance(shipper.user.id)).toBe(RULES.LOAD_PRICE_CENTS);
+  });
+
+  it("releases a driver who never started tracking, and refuses once tracked", async () => {
+    const { shipper, load, code } = await paidLoad();
+    const id = load.id;
+    const driver = await newUser("driver");
+    await link(driver.token, code);
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update load_codes set used_at = now() - interval '8 days' where load_id = ${id}`,
+      );
+    });
+    await testApp.app.get(DriverSwapService).releaseIdle();
+    expect(await activeOf(driver.token)).toBeNull();
+    const swapped = await read(shipper.token, id);
+
+    await link(driver.token, swapped.code ?? "");
+    await call(driver.token, "POST", `/driver/loads/${id}/tracking`, {
+      consentVersion: CURRENT_TRACKING_CONSENT_VERSION,
+    });
+    expectApiError(await withdraw(driver.token, id), 409, "swap_not_allowed");
+    expectApiError(await release(shipper.token, id), 409, "swap_not_allowed");
   });
 });

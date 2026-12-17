@@ -90,6 +90,7 @@ export class LoadsService {
       ...(load.status === "closed" &&
         receiptTakenAt && { receiptTakenAt: receiptTakenAt.toISOString() }),
       code: load.status === "paid" ? code : null,
+      ...(load.status === "linked" && load.driverSwaps === 0 && { canReleaseDriver: true }),
       pix:
         charge === null || charge.status === "failed"
           ? null

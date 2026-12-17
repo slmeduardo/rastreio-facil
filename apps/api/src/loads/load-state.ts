@@ -19,6 +19,11 @@ export async function markLoadPaid(tx: DbExecutor, loadId: string): Promise<void
     .where(and(eq(loads.id, loadId), eq(loads.status, "awaiting_payment")))
     .returning({ id: loads.id });
   if (rows.length === 0) throw new Error("load is not awaiting payment");
+  await issueLoadCode(tx, loadId);
+}
+
+/** The caller holds the load row and has left no other active code. */
+export async function issueLoadCode(tx: DbExecutor, loadId: string): Promise<void> {
   await tx.insert(loadCodes).values({
     loadId,
     code: generateLoadCode(),
