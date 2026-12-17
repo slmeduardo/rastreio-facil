@@ -19,6 +19,9 @@ jest.mock("expo-secure-store", () => ({ AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 42 
 const LOCAL_DATA_SOURCES: Record<string, readonly string[]> = {
   "features/auth/session-storage.ts": ["session", "account-owner"],
   "features/auth/session-storage.web.ts": ["session", "account-owner"],
+  "features/tracking/tracking-store.ts": ["tracking-queue"],
+  "features/tracking/location-updates.ts": ["tracking-task", "tracking-queue"],
+  "features/tracking/location-task.ts": ["tracking-task", "tracking-queue"],
 };
 
 const EXCEPTIONS: Record<string, string> = {
@@ -33,6 +36,8 @@ const EXCEPTIONS: Record<string, string> = {
 const ADOPTION_REVIEWED_CLEANERS: Record<string, string> = {
   session: "written by the other tab that signed in",
   "account-owner": "written by the tab that signed in, before the session",
+  "tracking-task": "native only: the web, the only place with tabs, never collects location",
+  "tracking-queue": "native only: the web, the only place with tabs, keeps no points",
 };
 
 const STORAGE_MODULE =

@@ -58,9 +58,14 @@ const config: ExpoConfig = {
       {
         isAndroidBackgroundLocationEnabled: true,
         locationAlwaysAndWhenInUsePermission:
-          "O Rastreio Fácil usa sua localização durante a carga para que o embarcador acompanhe a entrega.",
+          "O Rastreio Fácil usa sua localização, também em segundo plano, só depois que você iniciar o rastreio de uma carga, para o embarcador acompanhar a entrega.",
+        locationAlwaysPermission:
+          "O Rastreio Fácil usa sua localização em segundo plano só durante o rastreio de uma carga.",
         locationWhenInUsePermission:
-          "O Rastreio Fácil usa sua localização para encontrar o ponto de coleta.",
+          "O Rastreio Fácil usa sua localização só depois que você iniciar o rastreio de uma carga.",
+        // Not used: without these the plugin writes English strings.
+        locationFullAccuracyPermission: false,
+        motionUsagePermission: false,
       },
     ],
     [
