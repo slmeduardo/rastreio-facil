@@ -23,6 +23,7 @@ import {
 import { Roles } from "../auth/access.decorators.js";
 import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { DriverSwapService } from "./driver-swap.service.js";
 import { LoadClosingService } from "./load-closing.service.js";
 import { LoadPaymentsService } from "./load-payments.service.js";
 import { LoadsService } from "./loads.service.js";
@@ -44,6 +45,7 @@ export class LoadsController {
     private readonly payments: LoadPaymentsService,
     private readonly tracking: TrackingService,
     private readonly closing: LoadClosingService,
+    private readonly swaps: DriverSwapService,
   ) {}
 
   /** What the app shows before the shipper pays. */
@@ -113,6 +115,18 @@ export class LoadsController {
     @Param("id", loadIdPipe) id: string,
   ): Promise<Load> {
     await this.closing.byShipper(auth.user.id, id);
+    return this.loads.get(auth.user.id, id);
+  }
+
+  /** `404` for another account's load, `409 swap_not_allowed`. */
+  @Post(":id/release-driver")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async releaseDriver(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+  ): Promise<Load> {
+    await this.swaps.byShipper(auth.user.id, id);
     return this.loads.get(auth.user.id, id);
   }
 

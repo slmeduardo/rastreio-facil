@@ -10,6 +10,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
+import { ConfirmAction } from "@/components/confirm-action";
 import { FormAlert } from "@/components/form-alert";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
@@ -31,7 +32,7 @@ export function DriverLoad() {
   return (
     <View style={{ gap: spacing.md }}>
       {data?.load ? (
-        <ActiveLoad load={data.load} />
+        <ActiveLoad load={data.load} onLeft={reload} />
       ) : (
         <Text style={[type.title, { color: colors.label }]}>
           Conclua a carga e receba {formatCents(RULES.DRIVER_REWARD_CENTS)}
@@ -48,7 +49,21 @@ export function DriverLoad() {
   );
 }
 
-function ActiveLoad({ load }: { load: DriverLoadData }) {
+function ActiveLoad({ load, onLeft }: { load: DriverLoadData; onLeft(): void }) {
+  const { api, accountScope } = useAuth();
+  const leaving = useSubmit<DriverActiveLoad>();
+
+  async function leave(): Promise<void> {
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    const result = await leaving.submit(() => loadApi.withdrawFromLoad(api, scope, load.id));
+    if (result !== null) {
+      onLeft();
+    }
+  }
+
   const line = [type.body, { color: colors.label }];
   return (
     <>
@@ -64,6 +79,19 @@ function ActiveLoad({ load }: { load: DriverLoadData }) {
       </Text>
       <Text style={line}>Coleta: {load.pickup.address}</Text>
       <Text style={line}>Entrega: {load.dropoff.address}</Text>
+      {load.status !== "linked" ? null : (
+        <ConfirmAction
+          label="Desistir da carga"
+          consequences="Você sai desta carga e não recebe nada por ela."
+          confirmLabel="Confirmar desistência"
+          busy={leaving.busy}
+          disabled={leaving.coolingDown}
+          onConfirm={() => void leave()}
+        />
+      )}
+      <FormAlert
+        message={leaving.error === null ? null : messageForSignedInAction(leaving.error)}
+      />
     </>
   );
 }

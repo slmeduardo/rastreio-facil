@@ -233,6 +233,34 @@ export function getLoadTracking(
   });
 }
 
+/** Releases the linked driver (rule 5.6). */
+export function releaseDriver(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<Load>> {
+  return api.request({
+    method: "POST",
+    path: `/loads/${encodeURIComponent(id)}/release-driver`,
+    response: loadSchema,
+    ...inScope(scope),
+  });
+}
+
+/** The driver gives up a load not tracked yet (rule 5.6). */
+export function withdrawFromLoad(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<DriverActiveLoad>> {
+  return api.request({
+    method: "POST",
+    path: `/driver/loads/${encodeURIComponent(id)}/withdraw`,
+    response: driverActiveLoadSchema,
+    ...inScope(scope),
+  });
+}
+
 /** Closes the load (section 6.4). */
 export function sendReceipt(
   api: ApiClient,

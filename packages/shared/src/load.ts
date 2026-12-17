@@ -45,6 +45,8 @@ export const loadSchema = z.object({
   receiptTakenAt: z.string().optional(),
   /** The code for the driver (section 5.2): only while the load is paid and the code is valid. */
   code: z.string().nullable(),
+  /** Present while the shipper may still release the linked driver (rule 5.6). */
+  canReleaseDriver: z.boolean().optional(),
   /** Null when the credit covered the whole price. */
   pix: z
     .object({

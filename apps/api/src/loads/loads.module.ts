@@ -5,6 +5,7 @@ import type { Env } from "../config/env.js";
 import { PaymentsModule } from "../payments/payments.module.js";
 import { DriverLoadController } from "./driver-load.controller.js";
 import { DriverLoadsService } from "./driver-loads.service.js";
+import { DriverSwapService } from "./driver-swap.service.js";
 import { DriverTrackingController } from "./driver-tracking.controller.js";
 import { LoadClosingService } from "./load-closing.service.js";
 import { LoadPaymentsController } from "./load-payments.controller.js";
@@ -30,6 +31,7 @@ import { TrackingService } from "./tracking.service.js";
     DriverLoadsService,
     TrackingService,
     LoadClosingService,
+    DriverSwapService,
     RouteSummaryService,
     {
       provide: ReceiptStorage,

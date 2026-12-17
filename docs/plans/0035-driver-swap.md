@@ -1,6 +1,6 @@
 # 0035 — Trocar de motorista
 
-- **Status:** rascunho
+- **Status:** implementado
 - **Branch:** feat/driver-swap
 - **Regras:** 5.2, 5.6, 8
 
@@ -23,10 +23,11 @@ com código novo. Só uma troca por carga.
 - Corrida entre desistir e iniciar o rastreio; repetir o pedido não faz segunda troca.
 - Nenhum dinheiro se move; conferir que o prêmio vai só ao motorista que concluir.
 
-## Decisões abertas
+## Decisões
 
-- Validade do código novo: proposta de 30 dias a partir da troca.
-- Segundo motorista também desiste: a carga volta a "paga" sem código, só para cancelar?
+- O código novo vale 30 dias a partir da troca.
+- Se o segundo motorista desistir, a carga volta a "paga" sem código: o embarcador cancela, ou ela
+  vira crédito quando vencer a validade do último código.
 
 ## Fora de escopo
 

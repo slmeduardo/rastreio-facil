@@ -88,6 +88,8 @@ function defaultMessage(code: ApiErrorCode): string {
       return "Você já tem uma carga em andamento.";
     case "load_not_cancellable":
       return "Esta carga não pode mais ser cancelada. Se precisar, fale com o suporte.";
+    case "swap_not_allowed":
+      return "Não é mais possível trocar o motorista desta carga.";
     case "balance_not_acknowledged":
       return "Você tem crédito, que se perde com a exclusão da conta.";
     case "consent_outdated":

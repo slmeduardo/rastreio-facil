@@ -21,6 +21,8 @@ export const RULES = {
   /** Load code: length and validity (section 5.2). */
   CODE_LENGTH: 12,
   CODE_VALID_DAYS: 30,
+  /** A linked load that never starts tracking releases its driver (rule 5.6) `[A CONFIRMAR]`. */
+  LINKED_MAX_DAYS: 7,
   /** How long a load closed by the shipper waits for the driver's phone to sync (plan 0030b). */
   SYNC_DEADLINE_HOURS: 96,
   /** Longest tracking without a receipt or the shipper's confirmation (section 6.4) [A CONFIRMAR]. */

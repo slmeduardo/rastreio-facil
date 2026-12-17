@@ -12,6 +12,8 @@ import {
 import { Roles } from "../auth/access.decorators.js";
 import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { DriverLoadsService } from "./driver-loads.service.js";
+import { DriverSwapService } from "./driver-swap.service.js";
 import { LoadClosingService } from "./load-closing.service.js";
 import { loadIdPipe } from "./loads.controller.js";
 import { TrackingService } from "./tracking.service.js";
@@ -26,6 +28,8 @@ export class DriverTrackingController {
   constructor(
     private readonly tracking: TrackingService,
     private readonly closing: LoadClosingService,
+    private readonly swaps: DriverSwapService,
+    private readonly driverLoads: DriverLoadsService,
   ) {}
 
   /**
@@ -55,6 +59,18 @@ export class DriverTrackingController {
     @Param("id", loadIdPipe) id: string,
   ): Promise<DriverActiveLoad> {
     return this.closing.bySync(auth.user.id, id);
+  }
+
+  /** `404` unless this driver's load, `409 swap_not_allowed` once tracked (rule 5.6). */
+  @Post("withdraw")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async withdraw(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+  ): Promise<DriverActiveLoad> {
+    await this.swaps.byDriver(auth.user.id, id);
+    return this.driverLoads.current(auth.user.id);
   }
 
   /** `404`, `409 consent_outdated`. */
