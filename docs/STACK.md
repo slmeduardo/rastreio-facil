@@ -390,7 +390,7 @@ Regras de log (seção 2.6 e 13: nada de dado pessoal em log):
 
 ## Pagamentos
 
-Desenho completo e decisões em `docs/plans/0019-payments-foundation.md`. Hoje existe só o banco (0019):
+Desenho completo e decisões em `docs/plans/0019-payments-foundation.md`. Hoje existem o banco (0019) e a porta (0020):
 nenhuma rota cria carga nem cobrança.
 
 - **Tabelas:** `pix_charges` (uma cobrança por carga: `base_cents` + `fee_cents` = `total_cents`, sem
@@ -418,8 +418,10 @@ nenhuma rota cria carga nem cobrança.
   (`PixChargesService`), do livro de crédito (`ShipperCreditService`) e da porta `PixProvider`, e não
   importa `loads/` nem `auth/`; `loads/` é dono do estado da carga e muda os três na mesma transação
   (`loads/load-payments.*`). Só as fixtures de teste (`test/load-fixtures.ts`) escrevem fora dos serviços.
-- **Próximos planos:** 0020, porta `PixProvider` (a taxa fica atrás dela), provedor simulado aceito só
-  em dev local e `PIX_PROVIDER` no env; 0021, rotas de carga e expiração do Pix, sem chamada de rede
+- **Porta `PixProvider`** (0020): a taxa fica atrás dela e `quoteLoad` calcula em centavos inteiros.
+  `PIX_PROVIDER` é obrigatório; `fake` (único hoje, nenhum dinheiro circula) exige `NODE_ENV`
+  `development`/`test` escrito no ambiente e banco local, e produção o recusa.
+- **Próximos planos:** 0021, rotas de carga e expiração do Pix, sem chamada de rede
   com transação aberta; 0022, webhook assinado e idempotente, que só avisa (a API confirma no
   provedor); Pix atrasado ou duplicado vai para o suporte, e estorno vira linha própria (`paid` é
   final).

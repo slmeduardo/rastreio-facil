@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { CURRENT_TERMS_VERSION, emailSchema } from "@rastreio/shared";
 import { z } from "zod";
+import { isLocalDatabaseUrl } from "./local-hosts.js";
 
 /** Names that @fastify/proxy-addr expands to address ranges (a PaaS proxy often has a dynamic IP). */
 const TRUST_PROXY_NAMES = new Set(["loopback", "linklocal", "uniquelocal"]);
@@ -22,9 +23,14 @@ const CORS_ORIGINS_NULL = "must not be null (the origin of file:// pages and san
 const CORS_ORIGINS_PRODUCTION = "must use https:// in production";
 const MAIL_TRANSPORT_REQUIRED = "required: use `console` on a local machine (see .env.example)";
 const MAIL_TRANSPORT_UNKNOWN = "must be console or memory (see .env.example)";
-const MAIL_PROVIDER_REQUIRED =
-  "Invalid environment: a real mail provider is required in production (MAIL_TRANSPORT)";
-const SUPPORT_EMAIL_REQUIRED = "Invalid environment: SUPPORT_EMAIL is required in production";
+const PIX_PROVIDER_REQUIRED = "required: use `fake` on a local machine (see .env.example)";
+const PIX_PROVIDER_UNKNOWN = "must be fake (see .env.example)";
+const DRAFT_TERMS_REFUSED = 'terms version "draft" cannot run in production';
+const MAIL_PROVIDER_REQUIRED = "a real mail provider is required in production (MAIL_TRANSPORT)";
+const SUPPORT_EMAIL_REQUIRED = "SUPPORT_EMAIL is required in production";
+const REAL_PIX_PROVIDER_REQUIRED = "a real Pix provider is required in production (PIX_PROVIDER)";
+export const FAKE_PIX_REQUIRES_LOCAL_DEV =
+  "PIX_PROVIDER=fake requires NODE_ENV=development or test, set explicitly, and a local DATABASE_URL";
 
 /** Outside production, links in emails point to the Expo web app of `pnpm web`. */
 export const DEFAULT_APP_URL = "http://localhost:8081";
@@ -34,6 +40,21 @@ export const DEFAULT_APP_URL = "http://localhost:8081";
  * production. The plan of the real provider adds its value to `MAIL_TRANSPORT`.
  */
 export const DEV_MAIL_TRANSPORTS = ["console", "memory"] as const;
+
+/** Every accepted `PIX_PROVIDER`; the database check `pix_charges_provider_valid` lists the same. */
+export const PIX_PROVIDER_NAMES = ["fake"] as const;
+export type PixProviderName = (typeof PIX_PROVIDER_NAMES)[number];
+
+/** Providers that move no real money: `assertDeployable` refuses them in production. */
+export const SIMULATED_PIX_PROVIDERS: readonly PixProviderName[] = ["fake"];
+
+/**
+ * Positive sign of a local development machine, required by the simulated Pix provider. `nodeEnv`
+ * must be the value actually set, not the schema default.
+ */
+export function isLocalDev(nodeEnv: unknown, databaseUrl: string): boolean {
+  return (nodeEnv === "development" || nodeEnv === "test") && isLocalDatabaseUrl(databaseUrl);
+}
 
 /**
  * Shortest CIDR prefix accepted per IP family. A broader range (down to `/0`) would trust almost any
@@ -175,6 +196,10 @@ export const envSchema = z
       error: (issue) =>
         issue.input === undefined ? MAIL_TRANSPORT_REQUIRED : MAIL_TRANSPORT_UNKNOWN,
     }),
+    /** No default: whoever gets the simulated provider chose it explicitly. */
+    PIX_PROVIDER: z.enum(PIX_PROVIDER_NAMES, {
+      error: (issue) => (issue.input === undefined ? PIX_PROVIDER_REQUIRED : PIX_PROVIDER_UNKNOWN),
+    }),
     /**
      * Monitored support address, quoted in the account deletion email (decision 6 of plan 0008).
      * Same rules as a signup email (ASCII, lowercase). Optional outside production; required by
@@ -218,6 +243,13 @@ export function validateEnv(config: Record<string, unknown>): Env {
     throw new Error(`Invalid environment variables:\n${z.prettifyError(result.error)}`);
   }
   assertDeployable(result.data);
+  // `config.NODE_ENV`, not the parsed one: the default `development` does not count.
+  if (
+    SIMULATED_PIX_PROVIDERS.includes(result.data.PIX_PROVIDER) &&
+    !isLocalDev(config.NODE_ENV, result.data.DATABASE_URL)
+  ) {
+    throw new Error(`Invalid environment: ${FAKE_PIX_REQUIRES_LOCAL_DEV}`);
+  }
   return result.data;
 }
 
@@ -228,18 +260,19 @@ export function validateEnv(config: Record<string, unknown>): Env {
  * - production needs a monitored support address (`SUPPORT_EMAIL`): whoever had the account deleted
  *   by someone else writes to it (decision 6 of plan 0008);
  * - production needs a real mail provider: `console` writes tokens to the log and `memory` sends
- *   nothing (decision 10 of plan 0005).
+ *   nothing (decision 10 of plan 0005);
+ * - production needs a real Pix provider: a simulated one marks loads as paid without money.
+ * Every violated lock goes into the same message.
  * `termsVersion` is a parameter only so tests can cover each lock on its own.
  */
 export function assertDeployable(env: Env, termsVersion: string = CURRENT_TERMS_VERSION): void {
   if (env.NODE_ENV !== "production") return;
-  if (termsVersion === "draft") {
-    throw new Error('Invalid environment: terms version "draft" cannot run in production');
-  }
-  if (env.SUPPORT_EMAIL === undefined) {
-    throw new Error(SUPPORT_EMAIL_REQUIRED);
-  }
+  const problems: string[] = [];
+  if (termsVersion === "draft") problems.push(DRAFT_TERMS_REFUSED);
+  if (env.SUPPORT_EMAIL === undefined) problems.push(SUPPORT_EMAIL_REQUIRED);
   if ((DEV_MAIL_TRANSPORTS as readonly string[]).includes(env.MAIL_TRANSPORT)) {
-    throw new Error(MAIL_PROVIDER_REQUIRED);
+    problems.push(MAIL_PROVIDER_REQUIRED);
   }
+  if (SIMULATED_PIX_PROVIDERS.includes(env.PIX_PROVIDER)) problems.push(REAL_PIX_PROVIDER_REQUIRED);
+  if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join("; ")}`);
 }

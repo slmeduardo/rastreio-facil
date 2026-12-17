@@ -5,6 +5,8 @@ import { AppModule } from "../app.module.js";
 import { APP_OPTIONS, configureApp, createFastifyAdapter, readBootEnv } from "../app-setup.js";
 import type { Env } from "../config/env.js";
 import { type Database, DatabaseService } from "../db/database.service.js";
+import { FakePixProvider } from "../payments/fake-pix-provider.js";
+import { PixProvider } from "../payments/pix-provider.js";
 
 /**
  * Test-only: never import from production code.
@@ -58,4 +60,13 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     throw new Error("The test app is not connected to rastreio_test");
   }
   return { app, db, routes };
+}
+
+/** The simulated Pix provider of the app, to inspect charges and force failures. */
+export function getFakePixProvider(app: NestFastifyApplication): FakePixProvider {
+  const provider = app.get(PixProvider);
+  if (!(provider instanceof FakePixProvider)) {
+    throw new Error("The test app must use PIX_PROVIDER=fake");
+  }
+  return provider;
 }
