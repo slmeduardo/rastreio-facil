@@ -21,11 +21,14 @@ import {
 } from "./session-storage";
 import { type TabSync, tabSync } from "./tab-sync";
 
-/** Why the session ended, shown by the login screen. Plan 0018 adds "account_deleted". */
+/** Why the session ended, shown by the login screen. */
 export type SessionEndNotice = "session_expired";
 
-/** Also shown by the login: the logout could not delete the device session (plan 0010). */
-export type SignedOutNotice = SessionEndNotice | "logout_incomplete";
+/**
+ * Also shown by the login: the logout could not delete the device session (plan 0010), or the
+ * account was deleted (plan 0018, `endDeletedAccount`).
+ */
+export type SignedOutNotice = SessionEndNotice | "logout_incomplete" | "account_deleted";
 
 export type AuthState =
   | { status: "loading" }
@@ -54,6 +57,14 @@ export type SessionStore = {
   signIn(response: AuthResponse): Promise<SignInResult>;
   logout(): Promise<LogoutResult>;
   endSession(notice: SessionEndNotice): Promise<void>;
+  /**
+   * The API deleted the account (plan 0018, a `204`): `deleted` is the scope the request started
+   * in. Reads the stored session first: the same account leaves with the "account_deleted" notice,
+   * the device cleared before the `signedOut`; another account stored by another tab is adopted,
+   * nothing cleared; a `session_expired` of the same token becomes "account_deleted". Never calls
+   * `/auth/logout` (the API already deleted every session).
+   */
+  endDeletedAccount(deleted: Pick<AccountScope, "token" | "userId">): Promise<void>;
   refreshUser(): Promise<void>;
   /**
    * Re-reads the account (plan 0017: focus, foreground): a burst becomes at most one `GET /auth/me`
@@ -80,7 +91,10 @@ export type SessionStoreOptions = {
   tabSync?: TabSync | null;
 };
 
-/** A `401` keeps the account data (resumed by the same account); plan 0018 maps its notice. */
+/**
+ * A `401` keeps the account data (resumed by the same account). A deleted account does not end
+ * here: `endDeletedAccount` reads the stored session and clears the "account" scope.
+ */
 const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
   session_expired: "credential",
 };
@@ -184,6 +198,13 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       }
     },
   });
+
+  // A token is current only signed in (`enter` sets both in the same tick).
+  function accountScope(): AccountScope | null {
+    return currentToken === null || state.status !== "signedIn"
+      ? null
+      : { token: currentToken, signal: scope.signal, userId: state.user.id };
+  }
 
   async function readSessionQuietly(): Promise<StoredSession | null> {
     try {
@@ -434,7 +455,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     // signedOut only at the end: its notice depends on the cleanup.
     replaceToken(null);
     // The device is cleared before any network wait: closing the app right after leaves nobody in.
-    const cleanup = clearDeviceForLogout();
+    const cleanup = clearAccountData();
     pendingCleanup = cleanup;
     const failed = await cleanup;
     // The home unmounts as soon as this is signedOut, so the login shows the failure.
@@ -449,14 +470,68 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     return failed.includes("session") ? { ok: false, failed: ["session"] } : { ok: true };
   }
 
+  /**
+   * Plan 0018, after the `204` of `POST /auth/account/delete` sent with `deleted.token`. The stored
+   * session is read before anything is cleared (like `handleExpiredTokenOnce`), and the decision
+   * uses the state after that read: transitions are not serialized.
+   */
+  async function endDeletedAccountOnce(
+    deleted: Pick<AccountScope, "token" | "userId">,
+  ): Promise<void> {
+    const stored = await readSessionQuietly();
+    const current = accountScope();
+    if (current !== null && current.userId === deleted.userId) {
+      // The deleted token, or a newer one of the same account (dead too).
+      if (stored !== null && stored.user.id !== deleted.userId) {
+        // Another tab signed in another account and this one has not read it yet: its session
+        // and owner are not this account's to clear. The re-read adopts it after this transition.
+        deadToken = current.token;
+        runner.request();
+        return;
+      }
+      // Never adopted again by a re-read, even if the session stays on the device (contract G).
+      endedToken = current.token;
+      // signedIn with no token until the cleanup ends (like the logout): no scope, and a late 401
+      // is ignored by `onSessionExpired`.
+      replaceToken(null);
+      // Cleared before the signedOut: closing the app midway leaves no session of the account.
+      const cleanup = clearAccountData();
+      pendingCleanup = cleanup;
+      await cleanup;
+      setState({ status: "signedOut", notice: "account_deleted" });
+      return;
+    }
+    if (
+      state.status === "signedOut" &&
+      state.notice === "session_expired" &&
+      endedToken === deleted.token &&
+      (stored === null || stored.token === deleted.token)
+    ) {
+      // A concurrent 401 of this same token ended it first, with the "credential" scope only: the
+      // account is gone, so the notice says so and the owner (and its data) leaves too.
+      setState({ status: "signedOut", notice: "account_deleted" });
+      const cleanup = pendingCleanup.then(() => clearAccountData());
+      pendingCleanup = cleanup;
+      await cleanup;
+    }
+    // Anything else (another account signed in, a logout, already deleted, another token's
+    // session_expired, or a newer session stored by another tab): whoever changed it decided.
+  }
+
   const signIn = (response: AuthResponse) => inTransition(() => signInOnce(response));
   const logout = () => inTransition(logoutOnce);
   const endSession = (notice: SessionEndNotice) => inTransition(() => endSessionOnce(notice));
+  const endDeletedAccount = (deleted: Pick<AccountScope, "token" | "userId">) =>
+    inTransition(() => endDeletedAccountOnce(deleted));
   const handleExpiredToken = (sentToken: string) =>
     inTransition(() => handleExpiredTokenOnce(sentToken));
 
-  /** Clears everything; the session cleaner gets one more try. Returns what still failed. */
-  async function clearDeviceForLogout(): Promise<string[]> {
+  /**
+   * Clears everything of the account (logout, deleted account); the session cleaner gets one more
+   * try. Returns what still failed: only the session result is merged, so when the retry works the
+   * failures of the other cleaners are not returned (no caller reads them today).
+   */
+  async function clearAccountData(): Promise<string[]> {
     const { failed } = await clearLocalUserData({ scope: "account", cleaners });
     if (!failed.includes("session")) {
       return failed;
@@ -480,14 +555,11 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     signIn,
     logout,
     endSession,
+    endDeletedAccount,
     refreshUser,
     requestRefresh: () => refreshRunner.request(),
     getToken: () => currentToken,
-    // A token is current only signed in (`enter` sets both in the same tick).
-    accountScope: () =>
-      currentToken === null || state.status !== "signedIn"
-        ? null
-        : { token: currentToken, signal: scope.signal, userId: state.user.id },
+    accountScope,
     api,
     dispose() {
       unsubscribeTabs();

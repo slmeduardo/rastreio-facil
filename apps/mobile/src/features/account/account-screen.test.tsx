@@ -8,6 +8,7 @@ import {
   advance,
   createTestStore,
   DRIVER,
+  DRIVER_AGAIN,
   DRIVER_SESSION,
   flush,
   fromOutside,
@@ -27,8 +28,6 @@ const NEUTRAL = "Não foi possível concluir. Tente de novo.";
 const SENT_WAITING = verificationSentMessage(DRIVER.email, true);
 const SENT_AGAIN = verificationSentMessage(DRIVER.email, false);
 const VERIFIED_DRIVER: AuthUser = { ...DRIVER, emailVerified: true };
-/** A new token of the driver's account (another tab signed in again, or changed the password). */
-const DRIVER_AGAIN: AuthResponse = { token: "C".repeat(43), user: DRIVER };
 
 // Rules 2.6 and 13: nothing of the screen reaches a log.
 const LOGS = ["log", "info", "warn", "error", "debug"] as const;
@@ -116,6 +115,22 @@ describe("Minha conta: content (rules 3, 4.5 and 13)", () => {
     await flush();
     expect(screen).toHavePathname("/terms");
   });
+
+  it.each<[string, AuthResponse]>([
+    ["driver", DRIVER_SESSION],
+    ["shipper", SHIPPER_SESSION],
+  ])(
+    "Excluir conta (plan 0018), %s: opens /delete-account; back → /account",
+    async (_name, session) => {
+      await openAccount({ session });
+      await fireEvent.press(screen.getByText("Excluir conta"));
+      await flush();
+      expect(screen).toHavePathname("/delete-account");
+      expect(screen.getByRole("button", { name: "Excluir conta" })).toBeOnTheScreen();
+      await back();
+      expect(screen).toHavePathname("/account");
+    },
+  );
 
   it("opened directly: the home below (anchor), and back goes to /", async () => {
     await openAccount();

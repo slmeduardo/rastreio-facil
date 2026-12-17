@@ -26,6 +26,8 @@ export const SHIPPER: AuthUser = {
 };
 export const DRIVER_SESSION: AuthResponse = { token: "A".repeat(43), user: DRIVER };
 export const SHIPPER_SESSION: AuthResponse = { token: "B".repeat(43), user: SHIPPER };
+/** A new token of the driver's account (another tab signed in again, or changed the password). */
+export const DRIVER_AGAIN: AuthResponse = { token: "C".repeat(43), user: DRIVER };
 
 /** A scripted answer: a response, a rejected fetch (no network), or no answer until released. */
 export type Reply =

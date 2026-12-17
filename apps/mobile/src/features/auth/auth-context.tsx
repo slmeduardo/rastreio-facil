@@ -36,6 +36,8 @@ export type Auth = {
   state: AuthState;
   signIn: SessionStore["signIn"];
   logout: SessionStore["logout"];
+  /** Only the delete account screen (plan 0018). */
+  endDeletedAccount: SessionStore["endDeletedAccount"];
   refreshUser: SessionStore["refreshUser"];
   requestRefresh: SessionStore["requestRefresh"];
   accountScope: SessionStore["accountScope"];
@@ -52,6 +54,7 @@ export function useAuth(): Auth {
     state,
     signIn: store.signIn,
     logout: store.logout,
+    endDeletedAccount: store.endDeletedAccount,
     refreshUser: store.refreshUser,
     requestRefresh: store.requestRefresh,
     accountScope: store.accountScope,
