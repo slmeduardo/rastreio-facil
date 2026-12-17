@@ -155,3 +155,54 @@ describe("createCoalescedRunner", () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("a canRun that throws (plan 0013, decision 6)", () => {
+  it("counts as not allowed: nothing runs, nothing throws, and resume runs once when it allows", async () => {
+    const run = jest.fn(async () => {});
+    const unhandled = jest.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      let throws = true;
+      const runner = createCoalescedRunner(run, () => {
+        if (throws) {
+          throw new Error("canRun failed");
+        }
+        return true;
+      });
+      expect(() => runner.request()).not.toThrow();
+      expect(() => runner.resume()).not.toThrow();
+      await flush();
+      expect(run).not.toHaveBeenCalled();
+      throws = false;
+      runner.resume();
+      runner.resume();
+      await flush();
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("throwing while a run is in progress keeps the queued request for resume", async () => {
+    const { run, stats, release } = heldRun();
+    let throws = false;
+    const runner = createCoalescedRunner(run, () => {
+      if (throws) {
+        throw new Error("canRun failed");
+      }
+      return true;
+    });
+    runner.request();
+    await flush();
+    runner.request();
+    throws = true;
+    await release();
+    expect(stats.started).toBe(1);
+    throws = false;
+    runner.resume();
+    await flush();
+    expect(stats.started).toBe(2);
+    await release();
+  });
+});

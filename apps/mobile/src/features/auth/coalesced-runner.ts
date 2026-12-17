@@ -10,8 +10,9 @@ export type CoalescedRunner = {
 /**
  * Runs `run` on request, never two at once: a burst of requests becomes at most one run in
  * progress and one queued, and a request during a run is never lost (the loop runs once more).
- * While `canRun()` is false a request only waits for `resume()`. Never rejects: a `run` that
- * rejects changes nothing, and the next request tries again.
+ * While `canRun()` is false a request only waits for `resume()`; a `canRun` that throws counts as
+ * not allowed. Never rejects: a `run` that rejects changes nothing, and the next request tries
+ * again.
  */
 export function createCoalescedRunner(
   run: () => Promise<void>,
@@ -20,10 +21,18 @@ export function createCoalescedRunner(
   let pending = false;
   let running = false;
 
+  function allowed(): boolean {
+    try {
+      return canRun();
+    } catch {
+      return false; // the request stays pending until a resume() finds it allowed
+    }
+  }
+
   async function loop(): Promise<void> {
     running = true;
     try {
-      while (pending && canRun()) {
+      while (pending && allowed()) {
         pending = false;
         try {
           await run();
@@ -38,7 +47,7 @@ export function createCoalescedRunner(
 
   function resume(): void {
     // The guard against a second loop lives here, so every caller may call it at any time.
-    if (running || !pending || !canRun()) {
+    if (running || !pending || !allowed()) {
       return;
     }
     void loop();

@@ -25,6 +25,16 @@ const EXCEPTIONS: Record<string, string> = {
   "features/auth/install-marker.ts": "install marker only: no account data",
 };
 
+/**
+ * Adoption of another tab's session (plan 0013) clears nothing on the device: it is only right
+ * while every cleaner of LOCAL_DATA_CLEANERS, of any scope, is listed here with the reason.
+ * A new one means reviewing the adoption.
+ */
+const ADOPTION_REVIEWED_CLEANERS: Record<string, string> = {
+  session: "written by the other tab that signed in",
+  "account-owner": "written by the tab that signed in, before the session",
+};
+
 const STORAGE_MODULE =
   "(?:expo-secure-store|expo-sqlite[^\"']*|expo-file-system[^\"']*|expo-task-manager|@react-native-async-storage/async-storage)";
 
@@ -99,6 +109,11 @@ describe("local data coverage", () => {
   it("ties every file that stores on the device to a cleaner or an exception", () => {
     const uncovered = storing.filter((file) => !(file in LOCAL_DATA_SOURCES || file in EXCEPTIONS));
     expect(uncovered).toEqual([]);
+  });
+
+  it("every device cleaner needs a review of the tab adoption (plan 0013)", () => {
+    const names = LOCAL_DATA_CLEANERS.map((cleaner) => cleaner.name).sort();
+    expect(names).toEqual(Object.keys(ADOPTION_REVIEWED_CLEANERS).sort());
   });
 
   it("only names cleaners that exist", () => {
