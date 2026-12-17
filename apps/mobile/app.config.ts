@@ -1,4 +1,15 @@
 import type { ExpoConfig } from "expo/config";
+import { parseApiBaseUrl } from "./src/config/parse-api-base-url.ts";
+
+/**
+ * Fails the build on an invalid EXPO_PUBLIC_API_URL instead of shipping a broken bundle: `expo
+ * export` and EAS builds read the config with NODE_ENV=production and require https. The EAS
+ * development profile (APP_VARIANT=development) is a dev client: its JS comes from the local Metro,
+ * so http is accepted there. On EAS the value comes from the profile's `environment` (eas.json).
+ */
+parseApiBaseUrl(process.env.EXPO_PUBLIC_API_URL, {
+  isDev: process.env.NODE_ENV !== "production" || process.env.APP_VARIANT === "development",
+});
 
 /**
  * APP_VARIANT is set per EAS build profile (see eas.json).
@@ -54,6 +65,9 @@ const config: ExpoConfig = {
       "expo-camera",
       { cameraPermission: "O Rastreio Fácil usa a câmera para fotografar o canhoto de entrega." },
     ],
+    // No biometrics (no English NSFaceIDUsageDescription); keep the encrypted file out of the
+    // Android auto backup (restored without the Keystore key, it could not be read).
+    ["expo-secure-store", { faceIDPermission: false, configureAndroidBackup: true }],
   ],
   experiments: {
     typedRoutes: true,

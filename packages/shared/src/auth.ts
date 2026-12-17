@@ -9,7 +9,7 @@ export const TERMS_VERSION_MAX_LENGTH = 32;
 
 /**
  * Version of the terms of use and privacy policy shown at signup (section 13). Both documents share
- * one version. `"draft"` until plan 0018 publishes the text: the API refuses to run in production
+ * one version. `"draft"` until plan 0021 publishes the text: the API refuses to run in production
  * with it.
  */
 export const CURRENT_TERMS_VERSION = "draft";
@@ -55,11 +55,18 @@ export const signupRequestSchema = z.object({
 export type SignupRequest = z.infer<typeof signupRequestSchema>;
 
 /**
- * Token of a link sent by email (`#token=` of the link): 32 random bytes in base64url, always 43
- * characters. A link cut by the email client gives `400 invalid_body` with `fields: ["token"]`.
+ * Opaque token issued by the API: 32 random bytes in base64url, always 43 characters. Same format
+ * for sessions (apps/api/src/auth/session-token.ts) and for the links sent by email.
  */
-export const EMAIL_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-export const emailTokenSchema = z.string().regex(EMAIL_TOKEN_PATTERN);
+export const OPAQUE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+export const opaqueTokenSchema = z.string().regex(OPAQUE_TOKEN_PATTERN);
+
+/**
+ * Token of a link sent by email (`#token=` of the link). A link cut by the email client gives
+ * `400 invalid_body` with `fields: ["token"]`. Compatibility aliases of the opaque token format.
+ */
+export const EMAIL_TOKEN_PATTERN = OPAQUE_TOKEN_PATTERN;
+export const emailTokenSchema = opaqueTokenSchema;
 
 export const passwordResetRequestSchema = z.object({ email: emailSchema });
 export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
@@ -105,7 +112,7 @@ export const authUserSchema = z.object({
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
 
-export const authResponseSchema = z.object({ token: z.string(), user: authUserSchema });
+export const authResponseSchema = z.object({ token: opaqueTokenSchema, user: authUserSchema });
 export type AuthResponse = z.infer<typeof authResponseSchema>;
 
 export const meResponseSchema = z.object({ user: authUserSchema });

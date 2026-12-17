@@ -23,7 +23,7 @@ class TokenLost extends Error {}
 
 /**
  * Email verification by link (section 3; plan 0006). Login stays free: the verification is only
- * required to withdraw (rule 4.5, plan 0016). The request needs the driver's session (the recipient
+ * required to withdraw (rule 4.5, plan 0019). The request needs the driver's session (the recipient
  * is the session's own email); the confirmation is public, because the link may open in a browser
  * without a session: the token is the credential.
  */
