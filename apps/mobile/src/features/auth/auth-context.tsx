@@ -1,10 +1,16 @@
 import * as SplashScreen from "expo-splash-screen";
 import { createContext, type ReactNode, useContext, useEffect, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 import { type AuthState, type SessionStore, sessionStore } from "./session-store";
 
 const AuthContext = createContext<SessionStore | null>(null);
 
-/** Bridge from the session store to the UI; hydrates it once on mount. */
+/**
+ * Bridge from the session store to the UI; hydrates it once on mount. Re-reads the account whenever
+ * the app comes back to the foreground (plan 0017: an email confirmed in the browser shows up in any
+ * screen; on the web, `react-native-web` maps this to `visibilitychange`). Here and not in the
+ * store: the background tasks use the store without the tree and need no such trigger.
+ */
 export function AuthProvider({
   store = sessionStore,
   children,
@@ -15,6 +21,14 @@ export function AuthProvider({
   useEffect(() => {
     void store.hydrate();
   }, [store]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        store.requestRefresh();
+      }
+    });
+    return () => subscription.remove();
+  }, [store]);
   return <AuthContext.Provider value={store}>{children}</AuthContext.Provider>;
 }
 
@@ -23,6 +37,8 @@ export type Auth = {
   signIn: SessionStore["signIn"];
   logout: SessionStore["logout"];
   refreshUser: SessionStore["refreshUser"];
+  requestRefresh: SessionStore["requestRefresh"];
+  accountScope: SessionStore["accountScope"];
   api: SessionStore["api"];
 };
 
@@ -37,6 +53,8 @@ export function useAuth(): Auth {
     signIn: store.signIn,
     logout: store.logout,
     refreshUser: store.refreshUser,
+    requestRefresh: store.requestRefresh,
+    accountScope: store.accountScope,
     api: store.api,
   };
 }

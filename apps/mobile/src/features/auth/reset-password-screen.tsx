@@ -111,6 +111,7 @@ export function ResetPasswordContent({ platform }: { platform: string | undefine
         </ContentPage>
       );
     default:
+      // Exhaustive: here `view` is exactly a `LinkProblemView`, or `problem={view}` does not compile.
       return (
         <ContentPage title={TITLE}>
           <LinkProblem problem={view} path={RESET_PASSWORD_PATH} platform={platform} next={next} />

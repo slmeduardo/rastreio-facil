@@ -1,0 +1,379 @@
+import type { AuthResponse, AuthUser } from "@rastreio/shared";
+import { act } from "@testing-library/react-native";
+import { router } from "expo-router";
+import { fireEvent, screen } from "expo-router/testing-library";
+import { AccessibilityInfo } from "react-native";
+import { captureAppState } from "@/test/app-state";
+import {
+  advance,
+  createTestStore,
+  DRIVER,
+  DRIVER_SESSION,
+  flush,
+  fromOutside,
+  type Reply,
+  renderWithAuth,
+  SHIPPER,
+  SHIPPER_SESSION,
+} from "@/test/render-with-auth";
+import { verificationSentMessage } from "./email-verification-section";
+
+const REQUEST = "POST /auth/email-verification/request";
+const ME = "GET /auth/me";
+const ACCEPTED: Reply = { status: 202 };
+const PENDING = "E-mail não confirmado. Você precisa confirmar o e-mail para sacar o prêmio.";
+const VERIFIED = "E-mail confirmado.";
+const NEUTRAL = "Não foi possível concluir. Tente de novo.";
+const SENT_WAITING = verificationSentMessage(DRIVER.email, true);
+const SENT_AGAIN = verificationSentMessage(DRIVER.email, false);
+const VERIFIED_DRIVER: AuthUser = { ...DRIVER, emailVerified: true };
+/** A new token of the driver's account (another tab signed in again, or changed the password). */
+const DRIVER_AGAIN: AuthResponse = { token: "C".repeat(43), user: DRIVER };
+
+// Rules 2.6 and 13: nothing of the screen reaches a log.
+const LOGS = ["log", "info", "warn", "error", "debug"] as const;
+let logSpies: jest.SpyInstance[] = [];
+
+beforeEach(() => {
+  logSpies = LOGS.map((name) => jest.spyOn(console, name).mockImplementation(() => {}));
+});
+
+afterEach(() => {
+  const logged = logSpies.flatMap((spy) => spy.mock.calls);
+  for (const spy of logSpies) {
+    spy.mockRestore();
+  }
+  expect(logged).toEqual([]);
+});
+
+type T = ReturnType<typeof createTestStore>;
+
+/** Answers the last `GET /auth/me` sent (the hydrate's stays unanswered, as if offline). */
+async function answerMe(t: T, user: AuthUser) {
+  const call = t.http.callsTo(ME).at(-1);
+  if (call === undefined) throw new Error("no /auth/me");
+  await act(async () => call.answer({ status: 200, body: { user } }));
+  await flush();
+}
+
+/** Minha conta open (directly or from `initialUrl`), its focus re-read answered with no change. */
+async function openAccount(
+  options: { session?: AuthResponse; tabs?: boolean; initialUrl?: string } = {},
+) {
+  const appState = captureAppState();
+  const session = options.session ?? DRIVER_SESSION;
+  const t = createTestStore({ session, tabs: options.tabs });
+  const initialUrl = options.initialUrl ?? "/account";
+  const result = await renderWithAuth(t.store, { initialUrl });
+  if (initialUrl === "/account") {
+    await answerMe(t, session.user);
+  }
+  return { ...t, result, appState };
+}
+
+const button = () =>
+  screen.getByRole("button", { name: /^(Enviar link de confirmação|Enviar de novo|Enviando…)$/ });
+
+async function press() {
+  await fireEvent.press(button());
+  await flush();
+}
+
+async function back() {
+  await act(async () => {
+    router.back();
+  });
+  await flush();
+}
+
+describe("Minha conta: content (rules 3, 4.5 and 13)", () => {
+  it.each<[string, AuthResponse, string, string | null, boolean]>([
+    ["driver, not confirmed", DRIVER_SESSION, "Motorista", PENDING, true],
+    [
+      "driver, confirmed",
+      { ...DRIVER_SESSION, user: VERIFIED_DRIVER },
+      "Motorista",
+      VERIFIED,
+      false,
+    ],
+    ["shipper", SHIPPER_SESSION, "Embarcador", null, false],
+  ])("%s", async (_name, session, role, status, hasButton) => {
+    await openAccount({ session });
+    expect(screen.getByText(session.user.email)).toBeOnTheScreen();
+    expect(screen.getByText(role)).toBeOnTheScreen();
+    if (status === null) {
+      expect(screen.queryByText("Confirmação do e-mail")).toBeNull();
+      expect(screen.queryByText(PENDING)).toBeNull();
+      expect(screen.queryByText(VERIFIED)).toBeNull();
+    } else {
+      expect(screen.getByText("Confirmação do e-mail")).toBeOnTheScreen();
+      expect(screen.getByText(status)).toBeOnTheScreen();
+    }
+    expect(screen.queryAllByRole("button", { name: "Enviar link de confirmação" })).toHaveLength(
+      hasButton ? 1 : 0,
+    );
+    await fireEvent.press(screen.getByText("Termos de uso e privacidade"));
+    await flush();
+    expect(screen).toHavePathname("/terms");
+  });
+
+  it("opened directly: the home below (anchor), and back goes to /", async () => {
+    await openAccount();
+    expect(router.canGoBack()).toBe(true);
+    await back();
+    expect(screen).toHavePathname("/");
+  });
+
+  it("privacy: the email is in no route nor navigation state", async () => {
+    const { result } = await openAccount();
+    expect(screen).toHaveSearchParams({});
+    expect(JSON.stringify(result.getRouterState())).not.toContain(DRIVER.email);
+  });
+});
+
+describe("Minha conta: the re-read (rule 3)", () => {
+  it("on focus: one /auth/me more; its answer confirmed → E-mail confirmado., no button", async () => {
+    const t = await openAccount({ initialUrl: "/" });
+    const n = t.http.callsTo(ME).length;
+    await fireEvent.press(screen.getByText("Minha conta"));
+    await flush();
+    expect(screen).toHavePathname("/account");
+    expect(t.http.callsTo(ME)).toHaveLength(n + 1);
+    await answerMe(t, VERIFIED_DRIVER);
+    expect(screen.getByText(VERIFIED)).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Enviar link de confirmação" })).toBeNull();
+    expect(screen.queryByText(PENDING)).toBeNull();
+  });
+
+  it("back from /terms is a focus too: one /auth/me more", async () => {
+    const t = await openAccount();
+    const n = t.http.callsTo(ME).length;
+    await fromOutside(async () => router.push("/terms"));
+    expect(t.http.callsTo(ME)).toHaveLength(n);
+    await back();
+    expect(screen).toHavePathname("/account");
+    expect(t.http.callsTo(ME)).toHaveLength(n + 1);
+  });
+
+  it("back to the foreground: active → one more, answered confirmed; background → none", async () => {
+    const t = await openAccount();
+    const n = t.http.callsTo(ME).length;
+    t.appState.emit("background");
+    t.appState.emit("inactive");
+    await flush();
+    expect(t.http.callsTo(ME)).toHaveLength(n);
+    t.appState.emit("active");
+    await flush();
+    expect(t.http.callsTo(ME)).toHaveLength(n + 1);
+    await answerMe(t, VERIFIED_DRIVER);
+    expect(screen.getByText(VERIFIED)).toBeOnTheScreen();
+  });
+
+  it("another tab confirmed (same token, new user; plan 0013) → E-mail confirmado.", async () => {
+    const t = await openAccount({ tabs: true });
+    await fromOutside(async () =>
+      t.session.otherTab.write({ token: DRIVER_SESSION.token, user: VERIFIED_DRIVER }),
+    );
+    expect(screen.getByText(VERIFIED)).toBeOnTheScreen();
+  });
+});
+
+describe("Minha conta: the 202 (rules 3 and 11)", () => {
+  it("one POST without a body and with A's token; the notice; a minute before sending again", async () => {
+    const t = await openAccount();
+    t.http.script(REQUEST, ACCEPTED);
+    await press();
+    const [sent, ...others] = t.http.callsTo(REQUEST);
+    expect(others).toEqual([]);
+    expect(sent?.init.body).toBeUndefined();
+    expect(sent?.init.headers.Authorization).toBe(`Bearer ${DRIVER_SESSION.token}`);
+    expect(screen.getByRole("alert")).toHaveTextContent(SENT_WAITING);
+    expect(SENT_WAITING).toContain("em 1 minuto.");
+    expect(button()).toHaveTextContent("Enviar de novo");
+    expect(button()).toBeDisabled();
+    await advance(59_000);
+    expect(button()).toBeDisabled();
+    await advance(1_000);
+    expect(button()).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(SENT_AGAIN);
+  });
+
+  it("the second send is announced again (the text changes)", async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => {});
+    announce.mockClear(); // the jest-expo mock keeps the calls of the tests above
+    try {
+      const t = await openAccount();
+      t.http.script(REQUEST, ACCEPTED, ACCEPTED);
+      await press();
+      await advance(60_000);
+      await press();
+      expect(t.http.callsTo(REQUEST)).toHaveLength(2);
+      expect(announce).toHaveBeenCalledTimes(3);
+      expect(announce).toHaveBeenNthCalledWith(1, SENT_WAITING);
+      expect(announce).toHaveBeenNthCalledWith(2, SENT_AGAIN);
+      expect(announce).toHaveBeenNthCalledWith(3, SENT_WAITING);
+    } finally {
+      announce.mockRestore();
+    }
+  });
+
+  it("an account already confirmed: the re-read after the 202 shows E-mail confirmado., no notice", async () => {
+    const t = await openAccount();
+    const n = t.http.callsTo(ME).length;
+    t.http.script(REQUEST, ACCEPTED);
+    await press();
+    expect(t.http.callsTo(ME)).toHaveLength(n + 1);
+    await answerMe(t, VERIFIED_DRIVER);
+    expect(screen.getByText(VERIFIED)).toBeOnTheScreen();
+    expect(screen.queryByText(/^Enviamos um link/)).toBeNull();
+  });
+
+  it("the wait survives /terms on top, and ends when the screen is left", async () => {
+    const t = await openAccount({ initialUrl: "/" });
+    await fireEvent.press(screen.getByText("Minha conta"));
+    await flush();
+    await answerMe(t, DRIVER);
+    t.http.script(REQUEST, ACCEPTED);
+    await press();
+    await answerMe(t, DRIVER); // the re-read after the 202
+    await fromOutside(async () => router.push("/terms"));
+    await back();
+    await answerMe(t, DRIVER); // the focus re-read
+    expect(button()).toBeDisabled();
+    await back();
+    expect(screen).toHavePathname("/");
+    await fireEvent.press(screen.getByText("Minha conta"));
+    await flush();
+    expect(button()).toHaveTextContent("Enviar link de confirmação");
+    expect(button()).toBeEnabled();
+  });
+
+  it("verificationSentMessage (literals, with the button name of /verify-email)", () => {
+    expect(verificationSentMessage("ana@example.com", true)).toBe(
+      "Enviamos um link para ana@example.com. Abra o link e toque em 'Confirmar e-mail'. Confira também a caixa de spam. Você pode pedir de novo em 1 minuto.",
+    );
+    expect(verificationSentMessage("ana@example.com", false)).toBe(
+      "Enviamos um link para ana@example.com. Abra o link e toque em 'Confirmar e-mail'. Confira também a caixa de spam. Não chegou? Você pode pedir de novo.",
+    );
+  });
+});
+
+describe("Minha conta: errors (rule 11)", () => {
+  it("429 with Retry-After 720: the wait, off, one POST; after the wait, on and the text gone", async () => {
+    const t = await openAccount();
+    t.http.script(REQUEST, {
+      status: 429,
+      body: { code: "too_many_attempts" },
+      headers: { "Retry-After": "720" },
+    });
+    await press();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Muitas tentativas. Tente de novo em 12 minutos.",
+    );
+    expect(button()).toBeDisabled();
+    await fireEvent.press(button());
+    await flush();
+    expect(t.http.callsTo(REQUEST)).toHaveLength(1);
+    await advance(720_000);
+    expect(button()).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each<[string, Reply, string]>([
+    [
+      "503 with Retry-After 2",
+      { status: 503, body: { code: "service_unavailable" }, headers: { "Retry-After": "2" } },
+      "O serviço está ocupado. Tente de novo em alguns segundos.",
+    ],
+    [
+      "no network",
+      "network",
+      "Não foi possível falar com o servidor. Confira a internet e tente de novo.",
+    ],
+    [
+      "403",
+      { status: 403, body: { code: "forbidden" } },
+      "Esta ação não está disponível para o seu tipo de conta.",
+    ],
+  ])("%s → the default text, no notice", async (_name, reply, text) => {
+    const t = await openAccount();
+    t.http.script(REQUEST, reply);
+    await press();
+    expect(screen.getByRole("alert")).toHaveTextContent(text);
+    expect(button()).toHaveTextContent("Enviar link de confirmação");
+  });
+
+  it("two taps with the request held send once", async () => {
+    const t = await openAccount();
+    t.http.script(REQUEST, "hold");
+    await fireEvent.press(button());
+    await fireEvent.press(button());
+    await flush();
+    expect(t.http.callsTo(REQUEST)).toHaveLength(1);
+    expect(button()).toHaveTextContent("Enviando…");
+    expect(button()).toBeDisabled();
+  });
+});
+
+describe("Minha conta: the 401 contract (plan 0015) and the account scope (plan 0012)", () => {
+  it("same account: another tab stored a new token of A; the 401 → the neutral text, still in", async () => {
+    const t = await openAccount({ tabs: true });
+    t.session.otherTab.write(DRIVER_AGAIN, { notify: false });
+    t.http.script(REQUEST, { status: 401, body: { code: "unauthorized" } });
+    await press();
+    await flush(); // the adoption of the newer session ends
+    expect(screen.getByRole("alert")).toHaveTextContent(NEUTRAL);
+    expect(screen.queryByText(/Sua sessão terminou/)).toBeNull();
+    expect(t.store.getState().status).toBe("signedIn");
+    expect(t.store.getToken()).toBe(DRIVER_AGAIN.token);
+    expect(screen).toHavePathname("/account");
+  });
+
+  it("same account: the scope aborted by a new token of A during the request → the neutral text", async () => {
+    const t = await openAccount({ tabs: true });
+    t.http.script(REQUEST, "hold");
+    await press();
+    await fromOutside(async () => t.session.otherTab.write(DRIVER_AGAIN));
+    const held = t.http.callsTo(REQUEST)[0];
+    expect(held?.init.signal.aborted).toBe(true);
+    await act(async () => held?.answer(ACCEPTED));
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent(NEUTRAL);
+    expect(screen.queryByText(/^Enviamos um link/)).toBeNull();
+    expect(button()).toHaveTextContent("Enviar link de confirmação");
+    expect(button()).toBeEnabled();
+    expect(screen).toHavePathname("/account");
+    expect(t.store.getToken()).toBe(DRIVER_AGAIN.token);
+  });
+
+  it("no newer session: the 401 ends it, and the login shows the session_expired notice", async () => {
+    const t = await openAccount();
+    t.http.script(REQUEST, { status: 401, body: { code: "unauthorized" } });
+    await press();
+    await flush();
+    expect(screen).toHavePathname("/login");
+    expect(screen.getByRole("alert")).toHaveTextContent("Sua sessão terminou. Entre de novo.");
+  });
+
+  it("another account adopted during the request: B's / with no way back, nothing of A drawn", async () => {
+    const t = await openAccount({ tabs: true });
+    t.http.script(REQUEST, "hold");
+    await press();
+    await fromOutside(async () => t.session.otherTab.write(SHIPPER_SESSION));
+    const held = t.http.callsTo(REQUEST)[0];
+    expect(held?.init.signal.aborted).toBe(true);
+    expect(screen).toHavePathname("/");
+    expect(router.canGoBack()).toBe(false);
+    expect(screen.getByText(`Você entrou como ${SHIPPER.email}`)).toBeOnTheScreen();
+    await act(async () => held?.answer(ACCEPTED));
+    await flush();
+    expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    const requests = t.http.callsTo(REQUEST);
+    expect(requests.map((call) => call.init.headers.Authorization)).toEqual([
+      `Bearer ${DRIVER_SESSION.token}`,
+    ]);
+  });
+});

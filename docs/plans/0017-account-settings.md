@@ -1,6 +1,6 @@
 # 0017 — Contas (app): confirmar e-mail e minha conta (pedido de verificação)
 
-- **Status:** aprovado (PR 1 auditado em 2026-12-07; o PR 2 está pendente, e o plano só passa a `auditado` depois da auditoria dele)
+- **Status:** commitado
 - **Branch:** dois PRs empilhados (ver "Divisão"): `refactor/link-screens` (PR 1, sobre
   `feat/forgot-password`, o 0016) e `feat/account-settings` (PR 2, sobre o PR 1). Cada PR aponta para a
   branch de baixo até ela entrar na `main`.
@@ -683,8 +683,8 @@ reversíveis pelo usuário.
 10. **Termos em Minha conta.** O link para `/terms` atende a regra 13 (termos a qualquer tempo) com uma
     linha; a rota já abre entrada (0011).
 11. **Módulo de link genérico agora** (`linkView`, `useLinkOutcome`, `linkOutcomeFor`, `LinkNext`), com
-    a Nova senha migrada, em vez de copiar o padrão. A prova é a suíte de tela da Nova senha passar sem
-    edição.
+    a Nova senha migrada, em vez de copiar o padrão. A prova é a suíte de tela da Nova senha passar, com
+    o diff dela só trocando referências aos textos (decisão 2).
 12. **Escopo abortado da mesma conta mostra o texto neutro** ("Não foi possível concluir. Tente de
     novo."), mesmo que o e-mail possa ter saído; o botão volta e a cota da API segura o reenvio.
 
@@ -805,6 +805,11 @@ Sem outros achados. Os testes do `202`, do `429`, do `503`, do contrato do fragm
      `noLinkMessage(p, RESET_PASSWORD_PATH)`; `LINK_REPLACED_MESSAGE` →
      `LINK_TEXTS[RESET_PASSWORD_PATH].replaced`), sem mudar asserção nem passo. A prova passa a ser
      "a suíte passa e o diff dela só troca referências aos textos" (diff em "Implementação").
+- 2026-12-07 (sob a aprovação antecipada de 2026-12-04; decisão do orquestrador, reversível): o PR 2
+  ficou com **+1.496/−23** linhas de código e testes, ~7% acima do limite de ~1.400 combinado para a
+  implementação. **Fica um PR só**: o desdobramento previsto na "Divisão" (gatilho de primeiro plano
+  e `refreshUser` sem escrita num PR próprio) **não** é aplicado. O commit 1 do PR 2 já é esse
+  recorte, então o usuário pode pedir a separação depois sem retrabalho (uma branch no commit 1).
 
 ## Implementação
 
@@ -875,6 +880,93 @@ RESET_PASSWORD_PATH)`.
   `shared` e da API, jest `native` 490 e `web` 27).
 - Sem banco: o PR 1 não toca no schema (`db:migrate`/`test:db` não se aplicam). Nenhum servidor
   de desenvolvimento iniciado.
+
+### PR 2 — `feat/account-settings` (implementado em 2026-12-07)
+
+Quatro commits, como a lista "Commits" do PR 2. Nenhum commit feito pelo implementador: os arquivos
+de cada commit ficaram separados para quem commita.
+
+**Commit 1 — `feat(mobile): re-read the account when the app comes to the foreground`** (+317/−11)
+
+- Criados: `apps/mobile/src/features/account/email-verification.ts` e `.test.ts`,
+  `apps/mobile/src/test/app-state.ts` (`captureAppState`).
+- Alterados: `api/client.ts` (`RequestScope`), `api/error-messages.ts` e `.test.ts`
+  (`SIGNED_IN_ACTION_FAILED`, `messageForSignedInAction`), `features/auth/session-store.ts` e
+  `.test.ts` (`AccountScope` com `userId`, `refreshUser` sem escrita quando nada mudou,
+  `requestRefresh` coalescido, `dispose`), `features/auth/auth-context.tsx` e `.test.tsx` (`AppState`
+  → `requestRefresh`; `accountScope` e `requestRefresh` no `useAuth`), `entry.test.ts` (Auditoria do
+  PR 1, Manutenibilidade: nenhum arquivo de `src/api/` importa de `src/links/`).
+
+**Commit 2 — `feat(mobile): add the my account screen`** (+625/−1)
+
+- Criados: `features/account/account-screen.tsx` e `.test.tsx`,
+  `features/account/email-verification-section.tsx`, `app/(app)/account.tsx`.
+- Alterados: `packages/shared/src/links.ts` (`VERIFY_EMAIL_ACTION_LABEL`), `api/auth-api.ts`
+  (`requestEmailVerification`), `app/(app)/_layout.tsx` (`anchor: APP_HOME`),
+  `features/home/home-screen.tsx` e `.test.tsx` (link "Minha conta"), `navigation/app-root.test.tsx`
+  (`/account` aberto direto e `signIn` de B).
+
+**Commit 3 — `feat(mobile): add the confirm email screen`** (+554/−11)
+
+- Criados: `features/account/verify-email-screen.tsx` e `.test.tsx`, `app/verify-email.tsx`.
+- Alterados: `api/auth-api.ts` (`confirmEmailVerification`), `navigation/route-names.ts`
+  (`VERIFY_EMAIL_ROUTE`), `navigation/root-navigator.tsx`, `navigation/app-root.test.tsx` (nome da
+  rota e a rota abrindo a tela), `links/use-link-outcome.ts` e `.test.tsx` (Auditoria do PR 1, Edge 3:
+  um resultado de link de um token que já não é o do caminho não troca um resultado guardado, com o
+  teste "`429` do token novo, depois `invalid` de T → continua o texto com a espera"; o comentário
+  do `report` passa a dizer que é o agrupamento do React que junta gravar e esquecer, e o teste de
+  renders foi renomeado para o que prova), `features/auth/reset-password-screen.tsx` (comentário de
+  uma linha no `default` exaustivo; Auditoria do PR 1, Legibilidade).
+
+**Commit 4 — `docs: describe the confirm email and my account screens`**
+
+- `docs/STACK.md` (Solução 7) e este plano.
+- Renumeração (Solução 7): 29 citações em 18 arquivos de `apps/mobile/src`, `apps/api/src` e
+  `packages/shared/src` (+1 para ≥ 0018; "Plan 0017 adds account_deleted" e "plan 0017 maps its
+  notice" → 0018; "Plans 0010-0017" → "0010-0018" no `auth-api.ts`), nada em `apps/api/drizzle`. As
+  citações do 0017 que falam deste plano (`link-token.ts`, `link-messages.ts`, `exit-to-start.tsx`,
+  `root-navigator.tsx`) ficaram. Na STACK.md, 34 citações (as duas da exclusão, "A tela do 0017
+  mostra" e "Contrato da tela (0017)", → 0018).
+
+**Tamanho:** código e testes **+1.496/−23** (estimativa ~1.290), acima do teto de ~1.300 e do
+limite de ~1.400 combinado para a implementação. O desdobramento previsto na "Divisão" (o gatilho de
+primeiro plano com o `refreshUser` sem escrita num PR próprio entre o PR 1 e o PR 2) **não foi
+aplicado**: fica para a decisão de quem abre os PRs. O commit 1 já é esse recorte (~+317 com o
+`messageForSignedInAction`, o `emailVerificationOf` e o teste do `entry`; só a parte de primeiro
+plano é ~+200), então separar é só pôr uma branch no commit 1.
+
+**Desvios do plano:**
+
+- `auth-context.test.tsx` usa um store falso e confere as chamadas de `requestRefresh` (a tabela
+  "Arquivos" pede isso); o `GET /auth/me` `n + 1` do primeiro plano é provado no
+  `account-screen.test.tsx`, com o store real.
+- O cabeçalho "Confirmar e-mail" não é conferido em teste: o `renderRouter` não desenha o cabeçalho
+  da pilha nativa (como no `/reset-password`, 0015). O teste confere que a rota abre a tela de verdade
+  (texto do "sem link" do celular e, com o link, o botão); o título fica para o roteiro manual.
+- Os testes de Minha conta respondem a releitura do foco ao abrir a tela (o `requestRefresh` é
+  coalescido: com ela sem resposta, a do `202` iria para a fila e não sairia `n + 1`).
+- `api/error-messages.test.ts` compara o `invalid_token` com `INVALID_TOKEN_MESSAGE` em vez de
+  `LINK_INVALID_MESSAGE` (opcional da Auditoria do PR 1), e por isso o teste do `entry` vale para
+  todos os arquivos de `src/api/`, inclusive testes.
+- `useLinkOutcome`: o "velho" é calculado antes do `setOutcome` (lido dentro do atualizador, o React
+  poderia rodá-lo depois de o token ser esquecido e descartar um resultado válido).
+- `verify-email-screen.tsx` exporta também `VERIFY_ONLY_IF_YOURS` e `VERIFIED_MESSAGE`, para os
+  testes não repetirem os literais.
+- O `.expo/types/router.d.ts` local (ignorado pelo git) foi regenerado com o `regenerateDeclarations`
+  do `@expo/router-server`, sem Metro, e agora tem `/account` e `/verify-email`.
+
+**Comandos e resultado:**
+
+- Estados dos commits 1, 2 e 3 (cada um montado a partir do `HEAD` com os arquivos dos commits
+  anteriores): `pnpm lint`, `tsc --noEmit` do mobile, `jest --selectProjects native` e `--selectProjects
+  web` (um por vez), todos verdes; os números estão no relatório do implementador.
+- Estado final: `pnpm format` sem mudanças; `pnpm check` verde (lint, typecheck dos 4 pacotes,
+  Vitest do `shared` e da API, jest `native` 581 e `web` 27); `pnpm test:db` verde (317 testes, no
+  Postgres que já estava ligado; o PR só muda o nome de um teste e comentários da API). Sem
+  migration. Nenhum servidor de desenvolvimento iniciado.
+- Verificação extra, revertida na hora: sem o `anchor` do `(app)` e sem o `setInterrupted` do passo
+  5, 2 testes de Minha conta falham; sem a regra do resultado velho no `useLinkOutcome` e com
+  `auth: true` na confirmação, 3 testes falham.
 
 ## Auditoria
 
@@ -978,6 +1070,119 @@ decisão 2. Além disso, "Implementação" descreve dois commits, mas a árvore 
 | Segurança / privacidade         | 10   | — (nenhum fluxo de dado novo; o esquecimento do token tem a mesma semântica; nenhum log; o `hint` não carrega dado)                                                                                                                                                                                                                                                                                                                                                                                                                     | —                                                                                                                                                                                                                                                |
 | Manutenibilidade                | 9    | Edge 11: um teste que falhe se algum arquivo de produção de `src/api/` importar `@/links/…` (cabe no `entry.test.ts`, que já tem o `importsOf`; ~8 linhas). Opcional: o `api/error-messages.test.ts` comparar com `INVALID_TOKEN_MESSAGE` em vez de `LINK_INVALID_MESSAGE`, para nem o teste de `api/` depender de `links/`.                                                                                                                                                                                                            | Depois (PR 2): hoje a direção está certa (conferida com `grep`), e o PR 2 mexe no `error-messages.ts` (`messageForSignedInAction`), que é o momento natural de travá-la.                                                                         |
 | Documentação                    | 9    | O plano se contradiz em dois pontos: a primeira linha do "Plano de testes" e o item "Prova do refactor" da Solução 1 ainda dizem "passa **sem edição**", e a decisão 2 e a "Implementação" dizem "só troca referências aos textos". "Implementação" descreve dois commits que ainda não existem. A STACK.md está completa e correta.                                                                                                                                                                                                    | **Agora**: só texto. Ajustar as duas frases para apontar a decisão 2, e fazer os dois commits como descritos (ou ajustar a "Implementação" ao que for commitado).                                                                                |
+
+### PR 2 — `feat/account-settings` (auditado em 2026-12-07)
+
+Base: árvore de trabalho contra o `HEAD` (`aff5ab9`, o PR 1 já em commit); as mudanças do PR 2
+ainda não estão em commit. Verificado nesta auditoria: `pnpm lint` ok; `tsc --noEmit` do mobile ok;
+`jest --selectProjects native` 36 suítes e 581 testes ok; `jest --selectProjects web` 5 suítes e 27
+testes ok (um projeto por vez). Sem banco (o PR só muda comentários e o nome de um teste da API) e
+sem servidor de desenvolvimento. Tamanho conferido: `git diff --numstat` sem `docs/` (+403/−50) mais
+os arquivos novos (1.120 linhas) dá ~+1.523/−50, dos quais ~29 de cada lado são a renumeração:
+bate com o "+1.496/−23" da "Implementação". A decisão de manter um PR só está em "Decisões do
+usuário".
+
+#### Completude
+
+**Soluções 2 a 7 e a tabela "Arquivos" do PR 2: tudo feito**, arquivo a arquivo:
+
+- **Cliente:** `RequestScope` no `client.ts`; `requestEmailVerification` com `auth: { token }`,
+  `signal` e `sessionExpiry` padrão; `confirmEmailVerification` com `auth: false`.
+- **Mensagens:** `SIGNED_IN_ACTION_FAILED` e `messageForSignedInAction` (o `unauthorized` entra
+  **depois** do espalhamento dos `overrides`).
+- **Store:** `AccountScope = RequestScope & { userId }`, e o `accountScope()` agora também exige
+  `status === "signedIn"`. O `refreshUser` sai sem `setState` nem `write` quando o `user` é igual no
+  estado e no armazenamento. `requestRefresh` passa pelo `createCoalescedRunner(refreshUser, () =>
+  true)`, e o `dispose` cancela a fila.
+- **`AuthProvider`:** `AppState` `"change"` → `requestRefresh` só em `"active"`, com `remove()` na
+  limpeza. `useAuth` ganha `accountScope` e `requestRefresh`.
+- **Features:** `emailVerificationOf` com `switch` exaustivo. `AccountScreen` com `ROLE_LABEL`
+  (`Record`), `useFocusEffect` e a seção montada só no `pending`. `EmailVerificationSection` segue os
+  passos 1 a 5 e a tabela de resultados. `/verify-email` com `useLinkOutcome(…, isVerified)`, `next`
+  derivado do estado e `VERIFIED_MESSAGE` neutro.
+- **Rotas e navegação:** rotas finas; `anchor: APP_HOME` no `(app)`; `VERIFY_EMAIL_ROUTE` e
+  `Stack.Screen`; link "Minha conta" na inicial, acima de "Você entrou como".
+- **Docs e renumeração:** STACK.md (Solução 7 inteira: `requestRefresh`, `messageForSignedInAction`,
+  `RequestScope`/`userId`, "Primeiros consumidores", exceção do item 5, `useLinkOutcome` com a
+  regra nova). Renumeração conferida contra o `HEAD` com `git grep -P "\b00(1[7-9]|2[0-6])\b"`:
+  todas as citações ≥ 0018 subiram +1, as duas da exclusão foram para 0018, e as do 0017 que falam
+  deste plano ficaram. O diff dos 13 arquivos renumerados é só de comentários, **com uma exceção
+  registrada**: o título de um `it` no `schema.int-spec.ts` ("purge of plan 0026"). Nada em
+  `apps/api/drizzle`.
+
+**Itens "depois (PR 2)" da Auditoria do PR 1:**
+
+| Item do PR 1                                         | Situação                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Corretude, edge 3 (resultado velho troca o guardado) | **Feito.** O `stale` é calculado antes do `setOutcome` (fora do atualizador, com o motivo no comentário). Há dois testes: o `429` novo fica sobre o `invalid` de T, e o resultado velho ainda é gravado quando não há nenhum. Vale também para a Nova senha. |
+| Legibilidade (comentário do `default`; do `report`)  | **Feito** nas duas telas e no `report`, que passa a dizer que é o agrupamento do React que junta os dois renders.                                                                                                                                            |
+| Testes (b), ordem "grava antes de esquecer"          | **Feito** do jeito barato: o teste foi renomeado para o que prova ("nunca um render sem os dois").                                                                                                                                                           |
+| Manutenibilidade, edge 11 (`api/` → `links/`)        | **Feito**: `entry.test.ts` confere todos os arquivos de `src/api/` (testes inclusos), e o `error-messages.test.ts` usa o `INVALID_TOKEN_MESSAGE`.                                                                                                            |
+| Modelagem, edge 6 (`F["kind"]` colidindo)            | **Não feito** (era "depois" sem prazo). O `verified` não colide com `noLink`/`incomplete`/`invalid`/`ready`/`tooManyAttempts`.                                                                                                                               |
+| Documentação (frases "sem edição")                   | **Parcial.** A Solução 1 e a primeira linha do "Plano de testes" foram corrigidas, mas o item 11 do "Em aberto" ainda diz "A prova é a suíte de tela da Nova senha passar sem edição".                                                                       |
+
+**Desvios** (todos em "Implementação" e aceitáveis):
+
+- O `auth-context.test.tsx` usa um store falso. O `n + 1` do primeiro plano é provado no
+  `account-screen.test.tsx`, com o store real.
+- O título "Confirmar e-mail" não é testado, porque o `renderRouter` não desenha o cabeçalho.
+- Os testes respondem a releitura do foco ao abrir a tela.
+- `VERIFY_ONLY_IF_YOURS` e `VERIFIED_MESSAGE` são exportados.
+- O `accountScope()` com a conferência de `status` não estava no plano, mas é mais seguro.
+
+**Feito sem estar no plano:** só o teste do `entry` sobre `src/api/`, que vem da Auditoria do PR 1.
+
+**Lacuna de documentação:** a "Implementação" diz que os números de cada commit estão "no relatório
+do implementador", fora do plano.
+
+#### Edge cases
+
+| #   | Caso                                                                                                                                                                             | Resultado                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Evidência                                                                                                                                                      |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Rajada de gatilhos (foco + `"active"` + o `202`)                                                                                                                                 | **Trata**: no máximo um `GET /auth/me` em voo e um na fila. Um pedido durante uma leitura não se perde                                                                                                                                                                                                                                                                                                                                                                                | `session-store.test.ts` ("three requestRefresh…"); `coalesced-runner.ts`                                                                                       |
+| 2   | `refreshUser` **direto** (`hydrate`, adoção) em paralelo com o do `refreshRunner` (exemplo: recarregar o web em `/account`, com o `GET` do `hydrate` e o do foco ao mesmo tempo) | **Falha de forma segura.** Saem dois `GET /auth/me` (um a mais). Se a confirmação cair entre as duas leituras do servidor e as respostas chegarem fora de ordem, a resposta antiga (`emailVerified: false`) passa na conferência de geração e grava por cima da nova. Minha conta volta a "não confirmado" até o próximo foco. A janela é muito estreita, e o `emailVerified` só sobe na API                                                                                          | leitura do `refreshUser` (só confere `generation`/`token`, não a ordem das leituras); `hydrateOnce` e `applyStoredSession` chamam o `refreshUser` sem o runner |
+| 3   | `refreshUser` com `user` igual no estado e diferente no armazenamento                                                                                                            | **Trata**: grava (repara o armazenamento) e chama `setState` com um `user` igual, o que gera um render a mais. Raro                                                                                                                                                                                                                                                                                                                                                                   | leitura (`sameUser(state) && sameUser(stored)`)                                                                                                                |
+| 4   | `requestRefresh` com o app ainda em `loading` ou sem sessão                                                                                                                      | **Trata**: o `refreshUser` sai sem token. A `SplashGate` não desenha nada em `loading`                                                                                                                                                                                                                                                                                                                                                                                                | teste "signed out → requestRefresh sends nothing"; `SplashGate`                                                                                                |
+| 5   | `"background"`/`"inactive"`; desmontar o provider                                                                                                                                | **Trata**: nenhuma releitura; o `remove` é chamado uma vez e um `emit` depois disso não age                                                                                                                                                                                                                                                                                                                                                                                           | `auth-context.test.tsx` (os dois casos); `account-screen.test.tsx` (`background` → `+0`)                                                                       |
+| 6   | Web, `visibilitychange`                                                                                                                                                          | **Trata**, conferido no código do `react-native-web`: `document.visibilitychange` emite `"active"` ou `"background"` (nunca `"inactive"`), e o `addEventListener` devolve uma assinatura com `remove`. Fora do DOM ele devolve `undefined`, e o `subscription.remove()` quebraria, mas o efeito só roda no cliente e o web é `output: "single"`. Duas janelas visíveis lado a lado não emitem nada, e quem cobre a mesma conta é o `TabSync`. Sem teste automático (Testes manuais 2) | `node_modules/react-native-web/dist/exports/AppState/index.js`; `app.json` (`output: "single"`)                                                                |
+| 7   | Nativo: `"active"` volta depois de qualquer `"inactive"` (central de notificações, Face ID, diálogo de permissão) e, no Android, pode chegar logo na abertura                    | **Trata**, com custo: um `GET /auth/me` a cada volta, coalescido. Na abertura ele pode correr junto com o do `hydrate` (edge 2). A rota não tem limite de tentativas (`auth.controller.ts`, `@Get("me")`), então não gasta cota                                                                                                                                                                                                                                                       | leitura                                                                                                                                                        |
+| 8   | Sessão vencida ao voltar ao primeiro plano                                                                                                                                       | **Trata** (mudança de comportamento, desejável): o `401` do `GET /auth/me` passa pelo `handleExpiredToken`. O app adota uma sessão mais nova ou vai ao login com `session_expired` já na volta, e não só na próxima ação. Sem rede, continua entrado                                                                                                                                                                                                                                  | `refreshUser` (comentário "A 401 already went through onSessionExpired")                                                                                       |
+| 9   | Escopo abortado, **mesma conta** (outra aba entrou de novo como A; adoção depois de um `401`)                                                                                    | **Trata**: mostra "Não foi possível concluir. Tente de novo.", sem aviso de envio e sem espera, e continua em `/account`                                                                                                                                                                                                                                                                                                                                                              | `account-screen.test.tsx` (os dois casos "same account"); sem o `setInterrupted`, falha (verificação do implementador)                                         |
+| 10  | Escopo abortado, **mesma conta**, e a resposta é `429` ou `503`                                                                                                                  | **Falha de forma segura, com texto enganoso.** O `interrupted` vence o `submit.error`, então a tela diz "Tente de novo." enquanto o `useSubmit` deixa o botão desligado pelo `Retry-After` (até 12 min), sem dizer a espera. Quando a espera acaba, o texto continua (agora certo). Precisa de troca de token **durante** um `429`, uma janela estreita                                                                                                                               | leitura (`errorText = interrupted ? … : …`; `useSubmit` liga o `coolingDown` de qualquer jeito)                                                                |
+| 11  | Escopo abortado, **mesma conta**, resposta `202`: o e-mail pode ter saído                                                                                                        | **Comportamento aceito** (Em aberto 12): texto neutro, sem a espera de 60 s. A cota da API (3/h) segura o reenvio                                                                                                                                                                                                                                                                                                                                                                     | Em aberto 12                                                                                                                                                   |
+| 12  | Escopo abortado, **outra conta** ou sessão encerrada                                                                                                                             | **Trata**: `accountScope()?.userId` diferente ou `null` → nada é desenhado. O `AccountStack` vai para o `/` de B sem "voltar", e nenhum `POST` sai com o token de B                                                                                                                                                                                                                                                                                                                   | `account-screen.test.tsx` ("another account adopted…", "no newer session…")                                                                                    |
+| 13  | Uma tela tentar trocar o texto do `unauthorized`                                                                                                                                 | **Trata.** Um literal `{ unauthorized }` não compila (excesso de propriedade). Uma variável do tipo `MessageOverrides` compila, mas não muda nada em execução: o `unauthorized` neutro é aplicado depois do espalhamento                                                                                                                                                                                                                                                              | `error-messages.ts` (`{ ...overrides, unauthorized: … }`); `error-messages.test.ts`                                                                            |
+| 14  | `202` de uma conta já confirmada                                                                                                                                                 | **Trata**: o `requestRefresh()` traz `emailVerified: true`, a seção desmonta e o aviso falso some. Se a releitura do foco ainda estiver em voo, a do `202` vai para a fila e não se perde                                                                                                                                                                                                                                                                                             | `account-screen.test.tsx` ("an account already confirmed…")                                                                                                    |
+| 15  | `/verify-email`: um leitor de links ou uma pré-carga abre a página                                                                                                               | **Trata**: nenhum `POST` ao montar, depois de 60 s nem ao remontar, com e sem sessão                                                                                                                                                                                                                                                                                                                                                                                                  | `verify-email-screen.test.tsx` (item 4)                                                                                                                        |
+| 16  | `/verify-email` entrado como A com um link de **outra** conta                                                                                                                    | **Trata**: o `POST` sai sem `Authorization`. O texto é neutro ("O e-mail deste link…"), e a releitura de A não muda nada (sem escrita, pela regra do `refreshUser`)                                                                                                                                                                                                                                                                                                                   | `verify-email-screen.test.tsx` (Authorization `undefined`, também no `invalid_token` entrado); `VERIFIED_MESSAGE`                                              |
+| 17  | "Pedir um novo link" com o `user` guardado velho (motorista já confirmado em outro aparelho)                                                                                     | **Falha de forma segura**: o link aparece. O toque abre Minha conta, que relê no foco e mostra "E-mail confirmado."                                                                                                                                                                                                                                                                                                                                                                   | `nextOf(state)`; `useFocusEffect`                                                                                                                              |
+| 18  | `next` por estado: embarcador, motorista confirmado, sem sessão, sessão adotada com a página aberta                                                                              | **Trata**: `null`; `null`; `hint`; e o `request` aparece quando outra aba entra com um motorista não confirmado                                                                                                                                                                                                                                                                                                                                                                       | `verify-email-screen.test.tsx` ("the way to a new link")                                                                                                       |
+| 19  | Regra do resultado velho no `useLinkOutcome`: `verified` atrasado de T depois de OTHER; `invalid` de T sobre o `429` de OTHER; `invalid` de T sem nada guardado                  | **Trata**: o final passa sempre (`!isFinal(next)`) e deixa OTHER guardado. O `429` novo fica. O velho é gravado, mas o `linkView` o ignora (o `appliesTo` é falso com OTHER), então o formulário de OTHER fica                                                                                                                                                                                                                                                                        | `use-link-outcome.test.tsx` (dois testes novos); `verify-email-screen.test.tsx` ("late 204", "late 400")                                                       |
+| 20  | `anchor` do `(app)`: `/account` aberto direto, e depois a troca de conta                                                                                                         | **Trata**: `canGoBack()` é verdadeiro e o `back()` leva a `/`. O `signIn` de B leva a `/` sem "voltar", porque o reset do `AccountStack` continua indo para o `APP_HOME`. O `TabSync` com a mesma conta não remonta (outra aba confirma → "E-mail confirmado."). A inicial fica montada embaixo de `/account`, sem efeito colateral (não faz pedido)                                                                                                                                  | `app-root.test.tsx`; `account-screen.test.tsx` ("opened directly", "another tab confirmed")                                                                    |
+| 21  | Espera de 60 s com `/terms` por cima, e depois sair da tela                                                                                                                      | **Trata**: a espera continua com `/terms` por cima e zera ao sair da tela (comportamento do MVP, Fora de escopo)                                                                                                                                                                                                                                                                                                                                                                      | `account-screen.test.tsx` ("the wait survives /terms…")                                                                                                        |
+| 22  | Sem rede: na releitura e no pedido                                                                                                                                               | **Trata**: a releitura não muda nada e o pedido mostra o texto de rede                                                                                                                                                                                                                                                                                                                                                                                                                | `refreshUser` (`!result.ok`); `account-screen.test.tsx` ("no network")                                                                                         |
+| 23  | E-mail e token em log ou rota                                                                                                                                                    | **Trata**: espiões em `console.*` em todos os testes das duas telas (`afterEach`), e o estado de navegação não tem o e-mail                                                                                                                                                                                                                                                                                                                                                           | `account-screen.test.tsx`; `verify-email-screen.test.tsx`                                                                                                      |
+| 24  | Comentários renumerados                                                                                                                                                          | **Trata**: só comentários, mais o título de um `it` da API. Nenhuma citação ≥ 0018 ficou para trás                                                                                                                                                                                                                                                                                                                                                                                    | `git diff -U0` dos 13 arquivos; `git grep -P` no `HEAD`                                                                                                        |
+
+#### Notas
+
+| Aspecto                         | Nota | O que falta para 10                                                                                                                                                                                                                                                                                                                                                                                                     | Agora ou depois                                                                                                                                                   |
+| ------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Corretude das regras de negócio | 9    | (a) Edge 10: com o escopo abortado da mesma conta, só mostrar o texto neutro quando o `submit.error` não for de espera (`429`/`503`), ou juntar os dois ("…Tente de novo {wait}."). (b) Edge 2: uma resposta mais antiga do `GET /auth/me` não pode gravar por cima de uma mais nova (contador de leitura no `refreshUser`, ou todos os chamadores passando pelo `refreshRunner`).                                      | Depois. As duas janelas são muito estreitas e falham de forma segura. (b) antes do 0025, quando o `emailVerified` liberar saque: lá a tela precisa ser confiável. |
+| Modelagem / design              | 9    | Duas portas para o mesmo efeito: o `refreshUser` direto (`hydrate`, adoção) e o `requestRefresh` coalescido. Passar o `hydrate` e a adoção pelo `refreshRunner` (ou expor só o `requestRefresh` e um `refreshNow` que espera a fila) fecha o edge 2 e tira o `GET` duplicado da abertura. Continua aberto o edge 6 do PR 1 (`F["kind"]` sem proteção de tipo).                                                          | Depois: muda o `hydrate`, que tem muitos testes, e não há bug visível hoje.                                                                                       |
+| Legibilidade                    | 9    | O `errorText` da seção é um ternário aninhado com três fontes (interrupção, erro, aviso); uma função pura `sectionAlert({ interrupted, error, notice })` com a precedência escrita leria melhor e já seria o lugar da correção do edge 10.                                                                                                                                                                              | Depois (junto com o edge 10).                                                                                                                                     |
+| Testes                          | 9    | (a) Teste do edge 10 (escopo abortado da mesma conta com `429`). (b) Um teste no projeto `web` com o `AppState` do `react-native-web` e um `visibilitychange` no `jsdom`, para o gatilho do web não depender só do roteiro manual. (c) Opcional: o título "Confirmar e-mail" (limite do `renderRouter`, como no 0015). O resto do "Plano de testes" está coberto, medido pela diferença de chamadas e com o store real. | Depois: (a) junto com a correção; (b) é barato, mas o código do `react-native-web` foi conferido nesta auditoria e o Teste manual 2 cobre.                        |
+| Escalabilidade                  | 9    | Um `GET /auth/me` (uma consulta de sessão na API) a cada volta ao primeiro plano, sem intervalo mínimo; no iOS cada `"inactive"` → `"active"` conta. Um intervalo mínimo no cliente (por exemplo, ignorar o `"active"` a menos de 30 s da última leitura bem-sucedida, sem afetar o foco de Minha conta nem o pós-`202`) reduz a carga quando a base crescer.                                                           | Depois: carga trivial no MVP. Rever no 0026 (rotinas e carga) ou quando a métrica de `/auth/me` aparecer.                                                         |
+| Segurança / privacidade         | 10   | — A confirmação sai sem `Authorization` também entrada (testado, inclusive no erro). O texto do `204` é neutro. Nada é enviado ao abrir. Escopo por conta com `userId`. Nenhum log. O e-mail fica fora das rotas. Nenhum dado novo no aparelho.                                                                                                                                                                         | —                                                                                                                                                                 |
+| Manutenibilidade                | 9    | O PR ficou ~7% acima do limite combinado (decisão do orquestrador: um PR só), e a revisão humana pesa mais. O `captureAppState` depende da forma do mock do preset do jest (`mock.results[i].value.remove`): um comentário diz isso, mas uma troca de versão do preset quebra o apoio sem uma mensagem clara (um `throw` explícito se o `remove` não existir ajudaria).                                                 | Depois: o PR está bem dividido em commits (o commit 1 pode virar PR sem retrabalho), e o apoio só afeta testes.                                                   |
+| Documentação                    | 9    | (a) O item 11 do "Em aberto" ainda diz "a suíte de tela da Nova senha passar sem edição" (contradiz a decisão 2). (b) A "Implementação" descreve quatro commits que não existem (árvore sem commit). (c) Os números verdes de cada estado de commit ficaram "no relatório do implementador", fora do plano. STACK.md completa e correta para tudo o que o PR 2 muda.                                                    | **Agora** (a) e (b): só texto e o commit como descrito. (c) Depois (opcional).                                                                                    |
+
+**Itens "agora":** só documentação e commits. Nenhum código precisa mudar antes de abrir o PR.
+
+1. Corrigir o item 11 do "Em aberto" para apontar a decisão 2 ("a suíte passa e o diff só troca
+   referências aos textos").
+2. Fazer os quatro commits do PR 2 como descritos em "Implementação", ou ajustar a "Implementação"
+   ao que for commitado.
 
 ## Testes manuais
 

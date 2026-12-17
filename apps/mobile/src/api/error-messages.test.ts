@@ -1,7 +1,11 @@
 import { API_ERROR_CODES, type ApiError, type ApiErrorCode } from "@rastreio/shared";
-import { LINK_INVALID_MESSAGE } from "@/links/link-messages";
 import type { ClientError } from "./client";
-import { messageForError } from "./error-messages";
+import {
+  INVALID_TOKEN_MESSAGE,
+  messageForError,
+  messageForSignedInAction,
+  SIGNED_IN_ACTION_FAILED,
+} from "./error-messages";
 
 function apiError(
   code: ApiErrorCode,
@@ -36,8 +40,8 @@ describe("messageForError", () => {
     ["invalid_credentials", "E-mail ou senha incorretos."],
     ["unauthorized", "Sua sessão terminou. Entre de novo."],
     ["forbidden", "Esta ação não está disponível para o seu tipo de conta."],
-    // One source: the literal is checked where it lives (link-messages.test.ts).
-    ["invalid_token", LINK_INVALID_MESSAGE],
+    // One source: the literal is checked with the link texts (link-messages.test.ts).
+    ["invalid_token", INVALID_TOKEN_MESSAGE],
     ["service_unavailable", "O serviço está ocupado. Tente de novo em alguns segundos."],
     ["active_load", "Você tem uma carga em andamento."],
     ["not_found", SOMETHING_WRONG],
@@ -82,5 +86,40 @@ describe("messageForError", () => {
     expect(messageForError(apiError("forbidden", null, 403), overrides)).toBe(
       "Esta ação não está disponível para o seu tipo de conta.",
     );
+  });
+});
+
+describe("messageForSignedInAction (plan 0017)", () => {
+  it("unauthorized → the neutral text, never the session end", () => {
+    expect(SIGNED_IN_ACTION_FAILED).toBe("Não foi possível concluir. Tente de novo.");
+    expect(messageForSignedInAction(apiError("unauthorized", null, 401))).toBe(
+      SIGNED_IN_ACTION_FAILED,
+    );
+  });
+
+  it("an override of forbidden changes forbidden; unauthorized stays neutral", () => {
+    const overrides = { forbidden: "Senha incorreta." };
+    expect(messageForSignedInAction(apiError("forbidden", null, 403), overrides)).toBe(
+      "Senha incorreta.",
+    );
+    expect(messageForSignedInAction(apiError("unauthorized", null, 401), overrides)).toBe(
+      SIGNED_IN_ACTION_FAILED,
+    );
+  });
+
+  it.each(API_ERROR_CODES.filter((code) => code !== "unauthorized"))(
+    "%s → the default text",
+    (code) => {
+      expect(messageForSignedInAction(apiError(code, 720, 429))).toBe(
+        messageForError(apiError(code, 720, 429)),
+      );
+    },
+  );
+
+  it("network and unexpected → the default texts", () => {
+    expect(messageForSignedInAction({ kind: "network" })).toBe(
+      messageForError({ kind: "network" }),
+    );
+    expect(messageForSignedInAction({ kind: "unexpected", status: 502 })).toBe(SOMETHING_WRONG);
   });
 });

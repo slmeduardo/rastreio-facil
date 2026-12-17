@@ -8,6 +8,12 @@ export type ClientError =
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ClientError };
 
+/**
+ * The account an authenticated action started in (plan 0012): its token and the signal the session
+ * store aborts on every token change. The store's `AccountScope` adds the `userId`.
+ */
+export type RequestScope = { token: string; signal: AbortSignal };
+
 /** What the client needs from a response schema (the zod schemas of `@rastreio/shared`). */
 export type ResponseSchema<T> = {
   safeParse(input: unknown): { success: true; data: T } | { success: false };

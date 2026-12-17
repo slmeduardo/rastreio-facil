@@ -10,7 +10,7 @@ export type LocalDataCleaner = {
    * its pending work (rule 10).
    */
   scope: CleanupScope;
-  /** Stops whoever keeps writing (plan 0020: background location task). Runs before any `clear`. */
+  /** Stops whoever keeps writing (plan 0021: background location task). Runs before any `clear`. */
   stop?: () => Promise<void>;
   clear: () => Promise<void>;
 };
@@ -23,8 +23,8 @@ export type LocalDataCleaner = {
 export const LOCAL_DATA_CLEANERS: readonly LocalDataCleaner[] = [
   { name: "session", scope: "credential", clear: () => deviceSession.clear() },
   { name: "account-owner", scope: "account", clear: () => accountOwner.clear() },
-  // 0020: { name: "tracking-queue", scope: "account", stop: stopLocationTask, clear: ... }
-  // 0022: { name: "receipt-photos", scope: "account", clear: ... }
+  // 0021: { name: "tracking-queue", scope: "account", stop: stopLocationTask, clear: ... }
+  // 0023: { name: "receipt-photos", scope: "account", clear: ... }
 ];
 
 /**

@@ -1,7 +1,7 @@
 import type { AuthResponse, AuthUser } from "@rastreio/shared";
 import { fetch as expoFetch } from "expo/fetch";
 import * as authApi from "@/api/auth-api";
-import { type ApiClient, createApiClient, type FetchLike } from "@/api/client";
+import { type ApiClient, createApiClient, type FetchLike, type RequestScope } from "@/api/client";
 import { API_BASE_URL } from "@/config/api-url";
 import { createCoalescedRunner } from "./coalesced-runner";
 import { type InstallMarker, installMarker } from "./install-marker";
@@ -21,7 +21,7 @@ import {
 } from "./session-storage";
 import { type TabSync, tabSync } from "./tab-sync";
 
-/** Why the session ended, shown by the login screen. Plan 0017 adds "account_deleted". */
+/** Why the session ended, shown by the login screen. Plan 0018 adds "account_deleted". */
 export type SessionEndNotice = "session_expired";
 
 /** Also shown by the login: the logout could not delete the device session (plan 0010). */
@@ -42,8 +42,10 @@ export type LogoutResult = { ok: true } | { ok: false; failed: string[] };
  * sends every request with `auth: { token: scope.token }` and `signal: scope.signal`, and checks
  * `scope.signal.aborted` before each step that is not a request (navigate, write local state).
  * After a token change the next step never goes out, and one already sent carries the old token.
+ * `userId` tells an aborted action whether the account is still the same (plan 0017): a new token
+ * of the same account keeps the screen mounted, so it says the action did not finish.
  */
-export type AccountScope = { token: string; signal: AbortSignal };
+export type AccountScope = RequestScope & { userId: string };
 
 export type SessionStore = {
   getState(): AuthState;
@@ -53,12 +55,17 @@ export type SessionStore = {
   logout(): Promise<LogoutResult>;
   endSession(notice: SessionEndNotice): Promise<void>;
   refreshUser(): Promise<void>;
+  /**
+   * Re-reads the account (plan 0017: focus, foreground): a burst becomes at most one `GET /auth/me`
+   * in flight and one queued, and a request during a read is never lost.
+   */
+  requestRefresh(): void;
   getToken(): string | null;
   /** The current account, for an action that must not outlive it; `null` when signed out. */
   accountScope(): AccountScope | null;
   /** The single API client: same token and same "session expired" path for screens and tasks. */
   api: ApiClient;
-  /** Stops hearing other tabs and drops a queued re-read. Only tests call it. */
+  /** Stops hearing other tabs and drops the queued re-reads. Only tests call it. */
   dispose(): void;
 };
 
@@ -73,7 +80,7 @@ export type SessionStoreOptions = {
   tabSync?: TabSync | null;
 };
 
-/** A `401` keeps the account data (resumed by the same account); plan 0017 maps its notice. */
+/** A `401` keeps the account data (resumed by the same account); plan 0018 maps its notice. */
 const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
   session_expired: "credential",
 };
@@ -85,13 +92,13 @@ function sameUser(a: AuthUser, b: AuthUser): boolean {
 }
 
 /**
- * Owner of the session outside React: the background tasks of plan 0020 run without the tree and
+ * Owner of the session outside React: the background tasks of plan 0021 run without the tree and
  * need the same token, client and "session expired" path. React only observes it (auth-context).
  *
  * The state may go from signedIn (A) straight to signedIn (B), without signedOut in between (a
  * sign-in over another account's session). AccountStack then starts the signed-in area over:
  * its components (mounted again) and its navigation (back to "/"). Any in-memory cache per account
- * (from plan 0018 on) must also be reset when `user.id` changes, not only on signedOut.
+ * (from plan 0019 on) must also be reset when `user.id` changes, not only on signedOut.
  *
  * On the web another tab may sign in or out (plan 0013): `tabSync` asks for a re-read of the stored
  * session, which runs only between local transitions (sign-in, logout, session end, hydrate) and
@@ -120,6 +127,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   let deadToken: string | null = null;
   let unsubscribeTabs: () => void = () => {};
   const runner = createCoalescedRunner(applyStoredSession, () => transitionsInFlight === 0);
+  // Always allowed: `refreshUser` itself drops an answer older than a token change.
+  const refreshRunner = createCoalescedRunner(refreshUser, () => true);
 
   async function inTransition<T>(run: () => Promise<T>): Promise<T> {
     transitionsInFlight += 1;
@@ -241,7 +250,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       stored.token !== deadToken
     ) {
       // No local cleanup: every device cleaner was reviewed for the adoption
-      // (`ADOPTION_REVIEWED_CLEANERS` in local-data-coverage.test.ts). Plan 0018 hooks
+      // (`ADOPTION_REVIEWED_CLEANERS` in local-data-coverage.test.ts). Plan 0019 hooks
       // `onAccountChange` here and in `signIn`.
       enter(stored.token, stored.user);
       // The stored value may be old (a page back from the bfcache): the API confirms the account.
@@ -283,10 +292,14 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       runner.request(); // another tab changed the session: adopt it instead of writing over it
       return;
     }
+    const user = result.data.user;
+    if (state.status === "signedIn" && sameUser(state.user, user) && sameUser(stored.user, user)) {
+      return; // nothing changed: no write and no render of every `useAuth` (plan 0017)
+    }
     // State first, then the write, both in this same tick: a sign-in starting later writes after it.
-    setState({ status: "signedIn", user: result.data.user });
+    setState({ status: "signedIn", user });
     try {
-      await storage.write({ token, user: result.data.user });
+      await storage.write({ token, user });
     } catch {
       // The stored user stays older; the next launch refreshes it again.
     }
@@ -468,13 +481,18 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     logout,
     endSession,
     refreshUser,
+    requestRefresh: () => refreshRunner.request(),
     getToken: () => currentToken,
+    // A token is current only signed in (`enter` sets both in the same tick).
     accountScope: () =>
-      currentToken === null ? null : { token: currentToken, signal: scope.signal },
+      currentToken === null || state.status !== "signedIn"
+        ? null
+        : { token: currentToken, signal: scope.signal, userId: state.user.id },
     api,
     dispose() {
       unsubscribeTabs();
       runner.cancel();
+      refreshRunner.cancel();
     },
   };
 }
