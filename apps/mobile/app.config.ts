@@ -70,7 +70,12 @@ const config: ExpoConfig = {
     ],
     [
       "expo-camera",
-      { cameraPermission: "O Rastreio Fácil usa a câmera para fotografar o canhoto de entrega." },
+      {
+        cameraPermission: "O Rastreio Fácil usa a câmera para fotografar o canhoto de entrega.",
+        // Photos only: no microphone permission (the plugin would add one in English).
+        microphonePermission: false,
+        recordAudioAndroid: false,
+      },
     ],
     // No biometrics (no English NSFaceIDUsageDescription); keep the encrypted file out of the
     // Android auto backup (restored without the Keystore key, it could not be read).
