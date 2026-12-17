@@ -1,0 +1,109 @@
+name: CI
+
+# Never switch to pull_request_target or workflow_run with a checkout of the PR head.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+# Rule for this file: no ${{ }} expression inside run:. Pass context values through env:.
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # No database here: proves the unit tests do not depend on it.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Lint, typecheck and unit tests
+        run: pnpm check
+
+  db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # rastreio/rastreio is a local and CI-only credential; never reuse it as a secret elsewhere.
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rastreio
+          POSTGRES_PASSWORD: rastreio
+          POSTGRES_DB: rastreio
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U rastreio -d rastreio"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # No job-level DATABASE_URL: only the db:migrate steps get it.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Committed migrations are append-only
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash .github/scripts/ci-migrations-append-only.sh
+
+      - name: Migrations are in sync with the schema
+        run: bash .github/scripts/ci-migrations-in-sync.sh
+
+      - name: Migration journal is in order
+        run: bash .github/scripts/ci-migrations-journal.sh
+
+      - name: Apply migrations
+        env:
+          DATABASE_URL: postgres://rastreio:rastreio@localhost:5432/rastreio
+        run: pnpm db:migrate
+
+      - name: Apply migrations again (no-op)
+        env:
+          DATABASE_URL: postgres://rastreio:rastreio@localhost:5432/rastreio
+        run: pnpm db:migrate
+
+      - name: Every migration applied exactly once
+        env:
+          DB_CONTAINER: ${{ job.services.db.id }}
+        run: bash .github/scripts/ci-migrations-applied.sh
+
+      # No env: uses the default rastreio_test URL on localhost.
+      - name: Database integration tests
+        run: pnpm test:db
