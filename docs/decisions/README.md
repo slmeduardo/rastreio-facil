@@ -11,17 +11,11 @@ Uma ADR (registro de decisão) por escolha que seria cara de desfazer ou que alg
 
 O código já roda com o padrão proposto em parte delas; cada ADR diz o que falta.
 
-| Nº                                             | Decisão                                           | Data       |
-| ---------------------------------------------- | ------------------------------------------------- | ---------- |
-| [0036](0036-unproven-delivery-outcome.md)      | Destino dos R$ 15 sem canhoto nem confirmação     | 2026-11-18 |
-| [0037](0037-shipper-closes-without-receipt.md) | Embarcador encerra a carga sem canhoto            | 2026-11-18 |
-| [0038](0038-reserve-fund.md)                   | Fundo de reserva sobre a margem                   | 2026-11-18 |
-| [0039](0039-linked-load-deadline.md)           | Prazo da carga vinculada sem rastreio             | 2026-11-18 |
-| [0040](0040-one-cpf-per-account.md)            | CPF único no primeiro saque                       | 2026-11-18 |
-| [0041](0041-late-or-duplicate-payment.md)      | Pagamento atrasado ou duplicado                   | 2026-11-18 |
-| [0042](0042-deleted-account-balance.md)        | Exclusão de conta com saldo                       | 2026-11-18 |
-| [0043](0043-support-admin-approval.md)         | Acesso do suporte ao painel                       | 2026-11-18 |
-| [0044](0044-real-providers.md)                 | Provedores reais de Pix, endereço, e-mail e fotos | 2026-12-04 |
+| Nº                                     | Decisão                                           | Data       |
+| -------------------------------------- | ------------------------------------------------- | ---------- |
+| [0038](0038-reserve-fund.md)           | Fundo de reserva sobre a margem                   | 2026-11-18 |
+| [0043](0043-support-admin-approval.md) | Acesso do suporte ao painel                       | 2026-11-18 |
+| [0044](0044-real-providers.md)         | Provedores reais de Pix, endereço, e-mail e fotos | 2026-12-04 |
 
 ## Aceitas
 
@@ -46,8 +40,6 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0018](0018-append-only-money-ledgers.md)        | Dinheiro em livros só de inclusão                           | 2026-12-07 |
 | [0019](0019-simulated-providers-behind-ports.md) | Provedores externos atrás de portas, simulados até o deploy | 2026-12-07 |
 | [0020](0020-expo-location-tracking.md)           | Rastreio com `expo-location`                                | 2026-12-07 |
-| [0022](0022-offline-first-closing.md)            | Encerrar agora, decidir o dinheiro depois da sincronização  | 2026-12-07 |
-| [0023](0023-withdrawal-minimum-and-hold.md)      | Saque mínimo de R$ 14 e carência de 7 dias                  | 2026-12-10 |
 | [0024](0024-work-in-parts.md)                    | Trabalho em partes grandes, com spec                        | 2026-12-16 |
 | [0025](0025-design-skills-by-hand.md)            | Skills de design copiadas à mão                             | 2026-12-17 |
 | [0026](0026-full-screen-map-with-sheet.md)       | Mapa em tela cheia com painel inferior                      | 2026-12-17 |
@@ -60,14 +52,32 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0033](0033-biome-plus-eslint.md)                | Biome, e ESLint só onde o Biome não alcança                 | 2026-12-17 |
 | [0034](0034-acceptance-criteria-in-ci.md)        | Critérios de aceite conferidos na CI                        | 2026-12-17 |
 | [0035](0035-one-branch-per-part.md)              | Fechar a pilha de PRs e usar uma branch por parte           | 2026-12-17 |
+| [0036](0036-unproven-delivery-outcome.md)        | Destino dos R$ 15 sem canhoto nem confirmação               | 2026-11-18 |
+| [0037](0037-shipper-closes-without-receipt.md)   | Embarcador encerra a carga sem canhoto                      | 2026-11-18 |
+| [0039](0039-linked-load-deadline.md)             | Prazo da carga vinculada sem rastreio                       | 2026-11-18 |
+| [0040](0040-one-cpf-per-account.md)              | CPF único no primeiro saque                                 | 2026-11-18 |
+| [0042](0042-deleted-account-balance.md)          | Exclusão de conta com saldo                                 | 2026-11-18 |
 | [0045](0045-opus-plans-opencode-writes.md)       | Opus planeja e revisa, OpenCode escreve o código            | 2026-12-17 |
 | [0046](0046-tracking-cadence.md)                 | Um ponto a cada 5 min em movimento e 10 min parado          | 2026-12-17 |
 | [0047](0047-moving-time-from-distance.md)        | Limitar o tempo em movimento pela distância                 | 2026-12-17 |
 | [0048](0048-seven-day-tracking-limit.md)         | Rastreio de até 7 dias                                      | 2026-12-17 |
+| [0049](0049-withdrawal-minimum-seven.md)         | Saque mínimo de R$ 7 e carência de 7 dias                   | 2026-12-17 |
+| [0050](0050-pay-on-arrival.md)                   | Se a carga chegou, o motorista recebe                       | 2026-12-17 |
+| [0051](0051-name-at-signup.md)                   | Um nome no cadastro                                         | 2026-12-17 |
+| [0052](0052-approximate-live-numbers.md)         | Km aproximados e cobertura, sem previsão de chegada         | 2026-12-17 |
+| [0053](0053-driver-interrupts-trip.md)           | O motorista pode interromper a viagem                       | 2026-12-17 |
+
+## Rejeitadas
+
+| Nº                                        | Decisão                         | Data       |
+| ----------------------------------------- | ------------------------------- | ---------- |
+| [0041](0041-late-or-duplicate-payment.md) | Pagamento atrasado ou duplicado | 2026-11-18 |
 
 ## Substituídas
 
-| Nº                                    | Decisão                                        | Data       |
-| ------------------------------------- | ---------------------------------------------- | ---------- |
-| [0007](0007-biome-only-lint.md)       | Lint e formatação só com Biome                 | 2026-11-25 |
-| [0021](0021-leaflet-openstreetmap.md) | Mapa do embarcador com Leaflet e OpenStreetMap | 2026-12-07 |
+| Nº                                          | Decisão                                                    | Data       |
+| ------------------------------------------- | ---------------------------------------------------------- | ---------- |
+| [0007](0007-biome-only-lint.md)             | Lint e formatação só com Biome                             | 2026-11-25 |
+| [0021](0021-leaflet-openstreetmap.md)       | Mapa do embarcador com Leaflet e OpenStreetMap             | 2026-12-07 |
+| [0022](0022-offline-first-closing.md)       | Encerrar agora, decidir o dinheiro depois da sincronização | 2026-12-07 |
+| [0023](0023-withdrawal-minimum-and-hold.md) | Saque mínimo de R$ 14 e carência de 7 dias                 | 2026-12-10 |

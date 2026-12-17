@@ -1,6 +1,6 @@
 # 0036 — Destino dos R$ 15 sem canhoto nem confirmação
 
-- **Status:** proposta
+- **Status:** aceita
 - **Data:** 2026-11-18
 - **Origem:** [business-rules.md](../product/business-rules.md) §15, item 1
 
@@ -14,4 +14,6 @@ Motorista recebe R$ 0 e a plataforma fica com R$ 15.
 
 ## Consequências
 
-O código já segue esta proposta (`unproven_delivery`, 96 h). Falta a confirmação do dono, porque aumenta o risco 5 da seção 14.
+O código já segue esta proposta (`unproven_delivery`, 96 h). Aumenta o risco 5 da seção 14.
+
+Confirmada pelo dono em 2026-12-17, na revisão do fluxo. O mesmo destino vale para a viagem interrompida pelo motorista ([0053](0053-driver-interrupts-trip.md)).

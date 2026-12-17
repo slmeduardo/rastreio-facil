@@ -1,6 +1,6 @@
 # 0022 — Encerrar agora, decidir o dinheiro depois da sincronização
 
-- **Status:** aceita
+- **Status:** substituída por [0050](0050-pay-on-arrival.md)
 - **Data:** 2026-12-07
 - **Origem:** [plano 0030b](../archive/plans/0030b-offline-close.md)
 
