@@ -11,14 +11,14 @@ import {
   type LoginRequest,
   type SignupRequest,
 } from "@rastreio/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { isUniqueViolation } from "../common/db-errors.js";
-import { CapacityExceededError } from "../common/http-errors.js";
 import { DatabaseService } from "../db/database.service.js";
 import { termsAcceptances, users } from "../db/schema.js";
 import { type ThrottleScope, USERS_EMAIL_UNIQUE } from "./auth.constants.js";
 import { toAuthUser } from "./auth-user.js";
 import { getDummyHash, hashPassword, verifyPassword } from "./password.js";
+import { refundOnCapacity } from "./refund-on-capacity.js";
 import { SessionService } from "./session.service.js";
 import { ThrottleService } from "./throttle.service.js";
 import type { ThrottleSubject } from "./throttle-key.js";
@@ -64,7 +64,7 @@ export class AuthService implements OnModuleInit {
     if (input.acceptedTermsVersion !== CURRENT_TERMS_VERSION) {
       throw conflict({ code: "terms_outdated" });
     }
-    const passwordHash = await this.refundOnCapacity(["signup_ip"], subject, () =>
+    const passwordHash = await refundOnCapacity(this.throttle, ["signup_ip"], subject, () =>
       hashPassword(input.password),
     );
 
@@ -102,30 +102,43 @@ export class AuthService implements OnModuleInit {
    * hash, in a short transaction with `FOR SHARE`, which conflicts with the UPDATE of the change: if
    * the login locks first, the change waits and then deletes this session; if the change locks
    * first, the login re-reads the row and finds no match. No match → `401`, counted as a failure.
+   * A deleted account (plan 0008) is never found: its email falls into the dummy hash, and a deletion
+   * that commits during the hash leaves no row with that hash and `deleted_at IS NULL`.
    */
   async login(input: LoginRequest, ip: string): Promise<AuthResponse> {
     const subject: ThrottleSubject = { email: input.email, ip };
     await this.throttle.hitAll(LOGIN_SCOPES, subject);
 
-    const { user, valid } = await this.refundOnCapacity(LOGIN_SCOPES, subject, async () => {
-      const [found] = await this.database.db
-        .select()
-        .from(users)
-        .where(eq(users.email, input.email))
-        .limit(1);
-      const matches = await verifyPassword(
-        input.password,
-        found?.passwordHash ?? (await getDummyHash()),
-      );
-      return { user: found, valid: matches };
-    });
+    const { user, valid } = await refundOnCapacity(
+      this.throttle,
+      LOGIN_SCOPES,
+      subject,
+      async () => {
+        const [found] = await this.database.db
+          .select()
+          .from(users)
+          .where(and(eq(users.email, input.email), isNull(users.deletedAt)))
+          .limit(1);
+        const matches = await verifyPassword(
+          input.password,
+          found?.passwordHash ?? (await getDummyHash()),
+        );
+        return { user: found, valid: matches };
+      },
+    );
     if (!user || !valid) throw invalidCredentials();
 
     const token = await this.database.db.transaction(async (tx) => {
       const [current] = await tx
         .select({ id: users.id })
         .from(users)
-        .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
+        .where(
+          and(
+            eq(users.id, user.id),
+            eq(users.passwordHash, user.passwordHash),
+            isNull(users.deletedAt),
+          ),
+        )
         .for("share");
       return current ? this.sessions.create(tx, user.id) : null;
     });
@@ -135,33 +148,5 @@ export class AuthService implements OnModuleInit {
     await this.throttle.clear("login_email_ip", subject);
     await this.throttle.clear("login_email", subject);
     return { token, user: toAuthUser(user) };
-  }
-
-  /**
-   * Runs the part with a password hash. Refused for capacity (503), the attempt tested no password:
-   * the scopes it took are given back before the error goes on, so retrying a burst never ends in
-   * 429.
-   */
-  private async refundOnCapacity<T>(
-    taken: readonly ThrottleScope[],
-    subject: ThrottleSubject,
-    work: () => Promise<T>,
-  ): Promise<T> {
-    try {
-      return await work();
-    } catch (error: unknown) {
-      if (error instanceof CapacityExceededError) await this.refundAll(taken, subject);
-      throw error;
-    }
-  }
-
-  /** Gives back one attempt in each scope taken by an attempt that tested no password. */
-  private async refundAll(
-    taken: readonly ThrottleScope[],
-    subject: ThrottleSubject,
-  ): Promise<void> {
-    for (const scope of taken) {
-      await this.throttle.refund(scope, subject);
-    }
   }
 }

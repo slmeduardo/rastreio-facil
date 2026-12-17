@@ -1,3 +1,9 @@
+import {
+  ACCOUNT_DELETION_BLOCKING_STATUSES,
+  type AccountDeletionBlockingStatus,
+  type UserRole,
+} from "@rastreio/shared";
+
 /** A session lives 30 days since its last use (sliding)... */
 export const SESSION_TTL_DAYS = 30;
 /** ...is pushed back at most once a day (renewed when less than TTL - 1 days are left)... */
@@ -43,7 +49,9 @@ export interface ThrottleRule {
  * two email scopes. Signup and password reset requests: every attempt counts, account or not
  * (plan 0005, decision 9). Email verification requests: every request of an unverified account
  * counts, keyed by its email (plan 0006). The two confirmations by link: only invalid tokens count,
- * one scope per route, so a valid token is never refused (decision 4 of plan 0006).
+ * one scope per route, so a valid token is never refused (decision 4 of plan 0006). Account deletion:
+ * every attempt counts, keyed by the session's email; a `503` gives the attempt back and an active
+ * load (`409`, the password was right) clears it (decision 5 of plan 0008).
  */
 export const THROTTLE_RULES = {
   login_ip: { kind: "ip", limit: 50, windowMinutes: 15 },
@@ -55,6 +63,7 @@ export const THROTTLE_RULES = {
   verify_request_email: { kind: "email", limit: 3, windowMinutes: 60 },
   reset_confirm_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
   verify_confirm_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
+  delete_account_email: { kind: "email", limit: 5, windowMinutes: 60 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;
@@ -102,3 +111,13 @@ export const VERIFY_EMAIL_PATH = "/verify-email";
 
 /** Expired `email_tokens` rows are deleted at boot and then every hour (tokens live 60 min to 48 h). */
 export const EMAIL_TOKEN_PURGE_EVERY_MS = 60 * 60_000;
+
+/**
+ * Load statuses that block the account deletion, per role (decision 7 of plan 0008): the shipper
+ * until the load is closed or its Pix expired, the driver while linked or tracking. Each value is
+ * tested against `loads.status` (auth.constants.spec.ts) and blocks in account-deletion.int-spec.ts.
+ */
+export const ACTIVE_LOAD_STATUSES_BY_ROLE = {
+  shipper: ACCOUNT_DELETION_BLOCKING_STATUSES,
+  driver: ["linked", "tracking"],
+} as const satisfies Record<UserRole, readonly AccountDeletionBlockingStatus[]>;

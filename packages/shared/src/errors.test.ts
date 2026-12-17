@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ACCOUNT_DELETION_BLOCKING_STATUSES } from "./auth.ts";
 import { API_ERROR_CODES, apiErrorSchema } from "./errors.ts";
 
 describe("apiErrorSchema", () => {
@@ -19,14 +20,33 @@ describe("apiErrorSchema", () => {
     );
   });
 
-  it.each(API_ERROR_CODES.filter((code) => code !== "invalid_body"))(
+  it.each(API_ERROR_CODES.filter((code) => code !== "invalid_body" && code !== "active_load"))(
     "accepts %s without fields",
     (code) => {
       expect(apiErrorSchema.safeParse({ code }).success).toBe(true);
     },
   );
 
+  it.each(ACCOUNT_DELETION_BLOCKING_STATUSES)(
+    "accepts active_load with loadStatus %s",
+    (status) => {
+      expect(apiErrorSchema.safeParse({ code: "active_load", loadStatus: status }).success).toBe(
+        true,
+      );
+    },
+  );
+
   it.each<[string, unknown]>([
+    ["active_load without loadStatus", { code: "active_load" }],
+    [
+      "active_load with a status that does not block",
+      { code: "active_load", loadStatus: "closed" },
+    ],
+    [
+      "active_load with an extra property",
+      { code: "active_load", loadStatus: "paid", loadId: "00000000-0000-4000-8000-000000000001" },
+    ],
+    ["active_load with fields", { code: "active_load", loadStatus: "paid", fields: [] }],
     ["invalid_body without fields", { code: "invalid_body" }],
     ["unauthorized with fields", { code: "unauthorized", fields: [] }],
     ["too_many_attempts with fields", { code: "too_many_attempts", fields: [] }],

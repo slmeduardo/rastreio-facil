@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-import { type ApiErrorCode, apiErrorSchema, type UserRole } from "@rastreio/shared";
+import { type ApiErrorCode, apiErrorSchema, RULES, type UserRole } from "@rastreio/shared";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { expect, vi } from "vitest";
 import {
@@ -9,13 +9,21 @@ import {
   THROTTLE_RULES,
   type ThrottleScope,
 } from "../auth/auth.constants.js";
+import { EmailTokenService } from "../auth/email-token.service.js";
 import { hashLimiter, hashPassword } from "../auth/password.js";
 import { SessionService } from "../auth/session.service.js";
 import { hashSessionToken } from "../auth/session-token.js";
 import { type ThrottleSubject, throttleKeyHash } from "../auth/throttle-key.js";
 import { DEFAULT_APP_URL } from "../config/env.js";
 import { type Database, DatabaseService } from "../db/database.service.js";
-import { authThrottles, emailTokens, sessions, termsAcceptances, users } from "../db/schema.js";
+import {
+  authThrottles,
+  emailTokens,
+  loads,
+  sessions,
+  termsAcceptances,
+  users,
+} from "../db/schema.js";
 import { TEST_THROTTLE_KEY_SECRET } from "../db/test-database.js";
 import { Mailer, type MailMessage } from "../mail/mailer.js";
 import { MemoryMailer } from "../mail/memory.mailer.js";
@@ -213,6 +221,92 @@ export async function ageEmailToken(
       createdAt: sql`least(${emailTokens.createdAt}, ${expiresAt} - interval '1 minute')`,
     })
     .where(eq(emailTokens.tokenHash, tokenHash));
+}
+
+/** `EmailTokenService.issue` for an account that must be active: a `null` fails the test. */
+export async function issueEmailToken(
+  app: NestFastifyApplication,
+  userId: string,
+  purpose: EmailTokenPurpose,
+): Promise<string> {
+  const token = await app.get(EmailTokenService).issue(userId, purpose);
+  if (token === null) throw new Error("issue returned null for an active account");
+  return token;
+}
+
+/** The values `users_deleted_anonymized` requires (decision 2 of plan 0008), plus `deleted_at`. */
+export const ANONYMIZED_USER = {
+  email: sql`'deleted-' || ${users.id}::text || '@invalid'`,
+  passwordHash: "!",
+  emailVerifiedAt: null,
+  passwordChangedAt: null,
+  deletedAt: sql`now()`,
+};
+
+/**
+ * Leaves an account as the deletion of plan 0008 does (tokens, then sessions, then the anonymized
+ * row), straight in the database: tests of the other flows use it to meet a deleted account.
+ */
+export async function markAccountDeleted(db: Database, userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.delete(emailTokens).where(eq(emailTokens.userId, userId));
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx.update(users).set(ANONYMIZED_USER).where(eq(users.id, userId));
+  });
+}
+
+/** The whole `users` row of one id (undefined when there is none). */
+export async function userRow(db: Database, id: string) {
+  const [row] = await db.select().from(users).where(eq(users.id, id));
+  return row;
+}
+
+type LoadStatus = typeof loads.$inferSelect.status;
+
+export interface LoadFixture {
+  shipperId: string;
+  /** Required by `linked` and `tracking`; optional for `closed` (completed with it, cancelled without). */
+  driverId?: string;
+  status: LoadStatus;
+}
+
+/**
+ * A load in `status` with the smallest set of columns its checks accept (no route writes loads yet,
+ * plans 0010 and 0011). Returns its id.
+ */
+export async function insertLoad(
+  db: Database,
+  { shipperId, driverId, status }: LoadFixture,
+): Promise<string> {
+  const paid = status !== "awaiting_payment" && status !== "payment_expired";
+  const withDriver =
+    status === "linked" || status === "tracking" || (status === "closed" && !!driverId);
+  if (withDriver && driverId === undefined) throw new Error(`a ${status} load needs a driver`);
+  const tracked = status === "tracking" || (status === "closed" && withDriver);
+  const closed = status === "closed";
+  const [row] = await db
+    .insert(loads)
+    .values({
+      shipperId,
+      driverId: withDriver ? driverId : null,
+      status,
+      outcome: closed ? (tracked ? "completed" : "cancelled") : null,
+      priceCents: RULES.LOAD_PRICE_CENTS,
+      driverRewardCents: RULES.DRIVER_REWARD_CENTS,
+      platformShareCents: RULES.PLATFORM_SHARE_CENTS,
+      pickupAddress: "Rua A, 1",
+      pickupLat: -23.55,
+      pickupLng: -46.63,
+      dropoffAddress: "Rua B, 2",
+      dropoffLat: -22.9,
+      dropoffLng: -43.2,
+      paidAt: paid ? sql`now() - interval '2 hours'` : null,
+      trackingStartedAt: tracked ? sql`now() - interval '1 hour'` : null,
+      closedAt: closed ? sql`now()` : null,
+    })
+    .returning({ id: loads.id });
+  if (!row) throw new Error("insert returned no row");
+  return row.id;
 }
 
 /** The emails the app sent to one address (`MAIL_TRANSPORT=memory` in pnpm test:db). */

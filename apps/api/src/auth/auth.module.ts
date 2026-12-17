@@ -1,5 +1,7 @@
 import { Module } from "@nestjs/common";
 import { MailModule } from "../mail/mail.module.js";
+import { AccountController } from "./account.controller.js";
+import { AccountDeletionService } from "./account-deletion.service.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { EmailTokenService } from "./email-token.service.js";
@@ -11,13 +13,19 @@ import { SessionService } from "./session.service.js";
 import { ThrottleService } from "./throttle.service.js";
 
 /**
- * Accounts, sessions, password recovery and email verification. SessionService is exported for the
- * global SessionGuard; ThrottleService and EmailTokenService for the later plans (account
- * deletion); PasswordResetService and EmailVerificationService for the support panel (rule 12).
+ * Accounts, sessions, password recovery, email verification and account deletion. SessionService is
+ * exported for the global SessionGuard; ThrottleService and EmailTokenService for the later plans;
+ * PasswordResetService, EmailVerificationService and AccountDeletionService for the support panel
+ * (rule 12).
  */
 @Module({
   imports: [MailModule],
-  controllers: [AuthController, PasswordResetController, EmailVerificationController],
+  controllers: [
+    AuthController,
+    PasswordResetController,
+    EmailVerificationController,
+    AccountController,
+  ],
   providers: [
     AuthService,
     SessionService,
@@ -25,6 +33,7 @@ import { ThrottleService } from "./throttle.service.js";
     EmailTokenService,
     PasswordResetService,
     EmailVerificationService,
+    AccountDeletionService,
   ],
   exports: [
     SessionService,
@@ -32,6 +41,7 @@ import { ThrottleService } from "./throttle.service.js";
     EmailTokenService,
     PasswordResetService,
     EmailVerificationService,
+    AccountDeletionService,
   ],
 })
 export class AuthModule {}

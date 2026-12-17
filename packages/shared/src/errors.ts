@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACCOUNT_DELETION_BLOCKING_STATUSES, type AccountDeletionBlockingStatus } from "./auth.ts";
 
 /**
  * Stable error codes returned by every API error response. The app translates them to pt-BR.
@@ -18,21 +19,35 @@ export const API_ERROR_CODES = [
   "invalid_token",
   "service_unavailable",
   "internal_error",
+  "active_load",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
-/** Only `invalid_body` carries `fields` (the paths of the invalid fields, never their values). */
+/** Codes that carry a field besides `code`. */
+type CodeWithFields = "invalid_body" | "active_load";
+
+/**
+ * Only two codes carry more than `code`: `invalid_body` has `fields` (the paths of the invalid
+ * fields, never their values), and `active_load` (`409` of the account deletion, plan 0008) has the
+ * `loadStatus` that blocks it.
+ */
 export type ApiError =
   | { code: "invalid_body"; fields: string[] }
-  | { code: Exclude<ApiErrorCode, "invalid_body"> };
+  | { code: "active_load"; loadStatus: AccountDeletionBlockingStatus }
+  | { code: Exclude<ApiErrorCode, CodeWithFields> };
 
 const OTHER_CODES = API_ERROR_CODES.filter(
-  (code): code is Exclude<ApiErrorCode, "invalid_body"> => code !== "invalid_body",
+  (code): code is Exclude<ApiErrorCode, CodeWithFields> =>
+    code !== "invalid_body" && code !== "active_load",
 );
 
-/** Strict: nothing besides `code` and `fields`. Used by the API filter, the tests and the app. */
+/** Strict: nothing besides `code` and its own field. Used by the API filter, the tests and the app. */
 export const apiErrorSchema: z.ZodType<ApiError> = z.discriminatedUnion("code", [
   z.strictObject({ code: z.literal("invalid_body"), fields: z.array(z.string()) }),
+  z.strictObject({
+    code: z.literal("active_load"),
+    loadStatus: z.enum(ACCOUNT_DELETION_BLOCKING_STATUSES),
+  }),
   z.strictObject({ code: z.enum(OTHER_CODES) }),
 ]);

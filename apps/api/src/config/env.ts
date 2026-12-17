@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { CURRENT_TERMS_VERSION } from "@rastreio/shared";
+import { CURRENT_TERMS_VERSION, emailSchema } from "@rastreio/shared";
 import { z } from "zod";
 
 /** Names that @fastify/proxy-addr expands to address ranges (a PaaS proxy often has a dynamic IP). */
@@ -24,6 +24,7 @@ const MAIL_TRANSPORT_REQUIRED = "required: use `console` on a local machine (see
 const MAIL_TRANSPORT_UNKNOWN = "must be console or memory (see .env.example)";
 const MAIL_PROVIDER_REQUIRED =
   "Invalid environment: a real mail provider is required in production (MAIL_TRANSPORT)";
+const SUPPORT_EMAIL_REQUIRED = "Invalid environment: SUPPORT_EMAIL is required in production";
 
 /** Outside production, links in emails point to the Expo web app of `pnpm web`. */
 export const DEFAULT_APP_URL = "http://localhost:8081";
@@ -174,6 +175,12 @@ export const envSchema = z
       error: (issue) =>
         issue.input === undefined ? MAIL_TRANSPORT_REQUIRED : MAIL_TRANSPORT_UNKNOWN,
     }),
+    /**
+     * Monitored support address, quoted in the account deletion email (decision 6 of plan 0008).
+     * Same rules as a signup email (ASCII, lowercase). Optional outside production; required by
+     * `assertDeployable`. Without it, the email points to the address published in the terms.
+     */
+    SUPPORT_EMAIL: emailSchema.optional(),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === "production" && env.THROTTLE_KEY_SECRET === undefined) {
@@ -218,6 +225,8 @@ export function validateEnv(config: Record<string, unknown>): Env {
  * "Ready to deploy" locks, checked after the schema:
  * - nobody in production may accept terms that do not exist yet (section 13): with the `"draft"`
  *   version, the API refuses to boot until plan 0018 publishes the text;
+ * - production needs a monitored support address (`SUPPORT_EMAIL`): whoever had the account deleted
+ *   by someone else writes to it (decision 6 of plan 0008);
  * - production needs a real mail provider: `console` writes tokens to the log and `memory` sends
  *   nothing (decision 10 of plan 0005).
  * `termsVersion` is a parameter only so tests can cover each lock on its own.
@@ -226,6 +235,9 @@ export function assertDeployable(env: Env, termsVersion: string = CURRENT_TERMS_
   if (env.NODE_ENV !== "production") return;
   if (termsVersion === "draft") {
     throw new Error('Invalid environment: terms version "draft" cannot run in production');
+  }
+  if (env.SUPPORT_EMAIL === undefined) {
+    throw new Error(SUPPORT_EMAIL_REQUIRED);
   }
   if ((DEV_MAIL_TRANSPORTS as readonly string[]).includes(env.MAIL_TRANSPORT)) {
     throw new Error(MAIL_PROVIDER_REQUIRED);

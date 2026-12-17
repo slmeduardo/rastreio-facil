@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { AuthUser } from "@rastreio/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { sessions, users } from "../db/schema.js";
 import {
@@ -36,7 +36,10 @@ export class SessionService {
     return token;
   }
 
-  /** Read only: the valid session for `token`, or null if unknown, expired or past the cap. */
+  /**
+   * Read only: the valid session for `token`, or null if unknown, expired, past the cap or of a
+   * deleted account (defense in depth: the deletion already deletes the sessions, plan 0008).
+   */
   async find(token: string): Promise<FoundSession | null> {
     const [row] = await this.database.db
       .select({
@@ -55,6 +58,7 @@ export class SessionService {
           eq(sessions.tokenHash, hashSessionToken(token)),
           sql`${sessions.expiresAt} > now()`,
           sql`${sessions.createdAt} > now() - ${MAX_AGE}`,
+          isNull(users.deletedAt),
         ),
       )
       .limit(1);

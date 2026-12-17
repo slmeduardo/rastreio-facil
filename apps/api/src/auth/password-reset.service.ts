@@ -6,7 +6,7 @@ import type {
   PasswordResetConfirm,
   PasswordResetRequest,
 } from "@rastreio/shared";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { describeError } from "../common/safe-exception.filter.js";
 import type { Env } from "../config/env.js";
 import { DatabaseService } from "../db/database.service.js";
@@ -65,8 +65,8 @@ export class PasswordResetService {
 
   /**
    * Attempt limits first (rule 11): every request counts, account or not, so a `429` reveals
-   * nothing. The email is already normalized by the pipe. An unknown email sends nothing; the
-   * response is the same `202` (decision 7).
+   * nothing. The email is already normalized by the pipe. An unknown email, or the one of a deleted
+   * account (plan 0008), sends nothing; the response is the same `202` (decision 7).
    */
   async request(input: PasswordResetRequest, ip: string): Promise<void> {
     const subject: ThrottleSubject = { email: input.email, ip };
@@ -74,7 +74,7 @@ export class PasswordResetService {
     const [user] = await this.database.db
       .select({ id: users.id, email: users.email })
       .from(users)
-      .where(eq(users.email, input.email))
+      .where(and(eq(users.email, input.email), isNull(users.deletedAt)))
       .limit(1);
     if (!user) return;
     await this.sendResetLink(user);
@@ -84,10 +84,12 @@ export class PasswordResetService {
    * Issues a token and sends the link, without the HTTP limits: the support panel (rule 12) may call
    * it. Whoever calls it from the panel records the audit of the action (rule 12); this method does
    * not. The send is not awaited (`sendInBackground`): its failure is logged with `describeError`
-   * only, never the message or the recipient.
+   * only, never the message or the recipient. An account deleted meanwhile gets no token and no email
+   * (plan 0008).
    */
   async sendResetLink(user: { id: string; email: string }): Promise<void> {
     const token = await this.emailTokens.issue(user.id, "password_reset");
+    if (token === null) return;
     const link = buildAppLink(this.appUrl, RESET_PASSWORD_PATH, token);
     sendInBackground(
       this.mailer,
@@ -156,8 +158,9 @@ export class PasswordResetService {
           emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())`,
           passwordChangedAt: sql`now()`,
         })
-        .where(eq(users.id, userId))
+        .where(and(eq(users.id, userId), isNull(users.deletedAt)))
         .returning();
+      // Deleted while the hash ran (plan 0008): `400`, never a `500` from `users_deleted_final`.
       if (!user) throw new TokenLost();
       const consumed = await this.emailTokens.consume(tx, {
         userId,
