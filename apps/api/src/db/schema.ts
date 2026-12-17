@@ -105,6 +105,37 @@ export const termsAcceptances = pgTable(
 );
 
 /**
+ * Attempt limit scopes (rule 11). Same list as the keys of `THROTTLE_RULES` in
+ * apps/api/src/auth/auth.constants.ts (not imported: db:generate stays independent of the app code);
+ * the int-spec compares both. New scopes change the check with a migration.
+ */
+const THROTTLE_SCOPES = ["login_ip", "login_email_ip", "login_email", "signup_ip"] as const;
+
+/**
+ * Attempt counters, one fixed window per (scope, key). `key_hash` is the lowercase hex
+ * HMAC-SHA256 of the scope and the normalized email and/or IP with `THROTTLE_KEY_SECRET`
+ * (auth/throttle-key.ts): no email or IP is stored, and without the secret a key cannot be reversed.
+ * No FK and no `created_at` (minimization); expired rows are purged by ThrottleService.
+ */
+export const authThrottles = pgTable(
+  "auth_throttles",
+  {
+    scope: text({ enum: THROTTLE_SCOPES }).notNull(),
+    keyHash: text().notNull(),
+    attempts: integer().notNull(),
+    /** End of the window. */
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "auth_throttles_pk", columns: [t.scope, t.keyHash] }),
+    check("auth_throttles_scope_valid", sql`${t.scope} in ${THROTTLE_SCOPES}`.inlineParams()),
+    check("auth_throttles_key_hash_format", sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
+    check("auth_throttles_attempts_valid", sql`${t.attempts} >= 1`),
+    index("auth_throttles_expires_idx").on(t.expiresAt),
+  ],
+);
+
+/**
  * Lifecycle of a load (section 5). `closed` always carries an `outcome`.
  * `payment_expired` means the Pix was never paid: no money moved, so no outcome.
  */

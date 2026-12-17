@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
+import { THROTTLE_RULES } from "../auth/auth.constants.js";
 import type { Database } from "./database.service.js";
 import * as schema from "./schema.js";
 import { resolveTestDatabaseUrl } from "./test-database.js";
@@ -173,7 +174,7 @@ describe("users", () => {
     });
   });
 
-  it("allows changing the email and the password hash (anonymization, plan 0005)", async () => {
+  it("allows changing the email and the password hash (anonymization, plan 0006)", async () => {
     await inRollback(async (tx) => {
       await tx
         .update(schema.users)
@@ -858,7 +859,7 @@ describe("terms acceptances", () => {
     });
   });
 
-  it("still allows a DELETE (decided by plan 0005)", async () => {
+  it("still allows a DELETE (decided by plan 0006)", async () => {
     await inRollback(async (tx) => {
       await tx
         .insert(schema.termsAcceptances)
@@ -868,6 +869,56 @@ describe("terms acceptances", () => {
         .where(eq(schema.termsAcceptances.userId, DRIVER))
         .returning();
       expect(deleted).toHaveLength(1);
+    });
+  });
+});
+
+describe("auth_throttles", () => {
+  const KEY_HASH = "a".repeat(64);
+  type Throttle = typeof schema.authThrottles.$inferInsert;
+  const throttle = (changes: Partial<Record<keyof Throttle, unknown>>) =>
+    ({
+      scope: "login_ip",
+      keyHash: KEY_HASH,
+      attempts: 1,
+      expiresAt: EXPIRES_AT,
+      ...changes,
+    }) as Throttle;
+
+  it.each([
+    ["a plain email", "ana@example.com"],
+    ["uppercase hex", "A".repeat(64)],
+  ])("rejects %s as key_hash (auth_throttles_key_hash_format)", async (_label, keyHash) => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "auth_throttles_key_hash_format", (sp) =>
+        sp.insert(schema.authThrottles).values(throttle({ keyHash })),
+      );
+    });
+  });
+
+  it("rejects 0 attempts (auth_throttles_attempts_valid)", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "auth_throttles_attempts_valid", (sp) =>
+        sp.insert(schema.authThrottles).values(throttle({ attempts: 0 })),
+      );
+    });
+  });
+
+  it("accepts exactly the scopes of THROTTLE_RULES (auth_throttles_scope_valid)", async () => {
+    await inRollback(async (tx) => {
+      const accepted: string[] = [];
+      for (const scope of ["login_ip", "login_email_ip", "login_email", "signup_ip", "login"]) {
+        const values = throttle({ scope });
+        if (scope in THROTTLE_RULES) {
+          await tx.insert(schema.authThrottles).values(values);
+          accepted.push(scope);
+        } else {
+          await expectViolation(tx, "auth_throttles_scope_valid", (sp) =>
+            sp.insert(schema.authThrottles).values(values),
+          );
+        }
+      }
+      expect(accepted.sort()).toEqual(Object.keys(THROTTLE_RULES).sort());
     });
   });
 });

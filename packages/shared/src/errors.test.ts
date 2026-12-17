@@ -8,6 +8,10 @@ describe("apiErrorSchema", () => {
     );
   });
 
+  it("accepts too_many_attempts without fields", () => {
+    expect(apiErrorSchema.safeParse({ code: "too_many_attempts" }).success).toBe(true);
+  });
+
   it.each(API_ERROR_CODES.filter((code) => code !== "invalid_body"))(
     "accepts %s without fields",
     (code) => {
@@ -18,6 +22,7 @@ describe("apiErrorSchema", () => {
   it.each<[string, unknown]>([
     ["invalid_body without fields", { code: "invalid_body" }],
     ["unauthorized with fields", { code: "unauthorized", fields: [] }],
+    ["too_many_attempts with fields", { code: "too_many_attempts", fields: [] }],
     ["an extra property", { code: "not_found", message: "Not Found" }],
     ["an unknown code", { code: "teapot" }],
     ["the default Nest body", { statusCode: 404, message: "Not Found", error: "Not Found" }],

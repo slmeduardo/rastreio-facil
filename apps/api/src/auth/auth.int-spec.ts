@@ -1,17 +1,24 @@
 import { CURRENT_TERMS_VERSION, type UserRole } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { CapacityExceededError } from "../common/http-errors.js";
 import { sessions } from "../db/schema.js";
+import { assertDefaultInjectIpUnused } from "../db/test-database.js";
 import {
   ageSession,
   createUserWithSession,
   expectApiError,
+  inject,
   rowsFor,
+  seedThrottle,
+  storedThrottleRow,
+  throttleRow,
   uniqueEmail,
+  uniqueIp,
 } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
-import { SESSION_MAX_AGE_DAYS, SESSION_TTL_DAYS } from "./auth.constants.js";
-import { getDummyHash, verifyPassword } from "./password.js";
+import { SESSION_MAX_AGE_DAYS, SESSION_TTL_DAYS, THROTTLE_RULES } from "./auth.constants.js";
+import { getDummyHash, hashLimiter, verifyPassword } from "./password.js";
 import { hashSessionToken } from "./session-token.js";
 
 // Wraps the real functions, so the login can be checked for the dummy-hash comparison.
@@ -29,23 +36,33 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await testApp.app.close();
+  try {
+    await assertDefaultInjectIpUnused(testApp.db);
+  } finally {
+    await testApp.app.close();
+  }
 });
 
 beforeEach(() => {
   vi.mocked(verifyPassword).mockClear();
 });
 
-function signup(body: Record<string, unknown>) {
-  return testApp.app.inject({ method: "POST", url: "/auth/signup", payload: body });
+/** Throttled routes always go through `inject` (unique client IP unless `remoteAddress` is given). */
+function signup(body: Record<string, unknown>, remoteAddress?: string) {
+  return inject(testApp.app, { method: "POST", url: "/auth/signup", payload: body, remoteAddress });
 }
 
 function signupBody(email: string, role: UserRole = "driver") {
   return { email, password: PASSWORD, role, acceptedTermsVersion: CURRENT_TERMS_VERSION };
 }
 
-function login(email: string, password = PASSWORD) {
-  return testApp.app.inject({ method: "POST", url: "/auth/login", payload: { email, password } });
+function login(email: string, password = PASSWORD, remoteAddress?: string) {
+  return inject(testApp.app, {
+    method: "POST",
+    url: "/auth/login",
+    payload: { email, password },
+    remoteAddress,
+  });
 }
 
 function me(token?: string, authorization = token === undefined ? undefined : `Bearer ${token}`) {
@@ -142,7 +159,7 @@ describe("POST /auth/signup", () => {
   });
 
   it("answers 400 invalid_body for malformed JSON, without echoing it", async () => {
-    const res = await testApp.app.inject({
+    const res = await inject(testApp.app, {
       method: "POST",
       url: "/auth/signup",
       headers: { "content-type": "application/json" },
@@ -307,5 +324,260 @@ describe("POST /auth/logout", () => {
       401,
       "unauthorized",
     );
+  });
+});
+
+/** Rows of the three login scopes for one email and IP (attempts and window end, from the db). */
+async function loginRows(email: string, ip: string) {
+  return {
+    ip: await storedThrottleRow(testApp.db, "login_ip", { ip }),
+    emailIp: await storedThrottleRow(testApp.db, "login_email_ip", { email, ip }),
+    email: await storedThrottleRow(testApp.db, "login_email", { email }),
+  };
+}
+
+async function signedUp(): Promise<string> {
+  const email = uniqueEmail();
+  expect((await signup(signupBody(email))).statusCode).toBe(201);
+  return email;
+}
+
+/** `times` wrong logins in sequence from `ip`, each answering 401. */
+async function wrongLogins(email: string, ip: string, times: number) {
+  for (let i = 0; i < times; i += 1) {
+    expectApiError(await login(email, "wrong password", ip), 401, "invalid_credentials");
+  }
+}
+
+function expectTooManyAttempts(res: { statusCode: number; body: string; headers: object }) {
+  expectApiError(res, 429, "too_many_attempts");
+  const retryAfter: unknown = Reflect.get(res.headers, "retry-after");
+  expect(Number(retryAfter)).toBeGreaterThan(0);
+}
+
+const EMAIL_IP_LIMIT = THROTTLE_RULES.login_email_ip.limit;
+const IP_LIMIT = THROTTLE_RULES.login_ip.limit;
+const EMAIL_LIMIT = THROTTLE_RULES.login_email.limit;
+const SIGNUP_LIMIT = THROTTLE_RULES.signup_ip.limit;
+
+describe("login attempt limits (rule 11)", () => {
+  it("blocks the 11th attempt from the same IP even with the right password, without a hash", async () => {
+    const email = await signedUp();
+    const ip = uniqueIp();
+    await wrongLogins(email, ip, EMAIL_IP_LIMIT);
+    vi.mocked(verifyPassword).mockClear();
+
+    expectTooManyAttempts(await login(email, PASSWORD, ip));
+
+    expect(verifyPassword).not.toHaveBeenCalled();
+  });
+
+  it("gives login_ip back when login_email_ip blocks the attempt", async () => {
+    const email = await signedUp();
+    const ip = uniqueIp();
+    await wrongLogins(email, ip, EMAIL_IP_LIMIT);
+    const before = await loginRows(email, ip);
+
+    expectTooManyAttempts(await login(email, "wrong password", ip));
+
+    const after = await loginRows(email, ip);
+    expect(before.ip?.attempts).toBe(EMAIL_IP_LIMIT);
+    expect(after.ip).toEqual(before.ip);
+  });
+
+  it("lets the 10th attempt in with the right password and clears both email counters", async () => {
+    const email = await signedUp();
+    const ip = uniqueIp();
+    await wrongLogins(email, ip, EMAIL_IP_LIMIT - 1);
+
+    expect((await login(email, PASSWORD, ip)).statusCode).toBe(200);
+
+    const rows = await loginRows(email, ip);
+    expect(rows.emailIp).toBeUndefined();
+    expect(rows.email).toBeUndefined();
+    expect(rows.ip?.attempts).toBe(EMAIL_IP_LIMIT - 1);
+  });
+
+  it("answers the same 429 for an email without an account", async () => {
+    const email = uniqueEmail();
+    const ip = uniqueIp();
+    await wrongLogins(email, ip, EMAIL_IP_LIMIT);
+
+    expectTooManyAttempts(await login(email, PASSWORD, ip));
+  });
+
+  it("blocks only the IP that failed: the right password from another IP gets in", async () => {
+    const email = await signedUp();
+    await wrongLogins(email, uniqueIp(), EMAIL_IP_LIMIT);
+
+    expect((await login(email, PASSWORD, uniqueIp())).statusCode).toBe(200);
+  });
+
+  it("blocks an email past the distributed ceiling, from any IP, without a hash", async () => {
+    const email = await signedUp();
+    await seedThrottle(testApp.db, "login_email", { email }, EMAIL_LIMIT);
+    vi.mocked(verifyPassword).mockClear();
+
+    const ip = uniqueIp();
+
+    expectTooManyAttempts(await login(email, PASSWORD, ip));
+
+    expect(verifyPassword).not.toHaveBeenCalled();
+    const rows = await loginRows(email, ip);
+    expect(rows.ip).toBeUndefined();
+    expect(rows.emailIp).toBeUndefined();
+  });
+
+  it("blocks an IP after 50 failures, before touching the email counters", async () => {
+    const ip = uniqueIp();
+    // In sequence: in parallel, the hash limiter (2 + 16 per worker) would answer 503.
+    for (let i = 0; i < IP_LIMIT; i += 1) {
+      expectApiError(await login(uniqueEmail(), "wrong password", ip), 401, "invalid_credentials");
+    }
+    const email = uniqueEmail();
+
+    expectTooManyAttempts(await login(email, "wrong password", ip));
+
+    const rows = await loginRows(email, ip);
+    expect(rows.emailIp).toBeUndefined();
+    expect(rows.email).toBeUndefined();
+  });
+
+  it("never blocks right logins from one IP (CGNAT): only failures count", async () => {
+    const email = await signedUp();
+    const ip = uniqueIp();
+    // In sequence: in parallel, the hash limiter (2 + 16 per worker) would answer 503.
+    for (let i = 0; i < IP_LIMIT + 1; i += 1) {
+      expect((await login(email, PASSWORD, ip)).statusCode).toBe(200);
+    }
+
+    expect((await loginRows(email, ip)).ip).toBeUndefined();
+  });
+
+  it("does not take an attempt for an invalid body", async () => {
+    const ip = uniqueIp();
+
+    const res = await inject(testApp.app, {
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: "not an email" },
+      remoteAddress: ip,
+    });
+
+    expectApiError(res, 400, "invalid_body");
+    expect(await throttleRow(testApp.db, "login_ip", { ip })).toBeUndefined();
+  });
+});
+
+describe("signup attempt limits", () => {
+  it("counts every signup from one IP, 409 included, and refuses the 31st", async () => {
+    const ip = uniqueIp();
+    const repeated = uniqueEmail();
+    // In sequence: in parallel, the hash limiter (2 + 16 per worker) would answer 503.
+    expect((await signup(signupBody(repeated), ip)).statusCode).toBe(201);
+    expectApiError(await signup(signupBody(repeated), ip), 409, "email_taken");
+    for (let i = 2; i < SIGNUP_LIMIT; i += 1) {
+      expect((await signup(signupBody(uniqueEmail()), ip)).statusCode).toBe(201);
+    }
+    const email = uniqueEmail();
+
+    expectTooManyAttempts(await signup(signupBody(email), ip));
+
+    expect((await rowsFor(testApp.db, email)).users).toHaveLength(0);
+  });
+
+  it("checks the limit before the terms version", async () => {
+    const ip = uniqueIp();
+    await seedThrottle(testApp.db, "signup_ip", { ip }, SIGNUP_LIMIT);
+
+    const res = await signup(
+      { ...signupBody(uniqueEmail()), acceptedTermsVersion: "2020-01-01" },
+      ip,
+    );
+
+    expectTooManyAttempts(res);
+  });
+});
+
+describe("hash capacity (503)", () => {
+  it("answers 503 with Retry-After: 1 on login and gives every attempt back", async () => {
+    const email = await signedUp();
+    const ip = uniqueIp();
+    await wrongLogins(email, ip, 2);
+    const before = await loginRows(email, ip);
+    const run = vi.spyOn(hashLimiter, "run").mockRejectedValueOnce(new CapacityExceededError());
+
+    const res = await login(email, PASSWORD, ip);
+    run.mockRestore();
+
+    expectApiError(res, 503, "service_unavailable");
+    expect(res.headers["retry-after"]).toBe("1");
+    expect(before.ip?.attempts).toBe(2);
+    expect(await loginRows(email, ip)).toEqual(before);
+  });
+
+  it("answers 503 with Retry-After: 1 on signup and gives the attempt back", async () => {
+    const ip = uniqueIp();
+    await signedUpFrom(ip);
+    const before = await storedThrottleRow(testApp.db, "signup_ip", { ip });
+    const run = vi.spyOn(hashLimiter, "run").mockRejectedValueOnce(new CapacityExceededError());
+    const email = uniqueEmail();
+
+    const res = await signup(signupBody(email), ip);
+    run.mockRestore();
+
+    expectApiError(res, 503, "service_unavailable");
+    expect(res.headers["retry-after"]).toBe("1");
+    expect(before?.attempts).toBe(1);
+    expect(await storedThrottleRow(testApp.db, "signup_ip", { ip })).toEqual(before);
+    expect((await rowsFor(testApp.db, email)).users).toHaveLength(0);
+  });
+});
+
+async function signedUpFrom(ip: string): Promise<void> {
+  expect((await signup(signupBody(uniqueEmail()), ip)).statusCode).toBe(201);
+}
+
+describe("client IP", () => {
+  it("ignores X-Forwarded-For with TRUST_PROXY=false", async () => {
+    const ip = uniqueIp();
+    const forwarded = [uniqueIp(), uniqueIp()];
+
+    for (const header of forwarded) {
+      const res = await inject(testApp.app, {
+        method: "POST",
+        url: "/auth/login",
+        payload: { email: uniqueEmail(), password: "wrong password" },
+        remoteAddress: ip,
+        headers: { "x-forwarded-for": header },
+      });
+      expectApiError(res, 401, "invalid_credentials");
+    }
+
+    expect((await throttleRow(testApp.db, "login_ip", { ip }))?.attempts).toBe(2);
+    for (const header of forwarded) {
+      expect(await throttleRow(testApp.db, "login_ip", { ip: header })).toBeUndefined();
+    }
+  });
+
+  it("counts the client from X-Forwarded-For behind a trusted proxy", async () => {
+    const proxied = await createTestApp({ env: { TRUST_PROXY: ["127.0.0.1"] } });
+    try {
+      const client = uniqueIp();
+
+      const res = await proxied.app.inject({
+        method: "POST",
+        url: "/auth/login",
+        payload: { email: uniqueEmail(), password: "wrong password" },
+        remoteAddress: "127.0.0.1",
+        headers: { "x-forwarded-for": client },
+      });
+
+      expectApiError(res, 401, "invalid_credentials");
+      expect((await throttleRow(testApp.db, "login_ip", { ip: client }))?.attempts).toBe(1);
+      expect(await throttleRow(testApp.db, "login_ip", { ip: "127.0.0.1" })).toBeUndefined();
+    } finally {
+      await proxied.app.close();
+    }
   });
 });

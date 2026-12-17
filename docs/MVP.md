@@ -62,34 +62,38 @@ e do rastreio; tarefas grandes ainda podem ser divididas.
 | 0001  | Schema do banco                                                                      | —                                          |
 | 0002  | CI (checks, migrations e `test:db` no GitHub Actions)                                | 0001                                       |
 | 0003  | Contas (API): cadastro com aceite dos termos, login, sessões, logout                 | 0001                                       |
-| 0004  | Contas (API): limite de tentativas, recuperação de senha, verificação de e-mail      | 0003                                       |
-| 0005  | Contas (API): excluir conta (anonimizar ou apagar dados pessoais)                    | 0004                                       |
-| 0006  | Contas (app): telas de cadastro, login, esqueci a senha, minha conta e excluir conta | 0005                                       |
-| 0007  | Criar carga e pagar por Pix (inclui a escolha do provedor)                           | 0006                                       |
-| 0008  | Código, vínculo e cancelamento (com crédito)                                         | 0007                                       |
-| 0009  | Rastreio no app: consentimento, início, segundo plano, fila offline                  | 0008 e a escolha da biblioteca de rastreio |
-| 0010  | Recebimento dos pontos na API e mapa do embarcador                                   | 0009                                       |
-| 0011  | Canhoto e "Encerrar carga"                                                           | 0010                                       |
-| 0012  | Fechamento: cobertura e desfecho                                                     | 0011                                       |
-| 0013  | Carteira e saque                                                                     | 0012                                       |
-| 0014  | Rotinas de expiração e expurgo                                                       | 0008, 0012                                 |
-| 0015  | Termos, privacidade e envio às lojas (EAS)                                           | todos                                      |
+| 0004  | Contas (API): limite de tentativas e teto do hash de senha                           | 0003                                       |
+| 0005  | Contas (API): recuperação de senha, verificação de e-mail, CORS e erros do Fastify   | 0004                                       |
+| 0006  | Contas (API): excluir conta (anonimizar ou apagar dados pessoais)                    | 0005                                       |
+| 0007  | Contas (app): telas de cadastro, login, esqueci a senha, minha conta e excluir conta | 0006                                       |
+| 0008  | Criar carga e pagar por Pix (inclui a escolha do provedor)                           | 0007                                       |
+| 0009  | Código, vínculo e cancelamento (com crédito)                                         | 0008                                       |
+| 0010  | Rastreio no app: consentimento, início, segundo plano, fila offline                  | 0009 e a escolha da biblioteca de rastreio |
+| 0011  | Recebimento dos pontos na API e mapa do embarcador                                   | 0010                                       |
+| 0012  | Canhoto e "Encerrar carga"                                                           | 0011                                       |
+| 0013  | Fechamento: cobertura e desfecho                                                     | 0012                                       |
+| 0014  | Carteira e saque                                                                     | 0013                                       |
+| 0015  | Rotinas de expiração e expurgo                                                       | 0009, 0013                                 |
+| 0016  | Termos, privacidade e envio às lojas (EAS)                                           | todos                                      |
 
-O bloco 1 (Contas) foi dividido em 0003–0006 no plano 0003 (ver "Divisão" lá). Os planos 0001 e 0002,
-já commitados, citam a numeração antiga (0004 = Pix, 0012 = lojas etc.); vale a tabela acima.
+O bloco 1 (Contas) foi dividido em 0003–0006 no plano 0003 (ver "Divisão" lá) e o plano 0004 separou
+recuperação de senha e verificação de e-mail num plano próprio (0005), empurrando os seguintes uma
+posição (ver "Divisão" do 0004). Os planos 0001, 0002 e 0003, já commitados, citam numerações antigas
+(no 0001/0002, 0004 = Pix e 0012 = lojas; no 0003, 0005 = excluir conta, 0006 = telas e 0015 = termos);
+vale a tabela acima.
 
 ## Decisões para o usuário
 
-Antes de começar o 0007, precisamos destas respostas (padrão proposto entre parênteses):
+Antes de começar o 0008, precisamos destas respostas (padrão proposto entre parênteses):
 
-1. **Provedor de Pix** (decidir no 0007, comparando taxa de entrada, de saque e webhook).
-2. **Biblioteca de rastreio em segundo plano** (decidir no 0009; `expo-location` + `expo-task-manager`
+1. **Provedor de Pix** (decidir no 0008, comparando taxa de entrada, de saque e webhook).
+2. **Biblioteca de rastreio em segundo plano** (decidir no 0010; `expo-location` + `expo-task-manager`
    até que um teste em aparelho real mostre que não basta).
 3. **Itens [A CONFIRMAR] da seção 15** (usar os padrões propostos lá: mínimo de saque R$ 14,
    carência de 7 dias, 96 h para entrega não comprovada, CPF no primeiro saque).
 4. **Telas do embarcador no Expo web** em vez de Next.js (sim).
 5. **Consulta jurídica e contábil** dos riscos 1, 3 e 4 da seção 14 antes de receber dinheiro real
-   (sim, antes do 0007 ir para produção).
+   (sim, antes do 0008 ir para produção).
 
 ## Pré-requisitos do primeiro deploy
 
@@ -97,10 +101,26 @@ Nenhum deploy público antes de todos os itens abaixo. O plano do deploy confere
 
 - [ ] Plano **0004** entregue: limite de tentativas de login e de cadastro (regra 11) e teto de
       concorrência do hash de senha (semáforo com `503`).
+- [ ] Plano **0005** entregue: CORS (`CORS_ORIGINS`) e erros do Fastify sem eco da URL, além da
+      recuperação de senha.
 - [ ] **HTTPS com HSTS** (regra 12: dados "criptografados em trânsito").
 - [ ] `CORS_ORIGINS` só com origens `https://`.
-- [ ] `trustProxy` configurado para o proxy real (o IP do limite por IP é o do cliente, não o do proxy).
-- [ ] Termos e política de privacidade publicados (plano **0015**) e `CURRENT_TERMS_VERSION` diferente
+- [ ] `TRUST_PROXY` com os IPs/CIDRs do proxy real ou `loopback`/`linklocal`/`uniquelocal` (nunca número,
+      `true` nem CIDR mais largo que /8 ou /7; a API recusa). **Verificado no deploy real:** um login
+      errado feito pelo proxy grava a linha `login_ip` com `throttleKeyHash(segredo, "login_ip", <IP
+      público de quem testou>)`, e não com a do IP do proxy.
+- [ ] `THROTTLE_KEY_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -base64 32`), guardado
+      como segredo do provedor, nunca no repositório.
+- [ ] **Log do Postgres sem dado pessoal:** `log_error_verbosity = terse` (tira o
+      `DETAIL: Key (email)=(…)`), `log_min_error_statement = panic`, `log_parameter_max_length_on_error = 0`,
+      `log_parameter_max_length = 0`, `log_statement = none`; conferir `log_min_duration_statement` e
+      `auto_explain` (desligados ou sem parâmetros), `log_connections`/`log_disconnections` e a retenção
+      dos logs do provedor. Se o provedor gerenciado não permitir algum ajuste, retenção curta.
+- [ ] `UV_THREADPOOL_SIZE` decidido medindo no servidor (padrão 4; se subir o teto do hash, definir no
+      ambiente do processo, no script `start` ou Dockerfile, e não no código).
+- [ ] Termos e política de privacidade publicados (plano **0016**) e `CURRENT_TERMS_VERSION` diferente
       de `"draft"` (a API se recusa a subir em produção sem isso).
-- [ ] `NODE_ENV=production`.
+- [ ] `NODE_ENV=production` no ambiente do processo, conferido no deploy real. Sem ele a API não exige
+      `THROTTLE_KEY_SECRET` (gera um segredo aleatório por processo, e os contadores recomeçam a cada
+      boot) e não recusa os termos `"draft"`.
 - [ ] Consulta jurídica e contábil (item 5 de "Decisões para o usuário").
