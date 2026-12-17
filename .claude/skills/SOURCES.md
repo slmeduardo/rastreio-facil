@@ -20,6 +20,8 @@ Copied by hand after reading every file. Not installed with `npx` and no plugin 
 
 ## When to use each one
 
+The `/parte` skill calls them in its phases: building (step 4) and verifying (step 5).
+
 | Moment | Skill |
 | --- | --- |
 | Product and visual context | `/impeccable init` (writes `PRODUCT.md`), `/impeccable document` (writes `DESIGN.md`) |
