@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { CODE_ALPHABET, RULES, userRoleSchema } from "@rastreio/shared";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -1170,6 +1170,7 @@ describe("auth_throttles", () => {
         "reset_confirm_ip",
         "verify_confirm_ip",
         "delete_account_email",
+        "link_code_email",
         "login",
       ]) {
         const values = throttle({ scope });
@@ -1895,7 +1896,13 @@ describe("payments (plan 0019)", () => {
         await expectViolation(tx, "shipper_credit_entries_whole_ledger", (sp) =>
           sp
             .delete(schema.shipperCreditEntries)
-            .where(eq(schema.shipperCreditEntries.kind, "account_deleted_forfeit")),
+            // Only this shipper: other test files write forfeits of their own.
+            .where(
+              and(
+                eq(schema.shipperCreditEntries.shipperId, SHIPPER),
+                eq(schema.shipperCreditEntries.kind, "account_deleted_forfeit"),
+              ),
+            ),
         );
         expect(await deleteEntries(tx).returning()).toHaveLength(2);
         expect(await deleteBalance(tx).returning()).toHaveLength(1);

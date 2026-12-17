@@ -143,9 +143,9 @@ describe("SignupScreen: sending", () => {
     http.script(SIGNUP, { status: 201, body: DRIVER_SESSION });
     await fillAll("  Ana@Example.COM ", "segredo-123");
     await pressCreate();
-    expect(http.calls).toHaveLength(1);
-    expect(http.calls[0]?.route).toBe(SIGNUP);
-    expect(JSON.parse(http.calls[0]?.init.body ?? "")).toEqual({
+    expect(http.callsTo(SIGNUP)).toHaveLength(1);
+    expect(http.callsTo(SIGNUP)[0]?.route).toBe(SIGNUP);
+    expect(JSON.parse(http.callsTo(SIGNUP)[0]?.init.body ?? "")).toEqual({
       email: "ana@example.com",
       password: "segredo-123",
       role: "driver",

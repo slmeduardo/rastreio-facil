@@ -27,12 +27,6 @@ describe("HomeContent by role and device (rule 1)", () => {
     expect(screen.getByText(`Você entrou como ${session.user.email}`)).toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "Sair" })).toBeOnTheScreen();
   });
-
-  it("the native driver also sees what comes next", async () => {
-    const { store } = createTestStore({ session: DRIVER_SESSION });
-    await renderWithAuth(store, { initialUrl: "/" });
-    expect(screen.getByText("Em breve: colar o código da carga.")).toBeOnTheScreen();
-  });
 });
 
 describe("Minha conta (plan 0017)", () => {

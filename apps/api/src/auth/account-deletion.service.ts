@@ -9,6 +9,7 @@ import { ConfigService } from "@nestjs/config";
 import {
   ACCOUNT_DELETION_BLOCKING_STATUSES,
   type AccountDeletionBlockingStatus,
+  type AccountDeletionRequest,
   type ApiError,
   type AuthUser,
 } from "@rastreio/shared";
@@ -19,6 +20,7 @@ import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { emailTokens, loads, sessions, users } from "../db/schema.js";
 import { Mailer } from "../mail/mailer.js";
 import { sendInBackground } from "../mail/send-in-background.js";
+import { ShipperCreditService } from "../payments/shipper-credit.service.js";
 import { accountDeletionMail } from "./account-deletion.mail.js";
 import { ACTIVE_LOAD_STATUSES_BY_ROLE, type ThrottleScope } from "./auth.constants.js";
 import { verifyPassword } from "./password.js";
@@ -26,8 +28,11 @@ import { refundOnCapacity } from "./refund-on-capacity.js";
 import { ThrottleService } from "./throttle.service.js";
 import type { ThrottleSubject } from "./throttle-key.js";
 
-/** What keeps an account from being deleted: today only an active load (decision 7). */
-export type AccountDeletionBlocker = Extract<ApiError, { code: "active_load" }>;
+/** What keeps an account from being deleted: an active load, or credit not yet given up. */
+export type AccountDeletionBlocker = Extract<
+  ApiError,
+  { code: "active_load" | "balance_not_acknowledged" }
+>;
 
 /**
  * Cleared after the commit, with the email read under the lock: every counter keyed by the email
@@ -39,6 +44,7 @@ const EMAIL_SCOPES = [
   "reset_request_email",
   "verify_request_email",
   "delete_account_email",
+  "link_code_email",
 ] as const satisfies readonly ThrottleScope[];
 
 function isBlockingStatus(status: string): status is AccountDeletionBlockingStatus {
@@ -78,6 +84,7 @@ export class AccountDeletionService {
     private readonly database: DatabaseService,
     private readonly throttle: ThrottleService,
     private readonly mailer: Mailer,
+    private readonly credit: ShipperCreditService,
     config: ConfigService<Env, true>,
   ) {
     this.supportEmail = config.get("SUPPORT_EMAIL", { infer: true });
@@ -97,7 +104,11 @@ export class AccountDeletionService {
    *    `account deleted <uuid>`, the email counters cleared and the notice sent to the old address,
    *    both with the email read under the lock.
    */
-  async delete(user: AuthUser, password: string, ip: string): Promise<void> {
+  async delete(
+    user: AuthUser,
+    { password, acknowledgeBalanceLoss }: AccountDeletionRequest,
+    ip: string,
+  ): Promise<void> {
     const subject: ThrottleSubject = { email: user.email, ip };
     await this.throttle.hit("delete_account_email", subject);
 
@@ -123,6 +134,12 @@ export class AccountDeletionService {
       const blocker = await this.findBlocker(tx, user);
       // Nothing was written yet: ending the transaction only releases the lock.
       if (blocker) return { kind: "blocked", blocker };
+      const balanceCents = await this.credit.balance(tx, user.id);
+      if (balanceCents > 0 && !acknowledgeBalanceLoss) {
+        return { kind: "blocked", blocker: { code: "balance_not_acknowledged", balanceCents } };
+      }
+      // Before the anonymization: the database refuses entries of a deleted account.
+      await this.credit.forfeitOnAccountDeletion(tx, user.id);
       await tx.delete(emailTokens).where(eq(emailTokens.userId, user.id));
       await tx.delete(sessions).where(eq(sessions.userId, user.id));
       const deletedAt = await this.anonymize(tx, user.id);

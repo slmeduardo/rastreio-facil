@@ -75,6 +75,7 @@ const EMAIL_SCOPES = [
   "reset_request_email",
   "verify_request_email",
   "delete_account_email",
+  "link_code_email",
 ] as const satisfies readonly ThrottleScope[];
 
 let testApp: TestApp;
@@ -104,7 +105,7 @@ function deleteAccount(session: string, password = FIXTURE_PASSWORD, remoteAddre
     method: "POST",
     url: "/auth/account/delete",
     headers: { authorization: `Bearer ${session}` },
-    payload: { password },
+    payload: { password, acknowledgeBalanceLoss: true },
     remoteAddress,
   });
 }
@@ -290,7 +291,15 @@ describe("POST /auth/account/delete: success", () => {
     expect(after?.deletedAt).toBeInstanceOf(Date);
     const fksAfter = await rowsByForeignKey(acc.user.id);
     for (const [fk, { onDelete }] of Object.entries(ACCOUNT_DELETION_INVENTORY.userForeignKeys)) {
-      expect(fksAfter[fk], fk).toEqual(onDelete === "deleted" ? [] : fksBefore[fk]);
+      // The credit is given up: one more entry, and the balance row goes to zero.
+      if (fk === "shipper_credit_balances.shipper_id") {
+        expect(fksAfter[fk], fk).toMatchObject([{ balance_cents: 0 }]);
+      } else if (fk === "shipper_credit_entries.shipper_id") {
+        expect(fksAfter[fk], fk).toHaveLength((fksBefore[fk]?.length ?? 0) + 1);
+        expect(fksAfter[fk], fk).toEqual(expect.arrayContaining(fksBefore[fk] ?? []));
+      } else {
+        expect(fksAfter[fk], fk).toEqual(onDelete === "deleted" ? [] : fksBefore[fk]);
+      }
     }
     for (const scope of EMAIL_SCOPES) {
       expect(

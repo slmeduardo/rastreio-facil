@@ -1,7 +1,7 @@
 import { formatCents, type Load } from "@rastreio/shared";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
-import { Text } from "react-native";
+import { Linking, Text } from "react-native";
 import type { ApiClient, RequestScope } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
@@ -37,6 +37,8 @@ export function LoadScreen() {
   );
   const { data: load, error, reload } = useApiQuery(request, pollWhileUnpaid);
   const simulation = useSubmit<undefined>();
+  const cancellation = useSubmit<Load>();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   async function simulate(): Promise<void> {
     const scope = accountScope();
@@ -49,7 +51,19 @@ export function LoadScreen() {
     }
   }
 
-  const failure = simulation.error ?? error;
+  async function cancel(): Promise<void> {
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    const result = await cancellation.submit(() => loadApi.cancelLoad(api, scope, id));
+    if (result !== null) {
+      setConfirmingCancel(false);
+      reload(); // also after a refusal: the load changed under the screen
+    }
+  }
+
+  const failure = cancellation.error ?? simulation.error ?? error;
   const line = [type.body, { color: colors.label }];
 
   return (
@@ -63,9 +77,33 @@ export function LoadScreen() {
           {load.status === "awaiting_payment" && load.pix !== null ? (
             <PixPayment pix={load.pix} />
           ) : null}
+          {load.code === null ? null : <LoadCode code={load.code} />}
         </>
       )}
       <FormAlert message={failure === null ? null : messageForSignedInAction(failure)} />
+      {load?.status !== "paid" && load?.status !== "linked" ? null : confirmingCancel ? (
+        <>
+          <Text style={line}>
+            Ao cancelar, {formatCents(load.priceCents)} viram crédito para outra carga. A taxa do
+            Pix não volta, e o crédito não pode ser sacado.
+          </Text>
+          <SubmitButton
+            label="Confirmar cancelamento"
+            busyLabel="Cancelando…"
+            busy={cancellation.busy}
+            disabled={cancellation.coolingDown}
+            onPress={() => void cancel()}
+            destructive
+          />
+        </>
+      ) : (
+        <SubmitButton
+          label="Cancelar carga"
+          busyLabel="Cancelando…"
+          onPress={() => setConfirmingCancel(true)}
+          destructive
+        />
+      )}
       {load === null && error !== null ? (
         <SubmitButton label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
       ) : null}
@@ -82,10 +120,46 @@ export function LoadScreen() {
   );
 }
 
-function PixPayment({ pix }: { pix: NonNullable<Load["pix"]> }) {
+/** Copies on the web; elsewhere, and if refused, the text stays selectable. */
+function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
-  const code = pix.copyPasteCode;
   const clipboard = process.env.EXPO_OS === "web" ? globalThis.navigator?.clipboard : undefined;
+  return clipboard === undefined ? null : (
+    <SubmitButton
+      label={copied ? "Código copiado" : "Copiar código"}
+      busyLabel="Copiando…"
+      onPress={() =>
+        void clipboard.writeText(text).then(
+          () => setCopied(true),
+          () => setCopied(false),
+        )
+      }
+    />
+  );
+}
+
+/** The code for the driver, to copy or send (rule 5.2). */
+function LoadCode({ code }: { code: string }) {
+  const shown = code.match(/.{1,4}/g)?.join("-") ?? code;
+  const message = `Código da carga no Rastreio Fácil: ${shown}`;
+  return (
+    <>
+      <Text style={[type.body, { color: colors.label }]}>Código para o motorista:</Text>
+      <Text selectable style={[type.title, { color: colors.label }]}>
+        {shown}
+      </Text>
+      <CopyButton text={shown} />
+      <SubmitButton
+        label="Enviar pelo WhatsApp"
+        busyLabel="Abrindo…"
+        onPress={() => void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(message)}`)}
+      />
+    </>
+  );
+}
+
+function PixPayment({ pix }: { pix: NonNullable<Load["pix"]> }) {
+  const code = pix.copyPasteCode;
   const line = [type.body, { color: colors.label }];
   if (code === null) {
     return <Text style={line}>Gerando o Pix…</Text>;
@@ -100,18 +174,7 @@ function PixPayment({ pix }: { pix: NonNullable<Load["pix"]> }) {
       <Text selectable style={[type.footnote, { color: colors.label }]}>
         {code}
       </Text>
-      {clipboard === undefined ? null : (
-        <SubmitButton
-          label={copied ? "Código copiado" : "Copiar código"}
-          busyLabel="Copiando…"
-          onPress={() =>
-            void clipboard.writeText(code).then(
-              () => setCopied(true),
-              () => setCopied(false), // refused: the text above stays selectable
-            )
-          }
-        />
-      )}
+      <CopyButton text={code} />
     </>
   );
 }

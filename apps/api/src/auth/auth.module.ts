@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { MailModule } from "../mail/mail.module.js";
+import { PaymentsModule } from "../payments/payments.module.js";
 import { AccountController } from "./account.controller.js";
 import { AccountDeletionService } from "./account-deletion.service.js";
 import { AuthController } from "./auth.controller.js";
@@ -19,7 +20,7 @@ import { ThrottleService } from "./throttle.service.js";
  * (rule 12).
  */
 @Module({
-  imports: [MailModule],
+  imports: [MailModule, PaymentsModule],
   controllers: [
     AuthController,
     PasswordResetController,

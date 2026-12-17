@@ -64,6 +64,8 @@ export const THROTTLE_RULES = {
   reset_confirm_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
   verify_confirm_ip: { kind: "ip", limit: 30, windowMinutes: 60 },
   delete_account_email: { kind: "email", limit: 5, windowMinutes: 60 },
+  // Wrong load codes block the driver account for a while (rule 5.2). Only they keep the attempt.
+  link_code_email: { kind: "email", limit: 10, windowMinutes: 60 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;

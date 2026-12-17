@@ -17,7 +17,7 @@ export class AccountController {
   /**
    * Deletes the account of the session with its current password: `204` with no body, and every
    * session is gone. `403 invalid_credentials` for a wrong password (the app stays logged in),
-   * `409 active_load` with the `loadStatus` that blocks it, `429` past the limit.
+   * `409 active_load` with the `loadStatus` that blocks it, `409 balance_not_acknowledged`, `429` past the limit.
    */
   @AnyRole()
   @Post("delete")
@@ -28,6 +28,6 @@ export class AccountController {
     @Body(new ZodValidationPipe(accountDeletionRequestSchema)) body: AccountDeletionRequest,
     @Ip() ip: string,
   ): Promise<void> {
-    await this.accountDeletion.delete(auth.user, body.password, ip);
+    await this.accountDeletion.delete(auth.user, body, ip);
   }
 }

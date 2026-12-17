@@ -17,7 +17,9 @@ function apiError(
       ? { code, fields: [] }
       : code === "active_load"
         ? { code, loadStatus: "tracking" }
-        : { code };
+        : code === "balance_not_acknowledged"
+          ? { code, balanceCents: 1500 }
+          : { code };
   return { kind: "api", status, error, retryAfterSeconds };
 }
 

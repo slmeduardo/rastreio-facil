@@ -65,8 +65,8 @@ describe("LoginScreen: sending", () => {
     http.script(LOGIN, { status: 200, body: DRIVER_SESSION });
     await fill("  Ana@Example.COM ", "segredo-123");
     await pressEnter();
-    expect(http.calls).toHaveLength(1);
-    expect(JSON.parse(http.calls[0]?.init.body ?? "")).toEqual({
+    expect(http.callsTo(LOGIN)).toHaveLength(1);
+    expect(JSON.parse(http.callsTo(LOGIN)[0]?.init.body ?? "")).toEqual({
       email: "ana@example.com",
       password: "segredo-123",
     });

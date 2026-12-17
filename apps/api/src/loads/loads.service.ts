@@ -1,8 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import type { ApiError, Load } from "@rastreio/shared";
-import { and, desc, eq, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
-import { loads, pixCharges } from "../db/schema.js";
+import { loadCodes, loads, pixCharges } from "../db/schema.js";
 
 const LIST_LIMIT = 100;
 
@@ -34,9 +34,17 @@ export class LoadsService {
    */
   private async find(shipperId: string, filter?: SQL): Promise<Load[]> {
     const rows = await this.database.db
-      .select({ load: loads, charge: pixCharges })
+      .select({ load: loads, charge: pixCharges, code: loadCodes.code })
       .from(loads)
       .leftJoin(pixCharges, eq(pixCharges.loadId, loads.id))
+      .leftJoin(
+        loadCodes,
+        and(
+          eq(loadCodes.loadId, loads.id),
+          eq(loadCodes.status, "active"),
+          gt(loadCodes.expiresAt, sql`now()`),
+        ),
+      )
       .where(
         and(
           eq(loads.shipperId, shipperId),
@@ -46,7 +54,7 @@ export class LoadsService {
       )
       .orderBy(desc(loads.createdAt), desc(loads.id))
       .limit(LIST_LIMIT);
-    return rows.map(({ load, charge }) => ({
+    return rows.map(({ load, charge, code }) => ({
       id: load.id,
       status: load.status,
       outcome: load.outcome,
@@ -56,6 +64,7 @@ export class LoadsService {
       dropoff: { address: load.dropoffAddress, lat: load.dropoffLat, lng: load.dropoffLng },
       createdAt: load.createdAt.toISOString(),
       paidAt: load.paidAt?.toISOString() ?? null,
+      code: load.status === "paid" ? code : null,
       pix:
         charge === null || charge.status === "failed"
           ? null

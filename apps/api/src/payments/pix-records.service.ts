@@ -4,10 +4,10 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from "@nestjs/common";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
-import { pixChargeReversals, pixPayments, pixWebhookEvents } from "../db/schema.js";
+import { pixChargeReversals, pixCharges, pixPayments, pixWebhookEvents } from "../db/schema.js";
 import { PixProvider, type PixReversal } from "./pix-provider.js";
 
 /** [A CONFIRMAR] Must be longer than the redelivery window of the real provider. */
@@ -74,6 +74,25 @@ export class PixRecordsService implements OnApplicationBootstrap, BeforeApplicat
       if (rows.length > 0) added.push({ endToEndId, amountCents, reason });
     }
     return added;
+  }
+
+  /**
+   * Whether any of the Pix of the load went back (MED or refund). Locks the charge, so a webhook
+   * recording a reversal at the same time is waited for.
+   */
+  async wasReturned(tx: DbExecutor, loadId: string): Promise<boolean> {
+    const [charge] = await tx
+      .select({ id: pixCharges.id })
+      .from(pixCharges)
+      .where(eq(pixCharges.loadId, loadId))
+      .for("share");
+    if (!charge) return false;
+    const [reversal] = await tx
+      .select({ id: pixChargeReversals.id })
+      .from(pixChargeReversals)
+      .where(eq(pixChargeReversals.chargeId, charge.id))
+      .limit(1);
+    return reversal !== undefined;
   }
 
   async purgeEvents(): Promise<void> {

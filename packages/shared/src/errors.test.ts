@@ -20,12 +20,13 @@ describe("apiErrorSchema", () => {
     );
   });
 
-  it.each(API_ERROR_CODES.filter((code) => code !== "invalid_body" && code !== "active_load"))(
-    "accepts %s without fields",
-    (code) => {
-      expect(apiErrorSchema.safeParse({ code }).success).toBe(true);
-    },
-  );
+  it.each(
+    API_ERROR_CODES.filter(
+      (code) => !["invalid_body", "active_load", "balance_not_acknowledged"].includes(code),
+    ),
+  )("accepts %s without fields", (code) => {
+    expect(apiErrorSchema.safeParse({ code }).success).toBe(true);
+  });
 
   it.each(ACCOUNT_DELETION_BLOCKING_STATUSES)(
     "accepts active_load with loadStatus %s",

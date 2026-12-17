@@ -82,6 +82,14 @@ function defaultMessage(code: ApiErrorCode): string {
       return "O valor mudou. Confira o novo total antes de continuar.";
     case "too_many_pending_loads":
       return "Você já tem cargas aguardando pagamento. Pague ou espere o Pix vencer.";
+    case "invalid_code":
+      return "Código inválido, já usado ou vencido. Confira com quem enviou.";
+    case "driver_has_active_load":
+      return "Você já tem uma carga em andamento.";
+    case "load_not_cancellable":
+      return "Esta carga não pode mais ser cancelada. Se precisar, fale com o suporte.";
+    case "balance_not_acknowledged":
+      return "Você tem crédito, que se perde com a exclusão da conta.";
     case "not_found":
     case "payload_too_large":
     case "bad_request":

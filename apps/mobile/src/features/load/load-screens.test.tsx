@@ -30,6 +30,7 @@ const LOAD: Load = {
   dropoff: { address: DROPOFF.label, lat: DROPOFF.lat, lng: DROPOFF.lng },
   createdAt: "2026-12-07T12:00:00.000Z",
   paidAt: null,
+  code: null,
   pix: {
     status: "pending",
     baseCents: 1500,
@@ -97,5 +98,28 @@ describe("load screen", () => {
     expect(screen.queryByText("000201-fake-code")).toBeNull();
     await advance(LOAD_POLL_MS);
     expect(http.callsTo(`GET /loads/${LOAD.id}`)).toHaveLength(2);
+  });
+});
+
+describe("paid load", () => {
+  it("shows the code and cancels only after the consequences are confirmed", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    const paid: Load = { ...LOAD, status: "paid", pix: null, code: "ABCDEFGH2345" };
+    const cancelled: Load = { ...paid, status: "closed", outcome: "cancelled", code: null };
+    http.script(
+      `GET /loads/${LOAD.id}`,
+      { status: 200, body: paid },
+      { status: 200, body: cancelled },
+    );
+    http.script(`POST /loads/${LOAD.id}/cancel`, { status: 200, body: cancelled });
+    await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
+    expect(screen.getByText("ABCD-EFGH-2345")).toBeOnTheScreen();
+
+    await press("Cancelar carga");
+    expect(http.callsTo(`POST /loads/${LOAD.id}/cancel`)).toHaveLength(0);
+    await press("Confirmar cancelamento");
+
+    expect(http.callsTo(`POST /loads/${LOAD.id}/cancel`)).toHaveLength(1);
+    expect(screen.getByText("Cancelada")).toBeOnTheScreen();
   });
 });

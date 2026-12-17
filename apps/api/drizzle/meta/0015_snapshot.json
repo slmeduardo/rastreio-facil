@@ -1,0 +1,1777 @@
+{
+  "id": "e413de54-b782-410d-bfe0-a04fea978a98",
+  "prevId": "9a1713f4-bcf1-4fba-b238-f3ed7b7b0571",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.auth_throttles": {
+      "name": "auth_throttles",
+      "schema": "",
+      "columns": {
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_hash": {
+          "name": "key_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "auth_throttles_expires_idx": {
+          "name": "auth_throttles_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "auth_throttles_pk": {
+          "name": "auth_throttles_pk",
+          "columns": [
+            "scope",
+            "key_hash"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "auth_throttles_scope_valid": {
+          "name": "auth_throttles_scope_valid",
+          "value": "\"auth_throttles\".\"scope\" in ('login_ip', 'login_email_ip', 'login_email', 'signup_ip', 'reset_request_ip', 'reset_request_email', 'verify_request_email', 'reset_confirm_ip', 'verify_confirm_ip', 'delete_account_email', 'link_code_email')"
+        },
+        "auth_throttles_key_hash_format": {
+          "name": "auth_throttles_key_hash_format",
+          "value": "\"auth_throttles\".\"key_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "auth_throttles_attempts_valid": {
+          "name": "auth_throttles_attempts_valid",
+          "value": "\"auth_throttles\".\"attempts\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.email_tokens": {
+      "name": "email_tokens",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purpose": {
+          "name": "purpose",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "email_tokens_token_hash_unique": {
+          "name": "email_tokens_token_hash_unique",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "email_tokens_user_purpose_idx": {
+          "name": "email_tokens_user_purpose_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "purpose",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "email_tokens_expires_idx": {
+          "name": "email_tokens_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "email_tokens_user_id_users_id_fk": {
+          "name": "email_tokens_user_id_users_id_fk",
+          "tableFrom": "email_tokens",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "email_tokens_purpose_valid": {
+          "name": "email_tokens_purpose_valid",
+          "value": "\"email_tokens\".\"purpose\" in ('password_reset', 'email_verification')"
+        },
+        "email_tokens_token_hash_format": {
+          "name": "email_tokens_token_hash_format",
+          "value": "\"email_tokens\".\"token_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "email_tokens_expires_after_created": {
+          "name": "email_tokens_expires_after_created",
+          "value": "\"email_tokens\".\"expires_at\" > \"email_tokens\".\"created_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.load_codes": {
+      "name": "load_codes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "load_id": {
+          "name": "load_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "used_by": {
+          "name": "used_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "load_codes_code_unique": {
+          "name": "load_codes_code_unique",
+          "columns": [
+            {
+              "expression": "code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "load_codes_one_active_per_load": {
+          "name": "load_codes_one_active_per_load",
+          "columns": [
+            {
+              "expression": "load_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"load_codes\".\"status\" = 'active'",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "load_codes_load_id_loads_id_fk": {
+          "name": "load_codes_load_id_loads_id_fk",
+          "tableFrom": "load_codes",
+          "columnsFrom": [
+            "load_id"
+          ],
+          "tableTo": "loads",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "load_codes_used_by_users_id_fk": {
+          "name": "load_codes_used_by_users_id_fk",
+          "tableFrom": "load_codes",
+          "columnsFrom": [
+            "used_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "load_codes_status_valid": {
+          "name": "load_codes_status_valid",
+          "value": "\"load_codes\".\"status\" in ('active', 'used', 'revoked', 'expired')"
+        },
+        "load_codes_format": {
+          "name": "load_codes_format",
+          "value": "\"load_codes\".\"code\" ~ '^[2-9A-HJKMNP-Z]{12}$'"
+        },
+        "load_codes_use_complete": {
+          "name": "load_codes_use_complete",
+          "value": "(\"load_codes\".\"used_at\" is null) = (\"load_codes\".\"used_by\" is null)"
+        },
+        "load_codes_use_matches_status": {
+          "name": "load_codes_use_matches_status",
+          "value": "(\"load_codes\".\"status\" <> 'active' or \"load_codes\".\"used_at\" is null) and (\"load_codes\".\"status\" <> 'used' or \"load_codes\".\"used_at\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.loads": {
+      "name": "loads",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "shipper_id": {
+          "name": "shipper_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "driver_id": {
+          "name": "driver_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'awaiting_payment'"
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "price_cents": {
+          "name": "price_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credit_applied_cents": {
+          "name": "credit_applied_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "create_request_id": {
+          "name": "create_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "driver_reward_cents": {
+          "name": "driver_reward_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "platform_share_cents": {
+          "name": "platform_share_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pickup_address": {
+          "name": "pickup_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pickup_lat": {
+          "name": "pickup_lat",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pickup_lng": {
+          "name": "pickup_lng",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dropoff_address": {
+          "name": "dropoff_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dropoff_lat": {
+          "name": "dropoff_lat",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dropoff_lng": {
+          "name": "dropoff_lng",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address_edits": {
+          "name": "address_edits",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "driver_swaps": {
+          "name": "driver_swaps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "paid_at": {
+          "name": "paid_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tracking_started_at": {
+          "name": "tracking_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "loads_one_active_per_driver": {
+          "name": "loads_one_active_per_driver",
+          "columns": [
+            {
+              "expression": "driver_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"loads\".\"status\" in ('linked', 'tracking')",
+          "concurrently": false
+        },
+        "loads_shipper_create_request_unique": {
+          "name": "loads_shipper_create_request_unique",
+          "columns": [
+            {
+              "expression": "shipper_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "create_request_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "loads_shipper_created_idx": {
+          "name": "loads_shipper_created_idx",
+          "columns": [
+            {
+              "expression": "shipper_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "loads_shipper_awaiting_payment_idx": {
+          "name": "loads_shipper_awaiting_payment_idx",
+          "columns": [
+            {
+              "expression": "shipper_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"loads\".\"status\" = 'awaiting_payment'",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "loads_shipper_id_users_id_fk": {
+          "name": "loads_shipper_id_users_id_fk",
+          "tableFrom": "loads",
+          "columnsFrom": [
+            "shipper_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "loads_driver_id_users_id_fk": {
+          "name": "loads_driver_id_users_id_fk",
+          "tableFrom": "loads",
+          "columnsFrom": [
+            "driver_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "loads_status_valid": {
+          "name": "loads_status_valid",
+          "value": "\"loads\".\"status\" in ('awaiting_payment', 'payment_expired', 'paid', 'linked', 'tracking', 'closed')"
+        },
+        "loads_outcome_valid": {
+          "name": "loads_outcome_valid",
+          "value": "\"loads\".\"outcome\" in ('completed', 'cancelled', 'code_expired', 'low_coverage', 'unproven_delivery')"
+        },
+        "loads_split_matches_price": {
+          "name": "loads_split_matches_price",
+          "value": "\"loads\".\"driver_reward_cents\" + \"loads\".\"platform_share_cents\" = \"loads\".\"price_cents\""
+        },
+        "loads_amounts_non_negative": {
+          "name": "loads_amounts_non_negative",
+          "value": "\"loads\".\"price_cents\" > 0 and \"loads\".\"driver_reward_cents\" >= 0 and \"loads\".\"platform_share_cents\" >= 0"
+        },
+        "loads_credit_applied_valid": {
+          "name": "loads_credit_applied_valid",
+          "value": "\"loads\".\"credit_applied_cents\" between 0 and \"loads\".\"price_cents\""
+        },
+        "loads_address_edits_limit": {
+          "name": "loads_address_edits_limit",
+          "value": "\"loads\".\"address_edits\" between 0 and 2"
+        },
+        "loads_driver_swaps_limit": {
+          "name": "loads_driver_swaps_limit",
+          "value": "\"loads\".\"driver_swaps\" between 0 and 1"
+        },
+        "loads_coordinates_valid": {
+          "name": "loads_coordinates_valid",
+          "value": "\"loads\".\"pickup_lat\" between -90 and 90 and \"loads\".\"pickup_lng\" between -180 and 180 and \"loads\".\"dropoff_lat\" between -90 and 90 and \"loads\".\"dropoff_lng\" between -180 and 180"
+        },
+        "loads_paid_at_matches_status": {
+          "name": "loads_paid_at_matches_status",
+          "value": "(\"loads\".\"status\" in ('awaiting_payment', 'payment_expired')) = (\"loads\".\"paid_at\" is null)"
+        },
+        "loads_closed_iff_closed_at": {
+          "name": "loads_closed_iff_closed_at",
+          "value": "(\"loads\".\"status\" = 'closed') = (\"loads\".\"closed_at\" is not null)"
+        },
+        "loads_outcome_iff_closed": {
+          "name": "loads_outcome_iff_closed",
+          "value": "(\"loads\".\"status\" = 'closed') = (\"loads\".\"outcome\" is not null)"
+        },
+        "loads_driver_matches_status": {
+          "name": "loads_driver_matches_status",
+          "value": "\"loads\".\"status\" = 'closed' or (\"loads\".\"status\" in ('linked', 'tracking')) = (\"loads\".\"driver_id\" is not null)"
+        },
+        "loads_tracking_start_matches_status": {
+          "name": "loads_tracking_start_matches_status",
+          "value": "\"loads\".\"status\" = 'closed' or (\"loads\".\"status\" = 'tracking') = (\"loads\".\"tracking_started_at\" is not null)"
+        },
+        "loads_tracked_has_driver": {
+          "name": "loads_tracked_has_driver",
+          "value": "\"loads\".\"tracking_started_at\" is null or \"loads\".\"driver_id\" is not null"
+        },
+        "loads_outcome_matches_tracking": {
+          "name": "loads_outcome_matches_tracking",
+          "value": "\"loads\".\"outcome\" is null or (\"loads\".\"outcome\" in ('cancelled', 'code_expired')) = (\"loads\".\"tracking_started_at\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.pix_charge_reversals": {
+      "name": "pix_charge_reversals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "charge_id": {
+          "name": "charge_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "end_to_end_id": {
+          "name": "end_to_end_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "pix_charge_reversals_end_to_end_unique": {
+          "name": "pix_charge_reversals_end_to_end_unique",
+          "columns": [
+            {
+              "expression": "end_to_end_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "pix_charge_reversals_charge_idx": {
+          "name": "pix_charge_reversals_charge_idx",
+          "columns": [
+            {
+              "expression": "charge_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "pix_charge_reversals_charge_id_pix_charges_id_fk": {
+          "name": "pix_charge_reversals_charge_id_pix_charges_id_fk",
+          "tableFrom": "pix_charge_reversals",
+          "columnsFrom": [
+            "charge_id"
+          ],
+          "tableTo": "pix_charges",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "pix_charge_reversals_reason_valid": {
+          "name": "pix_charge_reversals_reason_valid",
+          "value": "\"pix_charge_reversals\".\"reason\" in ('med', 'refund')"
+        },
+        "pix_charge_reversals_origin_valid": {
+          "name": "pix_charge_reversals_origin_valid",
+          "value": "\"pix_charge_reversals\".\"origin\" in ('webhook', 'support')"
+        },
+        "pix_charge_reversals_amount_positive": {
+          "name": "pix_charge_reversals_amount_positive",
+          "value": "\"pix_charge_reversals\".\"amount_cents\" > 0"
+        },
+        "pix_charge_reversals_end_to_end_id_format": {
+          "name": "pix_charge_reversals_end_to_end_id_format",
+          "value": "\"pix_charge_reversals\".\"end_to_end_id\" ~ '^[A-Za-z0-9]{1,64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.pix_charges": {
+      "name": "pix_charges",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "load_id": {
+          "name": "load_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_charge_id": {
+          "name": "provider_charge_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "base_cents": {
+          "name": "base_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fee_cents": {
+          "name": "fee_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_cents": {
+          "name": "total_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "copy_paste_code": {
+          "name": "copy_paste_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'creating'"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paid_at": {
+          "name": "paid_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "pix_charges_load_unique": {
+          "name": "pix_charges_load_unique",
+          "columns": [
+            {
+              "expression": "load_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "pix_charges_provider_charge_unique": {
+          "name": "pix_charges_provider_charge_unique",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "provider_charge_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "pix_charges_open_expires_idx": {
+          "name": "pix_charges_open_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"pix_charges\".\"status\" in ('creating', 'pending')",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "pix_charges_load_id_loads_id_fk": {
+          "name": "pix_charges_load_id_loads_id_fk",
+          "tableFrom": "pix_charges",
+          "columnsFrom": [
+            "load_id"
+          ],
+          "tableTo": "loads",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "pix_charges_provider_valid": {
+          "name": "pix_charges_provider_valid",
+          "value": "\"pix_charges\".\"provider\" in ('fake')"
+        },
+        "pix_charges_status_valid": {
+          "name": "pix_charges_status_valid",
+          "value": "\"pix_charges\".\"status\" in ('creating', 'pending', 'paid', 'expired', 'failed')"
+        },
+        "pix_charges_amounts_valid": {
+          "name": "pix_charges_amounts_valid",
+          "value": "\"pix_charges\".\"base_cents\" > 0 and \"pix_charges\".\"fee_cents\" >= 0 and \"pix_charges\".\"total_cents\" = \"pix_charges\".\"base_cents\" + \"pix_charges\".\"fee_cents\""
+        },
+        "pix_charges_issued_pair": {
+          "name": "pix_charges_issued_pair",
+          "value": "(\"pix_charges\".\"provider_charge_id\" is null) = (\"pix_charges\".\"copy_paste_code\" is null)"
+        },
+        "pix_charges_issued_matches_status": {
+          "name": "pix_charges_issued_matches_status",
+          "value": "(\"pix_charges\".\"status\" <> 'creating' or \"pix_charges\".\"provider_charge_id\" is null) and (\"pix_charges\".\"status\" not in ('pending', 'paid') or \"pix_charges\".\"provider_charge_id\" is not null)"
+        },
+        "pix_charges_paid_at_matches_status": {
+          "name": "pix_charges_paid_at_matches_status",
+          "value": "(\"pix_charges\".\"status\" = 'paid') = (\"pix_charges\".\"paid_at\" is not null)"
+        },
+        "pix_charges_expires_after_created": {
+          "name": "pix_charges_expires_after_created",
+          "value": "\"pix_charges\".\"expires_at\" > \"pix_charges\".\"created_at\""
+        },
+        "pix_charges_provider_charge_id_length": {
+          "name": "pix_charges_provider_charge_id_length",
+          "value": "length(\"pix_charges\".\"provider_charge_id\") between 1 and 128"
+        },
+        "pix_charges_copy_paste_length": {
+          "name": "pix_charges_copy_paste_length",
+          "value": "length(\"pix_charges\".\"copy_paste_code\") between 1 and 1024"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.pix_payments": {
+      "name": "pix_payments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "charge_id": {
+          "name": "charge_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "end_to_end_id": {
+          "name": "end_to_end_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "disposition": {
+          "name": "disposition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paid_at": {
+          "name": "paid_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "pix_payments_end_to_end_unique": {
+          "name": "pix_payments_end_to_end_unique",
+          "columns": [
+            {
+              "expression": "end_to_end_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "pix_payments_one_applied_per_charge": {
+          "name": "pix_payments_one_applied_per_charge",
+          "columns": [
+            {
+              "expression": "charge_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"pix_payments\".\"disposition\" = 'applied'",
+          "concurrently": false
+        },
+        "pix_payments_charge_idx": {
+          "name": "pix_payments_charge_idx",
+          "columns": [
+            {
+              "expression": "charge_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "pix_payments_charge_id_pix_charges_id_fk": {
+          "name": "pix_payments_charge_id_pix_charges_id_fk",
+          "tableFrom": "pix_payments",
+          "columnsFrom": [
+            "charge_id"
+          ],
+          "tableTo": "pix_charges",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "pix_payments_disposition_valid": {
+          "name": "pix_payments_disposition_valid",
+          "value": "\"pix_payments\".\"disposition\" in ('applied', 'late', 'duplicate', 'amount_mismatch')"
+        },
+        "pix_payments_amount_positive": {
+          "name": "pix_payments_amount_positive",
+          "value": "\"pix_payments\".\"amount_cents\" > 0"
+        },
+        "pix_payments_end_to_end_id_format": {
+          "name": "pix_payments_end_to_end_id_format",
+          "value": "\"pix_payments\".\"end_to_end_id\" ~ '^[A-Za-z0-9]{1,64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.pix_webhook_events": {
+      "name": "pix_webhook_events",
+      "schema": "",
+      "columns": {
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "pix_webhook_events_received_idx": {
+          "name": "pix_webhook_events_received_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "pix_webhook_events_pk": {
+          "name": "pix_webhook_events_pk",
+          "columns": [
+            "provider",
+            "event_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "pix_webhook_events_event_id_length": {
+          "name": "pix_webhook_events_event_id_length",
+          "value": "length(\"pix_webhook_events\".\"event_id\") between 1 and 128"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.sessions": {
+      "name": "sessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "sessions_token_hash_unique": {
+          "name": "sessions_token_hash_unique",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "sessions_user_idx": {
+          "name": "sessions_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "sessions_user_id_users_id_fk": {
+          "name": "sessions_user_id_users_id_fk",
+          "tableFrom": "sessions",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "sessions_token_hash_format": {
+          "name": "sessions_token_hash_format",
+          "value": "\"sessions\".\"token_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "sessions_expires_after_created": {
+          "name": "sessions_expires_after_created",
+          "value": "\"sessions\".\"expires_at\" > \"sessions\".\"created_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.shipper_credit_balances": {
+      "name": "shipper_credit_balances",
+      "schema": "",
+      "columns": {
+        "shipper_id": {
+          "name": "shipper_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "balance_cents": {
+          "name": "balance_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "shipper_credit_balances_shipper_id_users_id_fk": {
+          "name": "shipper_credit_balances_shipper_id_users_id_fk",
+          "tableFrom": "shipper_credit_balances",
+          "columnsFrom": [
+            "shipper_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "shipper_credit_balances_non_negative": {
+          "name": "shipper_credit_balances_non_negative",
+          "value": "\"shipper_credit_balances\".\"balance_cents\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.shipper_credit_entries": {
+      "name": "shipper_credit_entries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "shipper_id": {
+          "name": "shipper_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "load_id": {
+          "name": "load_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "shipper_credit_entries_load_kind_unique": {
+          "name": "shipper_credit_entries_load_kind_unique",
+          "columns": [
+            {
+              "expression": "load_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "shipper_credit_entries_one_origin_per_load": {
+          "name": "shipper_credit_entries_one_origin_per_load",
+          "columns": [
+            {
+              "expression": "load_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"shipper_credit_entries\".\"kind\" in ('cancelled', 'code_expired')",
+          "concurrently": false
+        },
+        "shipper_credit_entries_one_forfeit_per_shipper": {
+          "name": "shipper_credit_entries_one_forfeit_per_shipper",
+          "columns": [
+            {
+              "expression": "shipper_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"shipper_credit_entries\".\"kind\" = 'account_deleted_forfeit'",
+          "concurrently": false
+        },
+        "shipper_credit_entries_shipper_idx": {
+          "name": "shipper_credit_entries_shipper_idx",
+          "columns": [
+            {
+              "expression": "shipper_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "shipper_credit_entries_shipper_id_users_id_fk": {
+          "name": "shipper_credit_entries_shipper_id_users_id_fk",
+          "tableFrom": "shipper_credit_entries",
+          "columnsFrom": [
+            "shipper_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "shipper_credit_entries_load_id_loads_id_fk": {
+          "name": "shipper_credit_entries_load_id_loads_id_fk",
+          "tableFrom": "shipper_credit_entries",
+          "columnsFrom": [
+            "load_id"
+          ],
+          "tableTo": "loads",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "shipper_credit_entries_kind_valid": {
+          "name": "shipper_credit_entries_kind_valid",
+          "value": "\"shipper_credit_entries\".\"kind\" in ('cancelled', 'code_expired', 'applied_to_load', 'released_from_load', 'account_deleted_forfeit')"
+        },
+        "shipper_credit_entries_sign_matches_kind": {
+          "name": "shipper_credit_entries_sign_matches_kind",
+          "value": "\"shipper_credit_entries\".\"amount_cents\" <> 0 and (\"shipper_credit_entries\".\"kind\" in ('applied_to_load', 'account_deleted_forfeit')) = (\"shipper_credit_entries\".\"amount_cents\" < 0)"
+        },
+        "shipper_credit_entries_load_matches_kind": {
+          "name": "shipper_credit_entries_load_matches_kind",
+          "value": "(\"shipper_credit_entries\".\"kind\" = 'account_deleted_forfeit') = (\"shipper_credit_entries\".\"load_id\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.terms_acceptances": {
+      "name": "terms_acceptances",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "terms_version": {
+          "name": "terms_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepted_at": {
+          "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "terms_acceptances_user_version_unique": {
+          "name": "terms_acceptances_user_version_unique",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "terms_version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "terms_acceptances_user_id_users_id_fk": {
+          "name": "terms_acceptances_user_id_users_id_fk",
+          "tableFrom": "terms_acceptances",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "terms_acceptances_version_length": {
+          "name": "terms_acceptances_version_length",
+          "value": "length(\"terms_acceptances\".\"terms_version\") between 1 and 32"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tracking_points": {
+      "name": "tracking_points",
+      "schema": "",
+      "columns": {
+        "load_id": {
+          "name": "load_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "lat": {
+          "name": "lat",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lng": {
+          "name": "lng",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accuracy_meters": {
+          "name": "accuracy_meters",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_mocked": {
+          "name": "is_mocked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tracking_points_load_id_loads_id_fk": {
+          "name": "tracking_points_load_id_loads_id_fk",
+          "tableFrom": "tracking_points",
+          "columnsFrom": [
+            "load_id"
+          ],
+          "tableTo": "loads",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "tracking_points_load_recorded_pk": {
+          "name": "tracking_points_load_recorded_pk",
+          "columns": [
+            "load_id",
+            "recorded_at"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "tracking_points_coordinates_valid": {
+          "name": "tracking_points_coordinates_valid",
+          "value": "\"tracking_points\".\"lat\" between -90 and 90 and \"tracking_points\".\"lng\" between -180 and 180"
+        },
+        "tracking_points_accuracy_non_negative": {
+          "name": "tracking_points_accuracy_non_negative",
+          "value": "\"tracking_points\".\"accuracy_meters\" is null or (\"tracking_points\".\"accuracy_meters\" >= 0 and \"tracking_points\".\"accuracy_meters\" < 'Infinity')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.users": {
+      "name": "users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "password_hash": {
+          "name": "password_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email_verified_at": {
+          "name": "email_verified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "password_changed_at": {
+          "name": "password_changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "users_email_unique": {
+          "name": "users_email_unique",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "users_role_valid": {
+          "name": "users_role_valid",
+          "value": "\"users\".\"role\" in ('shipper', 'driver')"
+        },
+        "users_email_lowercase": {
+          "name": "users_email_lowercase",
+          "value": "\"users\".\"email\" = lower(\"users\".\"email\")"
+        },
+        "users_deleted_anonymized": {
+          "name": "users_deleted_anonymized",
+          "value": "\"users\".\"deleted_at\" is null or (\"users\".\"email\" = 'deleted-' || \"users\".\"id\"::text || '@invalid' and \"users\".\"password_hash\" = '!' and \"users\".\"email_verified_at\" is null and \"users\".\"password_changed_at\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "views": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

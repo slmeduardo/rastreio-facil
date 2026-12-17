@@ -1,4 +1,4 @@
-import { type AuthUser, accountDeletionRequestSchema } from "@rastreio/shared";
+import { type AuthUser, accountDeletionRequestSchema, formatCents } from "@rastreio/shared";
 import { Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { Text, type TextInputInstance } from "react-native";
@@ -12,6 +12,7 @@ import {
   fieldErrorsFromApi,
   withoutField,
 } from "@/api/field-errors";
+import { CheckboxField } from "@/components/checkbox-field";
 import { FormAlert } from "@/components/form-alert";
 import { FormScreen } from "@/components/form-screen";
 import { PasswordField } from "@/components/password-field";
@@ -62,6 +63,9 @@ export function deletionErrorMessage(error: ClientError, role: AuthUser["role"])
       if (error.error.code === "active_load") {
         return activeLoadMessage(role, error.error.loadStatus);
       }
+      if (error.error.code === "balance_not_acknowledged") {
+        return `Você tem ${formatCents(error.error.balanceCents)} de crédito, que se perde com a exclusão. Marque o aceite para continuar.`;
+      }
       return messageForSignedInAction(error, { invalid_credentials: "Senha incorreta." });
     default: {
       const _exhaustive: never = error;
@@ -82,10 +86,16 @@ export function DeleteAccountScreen() {
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<DeletionField>>({});
   const submit = useSubmit<undefined>();
+  // Set once the API says there is credit to lose; the box then stays on the screen.
+  const [lostCents, setLostCents] = useState<number | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
 
   async function send(): Promise<void> {
-    const parsed = accountDeletionRequestSchema.safeParse({ password });
+    const parsed = accountDeletionRequestSchema.safeParse({
+      password,
+      acknowledgeBalanceLoss: acknowledged || undefined,
+    });
     if (!parsed.success) {
       // Checked on the device: spends no attempt of rule 11.
       setFieldErrors(fieldErrorsFrom(parsed.error.issues, deletionFieldMessages));
@@ -117,6 +127,9 @@ export function DeleteAccountScreen() {
       return;
     }
     setFieldErrors({});
+    if (failure.kind === "api" && failure.error.code === "balance_not_acknowledged") {
+      setLostCents(failure.error.balanceCents);
+    }
     if (failure.kind === "api" && failure.error.code === "invalid_credentials") {
       passwordRef.current?.focus(); // the password stays, to be fixed
     }
@@ -149,6 +162,14 @@ export function DeleteAccountScreen() {
         autoComplete="current-password"
         textContentType="password"
       />
+      {lostCents === null ? null : (
+        <CheckboxField
+          label={`Aceito perder ${formatCents(lostCents)} de crédito`}
+          value={acknowledged}
+          onValueChange={setAcknowledged}
+          disabled={submit.busy}
+        />
+      )}
       <FormAlert message={general} />
       <SubmitButton
         label="Excluir conta"

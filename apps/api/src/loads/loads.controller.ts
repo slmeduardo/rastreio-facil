@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -71,6 +72,18 @@ export class LoadsController {
   @Get(":id")
   @Header("Cache-Control", "no-store")
   get(@CurrentAuth() auth: AuthContext, @Param("id", loadIdPipe) id: string): Promise<Load> {
+    return this.loads.get(auth.user.id, id);
+  }
+
+  /** `404` for another account's load, `409 load_not_cancellable` once tracked or unpaid. */
+  @Post(":id/cancel")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async cancel(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+  ): Promise<Load> {
+    await this.payments.cancel(auth.user.id, id);
     return this.loads.get(auth.user.id, id);
   }
 }
