@@ -118,6 +118,10 @@ export function LoginScreen() {
         autoComplete="current-password"
         textContentType="password"
       />
+      {/* No params: the email typed here never goes to the URL (plan 0014, Em aberto 6). */}
+      <Link href="/forgot-password" style={[type.body, { color: colors.tint }]}>
+        <Text>Esqueci a senha</Text>
+      </Link>
       <FormAlert message={general} />
       <SubmitButton label="Entrar" busyLabel="Entrando…" busy={busy} disabled={coolingDown} />
       <View

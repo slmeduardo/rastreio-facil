@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
 import { createTestStore, flush, renderWithAuth } from "@/test/render-with-auth";
 import {
@@ -9,6 +10,7 @@ import {
 import { LinkProblem } from "./link-problem";
 
 const EXIT = "Ir para o início";
+const REQUEST_NEW = "Pedir um novo link";
 
 /** A test-only root route (outside both groups, like the link screens) drawing the problem. */
 async function show(props: Parameters<typeof LinkProblem>[0]) {
@@ -47,5 +49,35 @@ describe("LinkProblem", () => {
     await flush();
     expect(screen).toHavePathname("/login");
     expect(http.calls).toHaveLength(0);
+  });
+
+  it.each(["none", "malformed", "invalid"] as const)(
+    "%s with requestHref and canRequestNew: Pedir um novo link replaces the route",
+    async (kind) => {
+      const { http } = await show({
+        kind,
+        platform: "web",
+        requestHref: "/terms",
+        canRequestNew: true,
+      });
+      expect(screen.getByText(EXIT)).toBeOnTheScreen();
+      const couldGoBack = router.canGoBack();
+      await fireEvent.press(screen.getByText(REQUEST_NEW));
+      await flush();
+      expect(screen).toHavePathname("/terms");
+      // With a push there would be something to go back to.
+      expect(router.canGoBack()).toBe(couldGoBack);
+      expect(http.calls).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ["without canRequestNew", { requestHref: "/terms" }],
+    ["with canRequestNew false", { requestHref: "/terms", canRequestNew: false }],
+    ["without requestHref", { canRequestNew: true }],
+  ] as const)("%s: no Pedir um novo link, the exit stays", async (_name, props) => {
+    await show({ kind: "invalid", platform: "web", ...props });
+    expect(screen.queryByText(REQUEST_NEW)).toBeNull();
+    expect(screen.getByText(EXIT)).toBeOnTheScreen();
   });
 });

@@ -79,6 +79,8 @@ export function ResetPasswordContent({ platform }: { platform: string | undefine
     signedInEmail: state.status === "signedIn" ? state.user.email : null,
   });
   const done = view.kind === "done";
+  // Signed in, the guard of (auth) would send "/forgot-password" to "/": no link to ask for one.
+  const canRequestNew = state.status !== "signedIn";
 
   useEffect(() => {
     if (done) {
@@ -103,19 +105,35 @@ export function ResetPasswordContent({ platform }: { platform: string | undefine
     case "noLink":
       return (
         <Page>
-          <LinkProblem kind="none" platform={platform} />
+          <LinkProblem
+            kind="none"
+            platform={platform}
+            requestHref="/forgot-password"
+            canRequestNew={canRequestNew}
+          />
         </Page>
       );
     case "incomplete":
       return (
         <Page>
-          <LinkProblem kind="malformed" platform={platform} />
+          <LinkProblem
+            kind="malformed"
+            platform={platform}
+            requestHref="/forgot-password"
+            canRequestNew={canRequestNew}
+          />
         </Page>
       );
     case "invalid":
       return (
         <Page>
-          <LinkProblem kind="invalid" platform={platform} message={view.message ?? undefined} />
+          <LinkProblem
+            kind="invalid"
+            platform={platform}
+            message={view.message ?? undefined}
+            requestHref="/forgot-password"
+            canRequestNew={canRequestNew}
+          />
         </Page>
       );
     case "storeFailed":

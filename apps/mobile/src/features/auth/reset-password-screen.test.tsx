@@ -373,3 +373,61 @@ describe("ResetPasswordScreen: a new link during the request", () => {
     expect(http.callsTo(CONFIRM)).toHaveLength(1);
   });
 });
+
+describe("ResetPasswordScreen: Pedir um novo link (plan 0016)", () => {
+  const REQUEST_NEW = "Pedir um novo link";
+  const PROBLEMS = [
+    ["no link", "none"],
+    ["a cut link", "cut"],
+    ["invalid_token", "invalid"],
+  ] as const;
+
+  /** The screen showing one of the three link problems. */
+  async function openProblem(problem: "none" | "cut" | "invalid", session?: StoredSession) {
+    if (problem !== "none") {
+      await captureLink(RESET_PASSWORD_PATH, problem === "cut" ? TOKEN.slice(1) : TOKEN);
+    }
+    const t = await openReset({ session });
+    if (problem === "invalid") {
+      t.http.script(CONFIRM, { status: 400, body: { code: "invalid_token" } });
+      await typeAndSave();
+    }
+    expect(screen.queryByLabelText("Nova senha")).toBeNull();
+    return t;
+  }
+
+  it.each(PROBLEMS)(
+    "signed out, %s: opens /forgot-password in place of the link, the login below",
+    async (_name, problem) => {
+      await openProblem(problem);
+      await fireEvent.press(screen.getByText(REQUEST_NEW));
+      await flush();
+      expect(screen).toHavePathname("/forgot-password");
+      expect(screen.getByLabelText("E-mail")).toHaveDisplayValue("");
+      await act(async () => {
+        router.back();
+      });
+      await flush();
+      expect(screen).toHavePathname("/login");
+    },
+  );
+
+  it("signed out: Voltar para o login reaches /login with nothing to go back to", async () => {
+    await openProblem("none");
+    await fireEvent.press(screen.getByText(REQUEST_NEW));
+    await flush();
+    await fireEvent.press(screen.getByText("Voltar para o login"));
+    await flush();
+    expect(screen).toHavePathname("/login");
+    expect(router.canGoBack()).toBe(false);
+  });
+
+  it.each(PROBLEMS)(
+    "signed in, %s: no link to ask for one, the exit stays",
+    async (_name, problem) => {
+      await openProblem(problem, SHIPPER_SESSION);
+      expect(screen.queryByText(REQUEST_NEW)).toBeNull();
+      expect(screen.getByText("Ir para o início")).toBeOnTheScreen();
+    },
+  );
+});

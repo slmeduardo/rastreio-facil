@@ -1,0 +1,148 @@
+import { emailSchema, passwordResetRequestSchema } from "@rastreio/shared";
+import { Link, Stack } from "expo-router";
+import { useRef, useState } from "react";
+import { Text, type TextInputInstance } from "react-native";
+import * as authApi from "@/api/auth-api";
+import { messageForError } from "@/api/error-messages";
+import {
+  type FieldErrors,
+  type FieldMessages,
+  fieldErrorsFrom,
+  fieldErrorsFromApi,
+  withoutField,
+} from "@/api/field-errors";
+import { formatRetryAfter } from "@/api/retry-after";
+import { FormAlert } from "@/components/form-alert";
+import { FormScreen } from "@/components/form-screen";
+import { SubmitButton } from "@/components/submit-button";
+import { TextField } from "@/components/text-field";
+import { RESEND_COOLDOWN_SECONDS, useResendCooldown } from "@/hooks/use-resend-cooldown";
+import { useSubmit } from "@/hooks/use-submit";
+import { colors, type } from "@/theme";
+import { useAuth } from "./auth-context";
+
+/** Header title; on the web, the tab title. */
+const TITLE = "Esqueci a senha";
+
+type ForgotPasswordField = "email";
+
+/** Texts under the field, declared by the screen (like the new password's). */
+export const forgotPasswordFieldMessages: FieldMessages<ForgotPasswordField> = {
+  email: () => "Digite um e-mail válido.",
+};
+
+/**
+ * The notice after a `202`: the same whether the account exists or not (rules 2.6 and 13). The last
+ * sentence changes when the wait ends, so a second send is announced again.
+ */
+export function sentMessage(email: string, coolingDown: boolean): string {
+  const again = coolingDown
+    ? `Você pode pedir de novo ${formatRetryAfter(RESEND_COOLDOWN_SECONDS)}.`
+    : "Não chegou? Você pode pedir de novo.";
+  return `Se houver uma conta com ${email}, enviamos um link para criar uma nova senha. Confira também a caixa de spam. ${again}`;
+}
+
+/** The email as the API compares it (trim + lowercase), or `null` when it is not an email. */
+export function normalizedEmail(text: string): string | null {
+  const parsed = emailSchema.safeParse(text);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Forgot password (plan 0016; rules 3 and 11): asks for the link of a new password. The answer never
+ * says whether the account exists, and the same email waits a minute before it can be asked again
+ * (the API limits too). The email lives only in this screen and the body of the request: never in
+ * the URL, the navigation state or a log (rules 2.6 and 13).
+ */
+export function ForgotPasswordScreen() {
+  const { api } = useAuth();
+  const [email, setEmail] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<ForgotPasswordField>>({});
+  // The normalized email of the last `202`; the ref for `send`, like `isCoolingDown()`.
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const sentToRef = useRef<string | null>(null);
+  const submit = useSubmit<undefined>();
+  const cooldown = useResendCooldown();
+  const emailRef = useRef<TextInputInstance>(null);
+
+  async function send(): Promise<void> {
+    const parsed = passwordResetRequestSchema.safeParse({ email });
+    if (!parsed.success) {
+      // Checked on the device: spends no attempt of rule 11.
+      setFieldErrors(fieldErrorsFrom(parsed.error.issues, forgotPasswordFieldMessages));
+      emailRef.current?.focus(); // the field reads its error in the hint
+      return;
+    }
+    const target = parsed.data.email;
+    // The button off is not enough: the keyboard and the web's Enter call this directly.
+    if (cooldown.isCoolingDown() && target === sentToRef.current) {
+      return;
+    }
+    const result = await submit.submit(() => authApi.requestPasswordReset(api, parsed.data));
+    if (result === null) {
+      return; // already sending or cooling down after an error
+    }
+    if (result.ok) {
+      sentToRef.current = target;
+      setSentTo(target);
+      cooldown.start();
+      setFieldErrors({});
+      return;
+    }
+    const failure = result.error;
+    setFieldErrors(
+      failure.kind === "api" && failure.error.code === "invalid_body"
+        ? fieldErrorsFromApi(failure.error.fields, forgotPasswordFieldMessages)
+        : {},
+    );
+  }
+
+  const fieldIsSentTo = sentTo !== null && normalizedEmail(email) === sentTo;
+  const sameEmailCoolingDown = cooldown.coolingDown && fieldIsSentTo;
+  // One alert: the error of the last send wins over the notice of the last `202`.
+  const errorText = submit.error === null ? null : messageForError(submit.error);
+  const notice =
+    sentTo !== null && fieldIsSentTo ? sentMessage(sentTo, cooldown.coolingDown) : null;
+
+  return (
+    <FormScreen onSubmit={() => void send()}>
+      <Stack.Title>{TITLE}</Stack.Title>
+      <Text style={[type.body, { color: colors.secondaryLabel }]}>
+        Digite o e-mail da sua conta. Enviamos um link para você criar uma nova senha.
+      </Text>
+      <TextField
+        ref={emailRef}
+        label="E-mail"
+        value={email}
+        onChangeText={(text) => {
+          // The wait and `sentTo` stay: the same email typed again is still waiting.
+          setEmail(text);
+          setFieldErrors((current) => withoutField(current, "email"));
+        }}
+        error={fieldErrors.email}
+        disabled={submit.busy}
+        autoComplete="username"
+        textContentType="username"
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="send"
+        onSubmitEditing={() => void send()}
+      />
+      <FormAlert message={errorText ?? notice} tone={errorText === null ? "info" : "error"} />
+      <SubmitButton
+        label={fieldIsSentTo ? "Enviar de novo" : "Enviar link"}
+        busyLabel="Enviando…"
+        busy={submit.busy}
+        disabled={submit.coolingDown || sameEmailCoolingDown}
+      />
+      <Link
+        href="/login"
+        dismissTo
+        style={[type.body, { color: colors.tint, alignSelf: "center" }]}
+      >
+        <Text>Voltar para o login</Text>
+      </Link>
+    </FormScreen>
+  );
+}
