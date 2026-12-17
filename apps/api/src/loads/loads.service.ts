@@ -1,8 +1,9 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import type { ApiError, Load } from "@rastreio/shared";
+import type { ApiError, Load, LoadReceipt } from "@rastreio/shared";
 import { and, desc, eq, gt, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
-import { loadCodes, loads, pixCharges } from "../db/schema.js";
+import { deliveryReceipts, loadCodes, loads, pixCharges } from "../db/schema.js";
+import { ReceiptStorage } from "./receipt-storage.js";
 
 const LIST_LIMIT = 100;
 
@@ -14,7 +15,10 @@ function notFound(): NotFoundException {
 /** Reads of a shipper's own loads. */
 @Injectable()
 export class LoadsService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly storage: ReceiptStorage,
+  ) {}
 
   /** Newest first. */
   list(shipperId: string): Promise<Load[]> {
@@ -28,15 +32,33 @@ export class LoadsService {
     return load;
   }
 
+  /** The receipt photo, only to the shipper of the closed load; `404` otherwise (rule 13). */
+  async receipt(shipperId: string, loadId: string): Promise<LoadReceipt> {
+    const [row] = await this.database.db
+      .select({ takenAt: deliveryReceipts.takenAt, key: deliveryReceipts.storageKey })
+      .from(deliveryReceipts)
+      .innerJoin(loads, eq(loads.id, deliveryReceipts.loadId))
+      .where(and(eq(loads.id, loadId), eq(loads.shipperId, shipperId), eq(loads.status, "closed")));
+    const photo = row ? await this.storage.get(row.key) : null;
+    if (!row || !photo) throw notFound();
+    return { takenAt: row.takenAt.toISOString(), photoBase64: photo.toString("base64") };
+  }
+
   /**
    * A load with a `failed` charge is left out: it is what remains of a creation answered with `503`,
    * whose Pix the shipper never saw.
    */
   private async find(shipperId: string, filter?: SQL): Promise<Load[]> {
     const rows = await this.database.db
-      .select({ load: loads, charge: pixCharges, code: loadCodes.code })
+      .select({
+        load: loads,
+        charge: pixCharges,
+        code: loadCodes.code,
+        receiptTakenAt: deliveryReceipts.takenAt,
+      })
       .from(loads)
       .leftJoin(pixCharges, eq(pixCharges.loadId, loads.id))
+      .leftJoin(deliveryReceipts, eq(deliveryReceipts.loadId, loads.id))
       .leftJoin(
         loadCodes,
         and(
@@ -54,7 +76,7 @@ export class LoadsService {
       )
       .orderBy(desc(loads.createdAt), desc(loads.id))
       .limit(LIST_LIMIT);
-    return rows.map(({ load, charge, code }) => ({
+    return rows.map(({ load, charge, code, receiptTakenAt }) => ({
       id: load.id,
       status: load.status,
       outcome: load.outcome,
@@ -65,6 +87,8 @@ export class LoadsService {
       createdAt: load.createdAt.toISOString(),
       paidAt: load.paidAt?.toISOString() ?? null,
       ...(load.shipperClosedAt && { shipperClosedAt: load.shipperClosedAt.toISOString() }),
+      ...(load.status === "closed" &&
+        receiptTakenAt && { receiptTakenAt: receiptTakenAt.toISOString() }),
       code: load.status === "paid" ? code : null,
       pix:
         charge === null || charge.status === "failed"

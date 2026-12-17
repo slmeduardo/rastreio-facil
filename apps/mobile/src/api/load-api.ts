@@ -5,9 +5,11 @@ import {
   type Load,
   type LoadList,
   type LoadQuote,
+  type LoadReceipt,
   type LoadTracking,
   loadListSchema,
   loadQuoteSchema,
+  loadReceiptSchema,
   loadSchema,
   type PlaceSearchResponse,
   placeSearchResponseSchema,
@@ -72,6 +74,21 @@ export function getLoad(api: ApiClient, scope: RequestScope, id: string): Promis
     method: "GET",
     path: `/loads/${encodeURIComponent(id)}`,
     response: loadSchema,
+    ...inScope(scope),
+  });
+}
+
+/** The delivery receipt of the shipper's own load. */
+export function getReceipt(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<LoadReceipt>> {
+  return api.request({
+    method: "GET",
+    path: `/loads/${encodeURIComponent(id)}/receipt`,
+    response: loadReceiptSchema,
+    timeoutMs: 120_000,
     ...inScope(scope),
   });
 }

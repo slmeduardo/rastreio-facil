@@ -126,3 +126,26 @@ describe("paid load", () => {
     expect(screen.getByText("Cancelada")).toBeOnTheScreen();
   });
 });
+
+describe("delivery receipt", () => {
+  it("downloads the photo only when asked", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    const done: Load = {
+      ...LOAD,
+      status: "closed",
+      outcome: "completed",
+      pix: null,
+      receiptTakenAt: "2026-12-07T18:00:00.000Z",
+    };
+    http.script(`GET /loads/${LOAD.id}`, { status: 200, body: done });
+    http.script(`GET /loads/${LOAD.id}/receipt`, {
+      status: 200,
+      body: { takenAt: done.receiptTakenAt, photoBase64: "/9j/" },
+    });
+    await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
+    expect(http.callsTo(`GET /loads/${LOAD.id}/receipt`)).toHaveLength(0);
+
+    await press("Ver canhoto");
+    expect(screen.getByLabelText("Foto do canhoto")).toBeOnTheScreen();
+  });
+});
