@@ -26,28 +26,32 @@ export const createLoadRequestSchema = z.object({
 export type CreateLoadRequest = z.infer<typeof createLoadRequestSchema>;
 
 /** A load as its shipper sees it. Dates are ISO 8601. */
-export interface Load {
-  id: string;
-  status: "awaiting_payment" | "payment_expired" | "paid" | "linked" | "tracking" | "closed";
-  outcome: "completed" | "cancelled" | "code_expired" | "low_coverage" | "unproven_delivery" | null;
-  priceCents: number;
-  creditAppliedCents: number;
-  pickup: LoadPlace;
-  dropoff: LoadPlace;
-  createdAt: string;
-  paidAt: string | null;
+export const loadSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(["awaiting_payment", "payment_expired", "paid", "linked", "tracking", "closed"]),
+  outcome: z
+    .enum(["completed", "cancelled", "code_expired", "low_coverage", "unproven_delivery"])
+    .nullable(),
+  priceCents: z.int(),
+  creditAppliedCents: z.int(),
+  pickup: loadPlaceSchema,
+  dropoff: loadPlaceSchema,
+  createdAt: z.string(),
+  paidAt: z.string().nullable(),
   /** Null when the credit covered the whole price. */
-  pix: {
-    status: "creating" | "pending" | "paid" | "expired";
-    baseCents: number;
-    feeCents: number;
-    totalCents: number;
-    /** Null while the provider has not answered. */
-    copyPasteCode: string | null;
-    expiresAt: string;
-  } | null;
-}
+  pix: z
+    .object({
+      status: z.enum(["creating", "pending", "paid", "expired"]),
+      baseCents: z.int(),
+      feeCents: z.int(),
+      totalCents: z.int(),
+      /** Null while the provider has not answered. */
+      copyPasteCode: z.string().nullable(),
+      expiresAt: z.string(),
+    })
+    .nullable(),
+});
+export type Load = z.infer<typeof loadSchema>;
 
-export interface LoadList {
-  loads: Load[];
-}
+export const loadListSchema = z.object({ loads: z.array(loadSchema) });
+export type LoadList = z.infer<typeof loadListSchema>;

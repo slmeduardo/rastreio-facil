@@ -4,6 +4,7 @@ import { Text } from "react-native";
 import { ContentPage } from "@/components/content-page";
 import { useAuth } from "@/features/auth/auth-context";
 import { LogoutButton } from "@/features/auth/logout-button";
+import { LoadList } from "@/features/load/load-list";
 import { colors, type } from "@/theme";
 
 const TITLE = "Rastreio Fácil";
@@ -53,9 +54,11 @@ function RoleContent({ role, web }: { role: AuthUser["role"]; web: boolean }) {
         </>
       );
     case "shipper":
-      return (
+      return web ? (
+        <LoadList />
+      ) : (
         <Text style={[type.body, { color: colors.label }]}>
-          {web ? "Em breve: criar uma carga." : "As telas do embarcador ficam no site."}
+          As telas do embarcador ficam no site.
         </Text>
       );
     default: {

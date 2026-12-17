@@ -14,7 +14,7 @@ import { HomeContent } from "./home-screen";
 describe("HomeContent by role and device (rule 1)", () => {
   it.each<[string, AuthResponse, string, RegExp]>([
     ["driver, native", DRIVER_SESSION, "ios", /Conclua a carga e receba R\$\s7,00/],
-    ["shipper, web", SHIPPER_SESSION, "web", /^Em breve: criar uma carga\.$/],
+    ["shipper, web", SHIPPER_SESSION, "web", /^Nova carga$/],
     ["driver, web", DRIVER_SESSION, "web", /^O rastreio funciona no app do celular\.$/],
     ["shipper, native", SHIPPER_SESSION, "android", /^As telas do embarcador ficam no site\.$/],
   ])("%s", async (_label, session, platform, text) => {

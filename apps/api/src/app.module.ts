@@ -10,6 +10,7 @@ import { HealthModule } from "./health/health.module.js";
 import { DevPixModule } from "./loads/dev-pix.module.js";
 import { LoadsModule } from "./loads/loads.module.js";
 import { PaymentsModule } from "./payments/payments.module.js";
+import { PlacesModule } from "./places/places.module.js";
 
 /** Root module: infrastructure first, then one module per business domain. */
 @Module({
@@ -22,6 +23,7 @@ import { PaymentsModule } from "./payments/payments.module.js";
     AuthModule,
     PaymentsModule,
     LoadsModule,
+    PlacesModule,
     // The payment simulation does not exist with a real provider.
     ...(process.env.PIX_PROVIDER === "fake" ? [DevPixModule] : []),
   ],

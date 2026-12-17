@@ -25,6 +25,11 @@ const MAIL_TRANSPORT_REQUIRED = "required: use `console` on a local machine (see
 const MAIL_TRANSPORT_UNKNOWN = "must be console or memory (see .env.example)";
 const PIX_PROVIDER_REQUIRED = "required: use `fake` on a local machine (see .env.example)";
 const PIX_PROVIDER_UNKNOWN = "must be fake (see .env.example)";
+const GEOCODER_REQUIRED = "required: use `fake` on a local machine (see .env.example)";
+const GEOCODER_UNKNOWN = "must be fake (see .env.example)";
+const REAL_GEOCODER_REQUIRED = "a real address search is required in production (GEOCODER)";
+export const FAKE_GEOCODER_REQUIRES_LOCAL_DEV =
+  "GEOCODER=fake requires NODE_ENV=development or test, set explicitly, and a local DATABASE_URL";
 const DRAFT_TERMS_REFUSED = 'terms version "draft" cannot run in production';
 const MAIL_PROVIDER_REQUIRED = "a real mail provider is required in production (MAIL_TRANSPORT)";
 const SUPPORT_EMAIL_REQUIRED = "SUPPORT_EMAIL is required in production";
@@ -200,6 +205,10 @@ export const envSchema = z
     PIX_PROVIDER: z.enum(PIX_PROVIDER_NAMES, {
       error: (issue) => (issue.input === undefined ? PIX_PROVIDER_REQUIRED : PIX_PROVIDER_UNKNOWN),
     }),
+    /** No default; `fake` is a fixed catalog, for a local machine only. */
+    GEOCODER: z.enum(["fake"], {
+      error: (issue) => (issue.input === undefined ? GEOCODER_REQUIRED : GEOCODER_UNKNOWN),
+    }),
     /**
      * Monitored support address, quoted in the account deletion email (decision 6 of plan 0008).
      * Same rules as a signup email (ASCII, lowercase). Optional outside production; required by
@@ -250,6 +259,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   ) {
     throw new Error(`Invalid environment: ${FAKE_PIX_REQUIRES_LOCAL_DEV}`);
   }
+  if (result.data.GEOCODER === "fake" && !isLocalDev(config.NODE_ENV, result.data.DATABASE_URL)) {
+    throw new Error(`Invalid environment: ${FAKE_GEOCODER_REQUIRES_LOCAL_DEV}`);
+  }
   return result.data;
 }
 
@@ -261,7 +273,8 @@ export function validateEnv(config: Record<string, unknown>): Env {
  *   by someone else writes to it (decision 6 of plan 0008);
  * - production needs a real mail provider: `console` writes tokens to the log and `memory` sends
  *   nothing (decision 10 of plan 0005);
- * - production needs a real Pix provider: a simulated one marks loads as paid without money.
+ * - production needs a real Pix provider: a simulated one marks loads as paid without money;
+ * - production needs a real address search: the fake one is a fixed catalog.
  * Every violated lock goes into the same message.
  * `termsVersion` is a parameter only so tests can cover each lock on its own.
  */
@@ -274,5 +287,6 @@ export function assertDeployable(env: Env, termsVersion: string = CURRENT_TERMS_
     problems.push(MAIL_PROVIDER_REQUIRED);
   }
   if (SIMULATED_PIX_PROVIDERS.includes(env.PIX_PROVIDER)) problems.push(REAL_PIX_PROVIDER_REQUIRED);
+  if (env.GEOCODER === "fake") problems.push(REAL_GEOCODER_REQUIRED);
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join("; ")}`);
 }
