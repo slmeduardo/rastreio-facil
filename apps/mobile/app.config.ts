@@ -25,7 +25,8 @@ const config: ExpoConfig = {
   scheme: "rastreiofacil",
   version: "1.0.0",
   orientation: "portrait",
-  userInterfaceStyle: "automatic",
+  // Light only in the MVP (DESIGN.md, "Luz de Posto"): the dark totem already covers the night.
+  userInterfaceStyle: "light",
   icon: "./assets/icon.png",
   ios: {
     bundleIdentifier: BUNDLE_ID,
@@ -50,6 +51,7 @@ const config: ExpoConfig = {
   },
   plugins: [
     "expo-router",
+    "expo-font",
     [
       "expo-splash-screen",
       { image: "./assets/splash-icon.png", imageWidth: 200, backgroundColor: "#ffffff" },
