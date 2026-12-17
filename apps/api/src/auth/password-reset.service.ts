@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import type {
-  ApiError,
-  AuthResponse,
-  PasswordResetConfirm,
-  PasswordResetRequest,
+import {
+  type ApiError,
+  type AuthResponse,
+  type PasswordResetConfirm,
+  type PasswordResetRequest,
+  RESET_PASSWORD_PATH,
 } from "@rastreio/shared";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { describeError } from "../common/safe-exception.filter.js";
@@ -14,7 +15,7 @@ import { sessions, users } from "../db/schema.js";
 import { buildAppLink } from "../mail/app-link.js";
 import { Mailer } from "../mail/mailer.js";
 import { sendInBackground } from "../mail/send-in-background.js";
-import { RESET_PASSWORD_PATH, type ThrottleScope } from "./auth.constants.js";
+import type { ThrottleScope } from "./auth.constants.js";
 import { toAuthUser } from "./auth-user.js";
 import { EmailTokenService } from "./email-token.service.js";
 import { hashPassword } from "./password.js";

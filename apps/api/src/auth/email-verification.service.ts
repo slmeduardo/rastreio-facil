@@ -1,6 +1,11 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import type { ApiError, AuthUser, EmailVerificationConfirm } from "@rastreio/shared";
+import {
+  type ApiError,
+  type AuthUser,
+  type EmailVerificationConfirm,
+  VERIFY_EMAIL_PATH,
+} from "@rastreio/shared";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Env } from "../config/env.js";
 import { DatabaseService } from "../db/database.service.js";
@@ -8,7 +13,6 @@ import { users } from "../db/schema.js";
 import { buildAppLink } from "../mail/app-link.js";
 import { Mailer } from "../mail/mailer.js";
 import { sendInBackground } from "../mail/send-in-background.js";
-import { VERIFY_EMAIL_PATH } from "./auth.constants.js";
 import { EmailTokenService } from "./email-token.service.js";
 import { emailVerificationMail } from "./email-verification.mail.js";
 import { ThrottleService } from "./throttle.service.js";
@@ -23,7 +27,7 @@ class TokenLost extends Error {}
 
 /**
  * Email verification by link (section 3; plan 0006). Login stays free: the verification is only
- * required to withdraw (rule 4.5, plan 0022). The request needs the driver's session (the recipient
+ * required to withdraw (rule 4.5, plan 0023). The request needs the driver's session (the recipient
  * is the session's own email); the confirmation is public, because the link may open in a browser
  * without a session: the token is the credential.
  */

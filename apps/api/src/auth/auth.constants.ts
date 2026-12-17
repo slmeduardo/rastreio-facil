@@ -103,12 +103,6 @@ function atLeastOne<const N extends number>(value: N & AtLeastOne<N>): N {
  */
 export const EMAIL_TOKEN_MAX_VALID = atLeastOne(3);
 
-/** Screen of the app that opens the password reset link (plan 0014). */
-export const RESET_PASSWORD_PATH = "/reset-password";
-
-/** Screen of the app that opens the email verification link (plan 0014). */
-export const VERIFY_EMAIL_PATH = "/verify-email";
-
 /** Expired `email_tokens` rows are deleted at boot and then every hour (tokens live 60 min to 48 h). */
 export const EMAIL_TOKEN_PURGE_EVERY_MS = 60 * 60_000;
 

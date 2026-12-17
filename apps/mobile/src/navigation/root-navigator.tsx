@@ -6,8 +6,8 @@ import { APP_GROUP } from "./route-names";
  * The guard decides which group is shown; on an account switch, `AccountStack` resets the
  * navigation state of the signed-in area. Signing in or out changes the session store, and the
  * guard navigates (no `router.replace` in the screens). SplashGate never lets this see "loading".
- * Outside both groups, open signed in or out: /terms (rule 13) and the links of plan 0014
- * (/reset-password, /verify-email).
+ * Outside both groups, open signed in or out: /terms (rule 13) and the email links of plans 0015
+ * and 0016 (/reset-password, /verify-email).
  *
  * `redirectTo` is explicit: by default a guard sends to the first allowed child of the navigator,
  * the "(auth)" group itself, which has no route of its own (no index) and ends in "not found".

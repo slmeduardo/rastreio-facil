@@ -44,6 +44,8 @@ const config: ExpoConfig = {
   },
   web: {
     favicon: "./assets/favicon.png",
+    // The default, explicit: public/index.html (with the no-referrer meta) only applies to "single".
+    output: "single",
   },
   plugins: [
     "expo-router",

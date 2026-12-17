@@ -10,7 +10,7 @@ const TITLE = "Termos de uso";
 
 /**
  * The terms of use and privacy policy (rule 13), open signed in or out (outside both route groups).
- * Provisional until plan 0024 publishes the text: legal text is never improvised here.
+ * Provisional until plan 0025 publishes the text: legal text is never improvised here.
  */
 export function TermsScreen() {
   return (
