@@ -18,12 +18,15 @@ import {
   type StoredSession,
 } from "./session-storage";
 
-/** Why the session ended, shown by the login screen. Plan 0012 adds "account_deleted". */
+/** Why the session ended, shown by the login screen. Plan 0013 adds "account_deleted". */
 export type SessionEndNotice = "session_expired";
+
+/** Also shown by the login: the logout could not delete the device session (plan 0010). */
+export type SignedOutNotice = SessionEndNotice | "logout_incomplete";
 
 export type AuthState =
   | { status: "loading" }
-  | { status: "signedOut"; notice: SessionEndNotice | null }
+  | { status: "signedOut"; notice: SignedOutNotice | null }
   | { status: "signedIn"; user: AuthUser };
 
 export type SignInResult = { ok: true } | { ok: false };
@@ -52,14 +55,19 @@ export type SessionStoreOptions = {
   installMarker: InstallMarker;
 };
 
-/** A `401` keeps the account data (resumed by the same account); plan 0012 maps its notice. */
+/** A `401` keeps the account data (resumed by the same account); plan 0013 maps its notice. */
 const END_SESSION_SCOPE: Record<SessionEndNotice, CleanupScope> = {
   session_expired: "credential",
 };
 
 /**
- * Owner of the session outside React: the background tasks of plan 0015 run without the tree and
+ * Owner of the session outside React: the background tasks of plan 0016 run without the tree and
  * need the same token, client and "session expired" path. React only observes it (auth-context).
+ *
+ * The state may go from signedIn (A) straight to signedIn (B), without signedOut in between (a
+ * sign-in over another account's session). The signed-in screens are mounted again by the
+ * AccountStack key; any in-memory cache per account (from plan 0014 on) must also be reset when
+ * `user.id` changes, not only on signedOut.
  */
 export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const { storage, cleaners } = options;
@@ -237,7 +245,11 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     const cleanup = clearDeviceForLogout();
     pendingCleanup = cleanup;
     const failed = await cleanup;
-    setState({ status: "signedOut", notice: null });
+    // The home unmounts as soon as this is signedOut, so the login shows the failure.
+    setState({
+      status: "signedOut",
+      notice: failed.includes("session") ? "logout_incomplete" : null,
+    });
     if (token !== null) {
       // Best effort with the captured token; without network the API session expires on its own.
       void authApi.logout(api, token);

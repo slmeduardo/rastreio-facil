@@ -345,7 +345,7 @@ describe("logout (finding 4)", () => {
     await store.hydrate();
     session.storage.failClear = 2;
     await expect(store.logout()).resolves.toEqual({ ok: false, failed: ["session"] });
-    expect(store.getState()).toEqual({ status: "signedOut", notice: null });
+    expect(store.getState()).toEqual({ status: "signedOut", notice: "logout_incomplete" });
     warn.mockRestore();
   });
 
@@ -356,6 +356,7 @@ describe("logout (finding 4)", () => {
     session.storage.failClear = 1;
     await expect(store.logout()).resolves.toEqual({ ok: true });
     expect(session.current()).toBeNull();
+    expect(store.getState()).toEqual({ status: "signedOut", notice: null });
     warn.mockRestore();
   });
 });

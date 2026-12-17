@@ -45,8 +45,8 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "sessions.user_id": { onDelete: "deleted", guard: true },
     "email_tokens.user_id": { onDelete: "deleted", guard: true },
     "terms_acceptances.user_id": { onDelete: "kept", guard: false },
-    "loads.shipper_id": { onDelete: "kept", guard: false }, // guard in 0013
-    "loads.driver_id": { onDelete: "kept", guard: false }, // guard in 0014
-    "load_codes.used_by": { onDelete: "kept", guard: false }, // guard in 0014
+    "loads.shipper_id": { onDelete: "kept", guard: false }, // guard in 0014
+    "loads.driver_id": { onDelete: "kept", guard: false }, // guard in 0015
+    "load_codes.used_by": { onDelete: "kept", guard: false }, // guard in 0015
   },
 } as const satisfies AccountDeletionInventory;

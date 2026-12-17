@@ -1,0 +1,66 @@
+import type { ApiErrorCode } from "@rastreio/shared";
+import type { ClientError } from "./client";
+import { formatRetryAfter } from "./retry-after";
+
+/** Per-screen texts that replace the defaults; may contain "{wait}" (see `messageForError`). */
+export type MessageOverrides = Partial<Record<ApiErrorCode, string>>;
+
+const SOMETHING_WRONG = "Algo deu errado do nosso lado. Tente de novo.";
+
+/**
+ * The pt-BR text of an error (plan 0009, decision 5). Never includes what the user typed nor data
+ * from the server, and never logs (rules 2.6 and 13). "{wait}" becomes the `Retry-After` wait
+ * ("em 12 minutos").
+ */
+export function messageForError(error: ClientError, overrides?: MessageOverrides): string {
+  switch (error.kind) {
+    case "network":
+      return "Não foi possível falar com o servidor. Confira a internet e tente de novo.";
+    case "unexpected":
+      return SOMETHING_WRONG;
+    case "api": {
+      const { code } = error.error;
+      const text = overrides?.[code] ?? defaultMessage(code);
+      return text.replaceAll("{wait}", formatRetryAfter(error.retryAfterSeconds));
+    }
+    default: {
+      const _exhaustive: never = error;
+      return _exhaustive;
+    }
+  }
+}
+
+/** Exhaustive: a code added to the shared package breaks the typecheck until it gets a text. */
+function defaultMessage(code: ApiErrorCode): string {
+  switch (code) {
+    case "invalid_body":
+      return "Confira os campos destacados.";
+    case "email_taken":
+      return "Este e-mail já tem uma conta.";
+    case "terms_outdated":
+      return "Os termos de uso mudaram. Atualize o app (ou recarregue a página) para ver a versão nova.";
+    case "invalid_credentials":
+      return "E-mail ou senha incorretos.";
+    case "unauthorized":
+      return "Sua sessão terminou. Entre de novo.";
+    case "forbidden":
+      return "Esta ação não está disponível para o seu tipo de conta.";
+    case "too_many_attempts":
+      return "Muitas tentativas. Tente de novo {wait}.";
+    case "invalid_token":
+      return "Este link não vale mais: já foi usado, venceu ou veio incompleto. Peça um novo.";
+    case "service_unavailable":
+      return "O serviço está ocupado. Tente de novo em alguns segundos.";
+    case "active_load":
+      return "Você tem uma carga em andamento.";
+    case "not_found":
+    case "payload_too_large":
+    case "bad_request":
+    case "internal_error":
+      return SOMETHING_WRONG;
+    default: {
+      const _exhaustive: never = code;
+      return _exhaustive;
+    }
+  }
+}
