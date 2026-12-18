@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte          | Entrega                                                 | Spec                               |
+| -------------- | ------------------------------------------------------- | ---------------------------------- |
+| 10 Privacidade | Baixar meus dados e apagar a foto do canhoto em 90 dias | [em execução](parts/10-privacy.md) |
 
 ## Próximo
 
@@ -21,7 +23,6 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | --------------------------------------------------- |
 | 08 Notificações          | Push e e-mail: motorista vinculado, rastreio iniciado, endereço alterado, carga encerrada, prêmio liberado                                                                   | 5, 6        | —                                                   |
 | 09 Dinheiro e antifraude | Conferência diária de caixa que bloqueia saques; fundo de reserva; banimento por conta, aparelho e CPF; GPS falso; padrões suspeitos, com as cargas pagas de cobertura baixa | 4.2, 8, 11  | [0038](../decisions/0038-reserve-fund.md)           |
-| 10 Privacidade           | Exportar meus dados; prazo para apagar o canhoto                                                                                                                             | 13          | o prazo                                             |
 | 11 Integrações reais     | Pix, busca de endereço, e-mail e armazenamento do canhoto, atrás das portas que já existem                                                                                   | 4, 5.1, 6.4 | [0044](../decisions/0044-real-providers.md)         |
 | 12 Suporte               | Painel SUPERADMIN com registro imutável de ações, e chat                                                                                                                     | 12          | [0043](../decisions/0043-support-admin-approval.md) |
 | 13 Deploy e lojas        | [Pré-requisitos do deploy](../product/launch-checklist.md#6-pré-requisitos-do-primeiro-deploy), hospedagem, domínio, EAS e publicação                                        | 13          | contas, domínio e revisão legal                     |
