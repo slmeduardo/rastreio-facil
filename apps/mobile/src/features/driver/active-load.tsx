@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DriverMap } from "@/components/ui/driver-map";
 import { ListRow } from "@/components/ui/list-row";
+import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
@@ -153,6 +154,17 @@ export function ActiveLoad({
             <ListRow title="Coleta" detail={load.pickup.address} />
             <ListRow title="Entrega" detail={load.dropoff.address} selectable divided />
           </Card>
+          {load.addressChanges.map((change) => (
+            <Notice
+              key={`${change.field}-${change.at}-${change.to.address}`}
+              title={
+                change.field === "pickup"
+                  ? "O embarcador corrigiu a coleta"
+                  : "O embarcador corrigiu a entrega"
+              }
+              message={`de ${change.from.address} → para ${change.to.address}`}
+            />
+          ))}
           <FormAlert message={startError} />
           <Button
             label="Iniciar rastreio agora"
