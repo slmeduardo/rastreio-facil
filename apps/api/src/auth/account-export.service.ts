@@ -75,6 +75,11 @@ export class AccountExportService {
       )
       .orderBy(desc(loads.createdAt), desc(loads.id));
     const loadIds = loadRows.map((load) => load.id);
+    // A driver released before tracking keeps the load in the export, but never the receipt or the
+    // points of the driver who took it after them: only loads they drove carry those.
+    const drovenLoadIds = loadRows
+      .filter((load) => load.driverId === account.id)
+      .map((load) => load.id);
 
     const [termRows, editRows, receiptRows, pointRows] = await Promise.all([
       db
@@ -95,12 +100,12 @@ export class AccountExportService {
       loadIds.length === 0
         ? Promise.resolve([])
         : db.select().from(deliveryReceipts).where(inArray(deliveryReceipts.loadId, loadIds)),
-      account.role !== "driver" || loadIds.length === 0
+      account.role !== "driver" || drovenLoadIds.length === 0
         ? Promise.resolve([])
         : db
             .select()
             .from(trackingPoints)
-            .where(inArray(trackingPoints.loadId, loadIds))
+            .where(inArray(trackingPoints.loadId, drovenLoadIds))
             .orderBy(asc(trackingPoints.loadId), asc(trackingPoints.recordedAt)),
     ]);
 
@@ -129,7 +134,10 @@ export class AccountExportService {
     }
 
     const exportedLoads: ExportedLoad[] = loadRows.map((load) => {
-      const receipt = receiptByLoad.get(load.id);
+      const receipt =
+        account.role === "driver" && load.driverId !== account.id
+          ? undefined
+          : receiptByLoad.get(load.id);
       return {
         id: load.id,
         name: load.name,

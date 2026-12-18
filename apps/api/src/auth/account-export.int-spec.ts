@@ -9,7 +9,7 @@ import {
   RULES,
   type SendPointsResponse,
 } from "@rastreio/shared";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadCodes, shipperCreditEntries, termsAcceptances, users } from "../db/schema.js";
 import {
@@ -309,6 +309,71 @@ describe("GET /auth/account/export (rule 13)", () => {
       expect(driverText).not.toContain(secret);
     }
     expect(driverText).not.toContain("photoBase64");
+  });
+
+  it("AC-10.1 gives a released driver the load but never the next driver's receipt or points", async () => {
+    const shipper = await newUser("shipper");
+    const released = await newUser("driver");
+    const next = await newUser("driver");
+    const loadId = await insertLoad(testApp.db, { shipperId: shipper.user.id, status: "paid" });
+    const firstCode = randomCode();
+    await testApp.db.insert(loadCodes).values({
+      loadId,
+      code: firstCode,
+      expiresAt: sql`now() + interval '1 day'`,
+    });
+    expect(
+      (await call(released.token, "POST", "/driver/load", { code: firstCode })).statusCode,
+    ).toBe(200);
+    expect((await call(shipper.token, "POST", `/loads/${loadId}/release-driver`)).statusCode).toBe(
+      200,
+    );
+    const [active] = await testApp.db
+      .select({ code: loadCodes.code })
+      .from(loadCodes)
+      .where(and(eq(loadCodes.loadId, loadId), eq(loadCodes.status, "active")));
+    if (!active) throw new Error("no new code after the release");
+    expect((await call(next.token, "POST", "/driver/load", { code: active.code })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (
+        await call(next.token, "POST", `/driver/loads/${loadId}/tracking`, {
+          consentVersion: CURRENT_TRACKING_CONSENT_VERSION,
+        })
+      ).statusCode,
+    ).toBe(200);
+    const nextPoint = { recordedAt: new Date().toISOString(), lat: -22.91, lng: -43.21 };
+    expect(
+      (await call(next.token, "POST", `/driver/loads/${loadId}/points`, { points: [nextPoint] }))
+        .statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call(next.token, "POST", `/driver/loads/${loadId}/receipt`, {
+          takenAt: new Date().toISOString(),
+          lat: OLD_DROPOFF.lat,
+          lng: OLD_DROPOFF.lng,
+          photoBase64: JPEG,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const response = await call(released.token, "GET", "/auth/account/export");
+    expect(response.statusCode).toBe(200);
+    const data = accountExportSchema.parse(response.json());
+    const load = data.loads.find(({ id }) => id === loadId);
+    expect(load).toBeDefined();
+    expect(load?.receipt).toBeNull();
+    expect(load?.points).toEqual([]);
+    expect(JSON.stringify(data)).not.toContain(next.user.email);
+
+    const own = accountExportSchema.parse(
+      (await call(next.token, "GET", "/auth/account/export")).json(),
+    );
+    const driven = own.loads.find(({ id }) => id === loadId);
+    expect(driven?.receipt).not.toBeNull();
+    expect(driven?.points).toHaveLength(1);
   });
 
   it("AC-10.2 refuses the 6th export in an hour with 429 and Retry-After", async () => {
