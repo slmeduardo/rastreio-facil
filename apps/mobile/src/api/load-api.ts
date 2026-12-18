@@ -1,7 +1,9 @@
 import {
   type CreateLoadRequest,
   type DriverActiveLoad,
+  type DriverLoadPreview,
   driverActiveLoadSchema,
+  driverLoadPreviewSchema,
   type Load,
   type LoadList,
   type LoadQuote,
@@ -142,6 +144,21 @@ export function linkLoad(
     path: "/driver/load",
     body: { code },
     response: driverActiveLoadSchema,
+    ...inScope(scope),
+  });
+}
+
+/** What the code offers before linking it (rule 5.3). */
+export function previewLoad(
+  api: ApiClient,
+  scope: RequestScope,
+  code: string,
+): Promise<ApiResult<DriverLoadPreview>> {
+  return api.request({
+    method: "POST",
+    path: "/driver/load/preview",
+    body: { code },
+    response: driverLoadPreviewSchema,
     ...inScope(scope),
   });
 }

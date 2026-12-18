@@ -2,7 +2,7 @@ import type { AuthUser } from "@rastreio/shared";
 import { Text } from "react-native";
 import { ContentPage } from "@/components/content-page";
 import { useAuth } from "@/features/auth/auth-context";
-import { DriverLoad } from "@/features/load/driver-load";
+import { DriverHome } from "@/features/driver/driver-home";
 import { LoadList } from "@/features/load/load-list";
 import { colors, type } from "@/theme";
 
@@ -36,7 +36,7 @@ function RoleContent({ role, web }: { role: AuthUser["role"]; web: boolean }) {
           O rastreio funciona no app do celular.
         </Text>
       ) : (
-        <DriverLoad />
+        <DriverHome />
       );
     case "shipper":
       return web ? (

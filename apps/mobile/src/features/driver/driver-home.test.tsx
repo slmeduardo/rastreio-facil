@@ -1,0 +1,196 @@
+import type { DriverActiveLoad, Wallet } from "@rastreio/shared";
+import { fireEvent, screen } from "expo-router/testing-library";
+import {
+  createTestStore,
+  DRIVER_SESSION,
+  flush,
+  type Reply,
+  renderWithAuth,
+} from "@/test/render-with-auth";
+
+const NONE: DriverActiveLoad = { load: null };
+const LINKED: DriverActiveLoad = {
+  load: {
+    id: "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+    status: "linked",
+    pickup: { address: "Avenida Paulista, 1000", lat: -23.5, lng: -46.6 },
+    dropoff: { address: "Porto de Santos", lat: -23.9, lng: -46.3 },
+    rewardCents: 700,
+  },
+};
+
+const WALLET: Wallet = {
+  availableCents: 700,
+  pendingCents: 1200,
+  expectedCents: 0,
+  emailVerified: true,
+  payout: null,
+  blockedUntil: null,
+  feeCents: 100,
+  history: [],
+};
+
+const LAST_COMPLETED: DriverActiveLoad = {
+  load: null,
+  lastResult: {
+    loadId: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f2a3b4c5d",
+    outcome: "completed",
+    rewardCents: 700,
+    dropoffAddress: "Porto de Santos",
+    endedAt: "2026-12-18T10:00:00.000Z",
+    availableAt: "2026-12-25T10:00:00.000Z",
+    closedBy: "receipt",
+  },
+};
+
+const LAST_INTERRUPTED: DriverActiveLoad = {
+  load: null,
+  lastResult: {
+    loadId: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f2a3b4c5d",
+    outcome: "interrupted",
+    rewardCents: 0,
+    dropoffAddress: "Porto de Santos",
+    endedAt: "2026-12-18T10:00:00.000Z",
+  },
+};
+
+const ok = (body: unknown): Reply => ({ status: 200, body });
+
+async function openHome(load: DriverActiveLoad = NONE) {
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  http.script("GET /driver/load", ok(load));
+  http.script("GET /driver/wallet", ok(WALLET));
+  await renderWithAuth(store, { initialUrl: "/" });
+  return { store, http };
+}
+
+async function openPreviewWith(reply: Reply) {
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  http.script("GET /driver/load", ok(NONE));
+  http.script("GET /driver/wallet", ok(WALLET));
+  http.script("POST /driver/load/preview", reply);
+  await renderWithAuth(store, { initialUrl: "/" });
+
+  await fireEvent.changeText(screen.getByLabelText("Código da carga"), "abcd-efgh-2345");
+  await fireEvent.press(screen.getByRole("button", { name: "Ver carga" }));
+  await flush();
+  return { store, http };
+}
+
+describe("AC-05.1 — Início sem carga", () => {
+  it("AC-05.1 shows the code field, the wallet summary, the last result and the tabs", async () => {
+    const { http } = await openHome(LAST_COMPLETED);
+
+    expect(screen.getByRole("header", { name: "Início" })).toBeOnTheScreen();
+    expect(screen.getByText(/Tem um código de carga\?/)).toBeOnTheScreen();
+    expect(screen.getByLabelText("Código da carga")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Ver carga" })).toBeOnTheScreen();
+
+    expect(screen.getAllByText("Carteira").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/R\$\s7,00/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/disponível/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/R\$\s12,00/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/em espera/).length).toBeGreaterThan(0);
+
+    expect(
+      screen.getByText("Maiúsculas ou minúsculas, tanto faz. Uma carga ativa por vez."),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByRole("tab").map((tab) => tab.props.accessibilityLabel)).toEqual([
+      "Início",
+      "Carteira",
+      "Conta",
+    ]);
+    expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
+    expect(
+      screen.getByText("Última carga (Porto de Santos): concluída. Prêmio: R$ 7,00"),
+    ).toBeOnTheScreen();
+
+    expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(1);
+    expect(http.callsTo("GET /driver/wallet").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("AC-05.1 shows an interrupted last result without a reward", async () => {
+    await openHome(LAST_INTERRUPTED);
+
+    expect(
+      screen.getByText("Última carga (Porto de Santos): viagem interrompida, sem prêmio"),
+    ).toBeOnTheScreen();
+  });
+});
+
+describe("AC-05.3 — Erros do código", () => {
+  it("AC-05.3 refuses a malformed code on the device and never calls preview", async () => {
+    const { http } = await openHome();
+
+    await fireEvent.changeText(screen.getByLabelText("Código da carga"), "abc");
+    await fireEvent.press(screen.getByRole("button", { name: "Ver carga" }));
+    await flush();
+
+    expect(screen.getByText("O código tem 12 letras e números.")).toBeOnTheScreen();
+    expect(http.callsTo("POST /driver/load/preview")).toHaveLength(0);
+  });
+
+  it("AC-05.3 preview 404 invalid_code shows the single not-found message", async () => {
+    await openPreviewWith({ status: 404, body: { code: "invalid_code" } });
+
+    expect(screen.getByText(/^Código não encontrado ou já usado\./)).toBeOnTheScreen();
+  });
+
+  it("AC-05.3 preview 429 with Retry-After shows the wait and disables Ver carga", async () => {
+    await openPreviewWith({
+      status: 429,
+      body: { code: "too_many_attempts" },
+      headers: { "Retry-After": "900" },
+    });
+
+    expect(screen.getByText(/^Muitos códigos errados\. Tente de novo às/)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Ver carga" })).toBeDisabled();
+  });
+
+  it("AC-05.3 preview 409 driver_has_active_load explains the active load", async () => {
+    await openPreviewWith({ status: 409, body: { code: "driver_has_active_load" } });
+
+    expect(
+      screen.getByText("Você já tem uma carga ativa. Conclua ou desista dela para pegar outra."),
+    ).toBeOnTheScreen();
+  });
+});
+
+describe("AC-05.2 — Carga vinculada e desistir", () => {
+  const WITHDRAW = "POST /driver/loads/1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d/withdraw";
+
+  async function openLinked() {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", ok(LINKED), ok(NONE));
+    http.script("GET /driver/wallet", ok(WALLET));
+    http.script(WITHDRAW, ok(NONE));
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByRole("button", { name: "Desistir da carga" }));
+    await flush();
+    return { store, http };
+  }
+
+  it("AC-05.2 Desistir da carga asks for confirmation and Voltar closes without an API call", async () => {
+    const { http } = await openLinked();
+
+    expect(screen.getByText("Desistir da carga?")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Confirmar desistência" })).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Voltar" })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
+    await flush();
+
+    expect(screen.queryByText("Desistir da carga?")).toBeNull();
+    expect(http.callsTo(WITHDRAW)).toHaveLength(0);
+  });
+
+  it("AC-05.2 Confirmar desistência posts the withdraw for the linked load", async () => {
+    const { http } = await openLinked();
+
+    expect(screen.getByText("Desistir da carga?")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Confirmar desistência" }));
+    await flush();
+
+    expect(http.callsTo(WITHDRAW)).toHaveLength(1);
+  });
+});

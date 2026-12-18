@@ -19,7 +19,7 @@ import {
 } from "@/test/render-with-auth";
 import { RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE } from "./route-names";
 
-const HOME = /Conclua a carga e receba/;
+const HOME = /Tem um código de carga\?/;
 const SHIPPER_HOME = "As telas do embarcador ficam no site.";
 const TERMS_TEXT =
   "Rascunho não revisado por advogado. O texto ainda vai mudar antes do lançamento.";

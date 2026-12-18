@@ -5,9 +5,12 @@ import { Card } from "@/components/card";
 import { AppBar } from "@/components/ui/app-bar";
 import { Button } from "@/components/ui/button";
 import { CodeChips } from "@/components/ui/code-chips";
+import { CodeInput } from "@/components/ui/code-input";
+import { Dialog } from "@/components/ui/dialog";
 import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
+import { RouteStrip } from "@/components/ui/route-strip";
 import { StepBar } from "@/components/ui/step-bar";
 import { TabBar, TabBarButton } from "@/components/ui/tab-bar";
 import { Totem } from "@/components/ui/totem";
@@ -49,6 +52,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  */
 export function DesignSystemScreen() {
   const [tab, setTab] = useState(0);
+  const [code, setCode] = useState("K7PM4QXR9TWD");
+  const [dialogOpen, setDialogOpen] = useState(false);
   const canGoBack = useCanGoBack();
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -166,6 +171,53 @@ export function DesignSystemScreen() {
             <StepBar done={4} />
           </Card>
           <CodeChips code="K7PM 4QXR 9TWD" />
+          <View
+            style={{
+              backgroundColor: colors.chrome,
+              padding: spacing.md,
+              borderRadius: radius.xl,
+              gap: spacing.sm,
+            }}
+          >
+            <CodeInput
+              value={code}
+              onChangeText={setCode}
+              onSubmit={() => {}}
+              buttonLabel="Ver carga"
+            />
+          </View>
+          <Button label="Abrir diálogo" variant="outline" onPress={() => setDialogOpen(true)} />
+          <Dialog
+            visible={dialogOpen}
+            title="Desistir da carga?"
+            message="Você sai desta carga e não recebe nada por ela. O embarcador recebe um código novo para outro motorista."
+            confirmLabel="Confirmar desistência"
+            destructive
+            onConfirm={() => setDialogOpen(false)}
+            onCancel={() => setDialogOpen(false)}
+          />
+        </Section>
+
+        <Section title="Rota">
+          <View
+            style={{
+              height: 220,
+              borderRadius: radius.xl,
+              overflow: "hidden",
+              backgroundColor: colors.chrome,
+            }}
+          >
+            <RouteStrip
+              pickup={{ lat: -23.55, lng: -46.63 }}
+              dropoff={{ lat: -25.43, lng: -49.27 }}
+              truck={{ lat: -24.5, lng: -48 }}
+              path={[
+                { lat: -23.55, lng: -46.63 },
+                { lat: -24.1, lng: -47.4 },
+                { lat: -24.5, lng: -48 },
+              ]}
+            />
+          </View>
         </Section>
 
         <Section title="Lista">

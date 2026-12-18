@@ -51,7 +51,7 @@ describe("AC-02.1 — driver tabs", () => {
 
     expect(screen).toHavePathname("/");
     expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
-    expect(screen.getByLabelText("Código da carga")).toHaveDisplayValue("K7PM4QXR9TWD");
+    expect(screen.getByLabelText("Código da carga")).toHaveDisplayValue("K7PM 4QXR 9TWD");
   });
 });
 
