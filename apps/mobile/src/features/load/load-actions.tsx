@@ -1,4 +1,4 @@
-import { formatCents, type Load } from "@rastreio/shared";
+import { formatCents, type Load, RULES } from "@rastreio/shared";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -13,8 +13,7 @@ import { colors, spacing, type } from "@/theme";
 type OpenDialog = "cancel" | "release" | "close" | null;
 
 /** What the actions depend on: after one runs, they stay hidden until the load comes back changed. */
-const actionState = (load: Load): string =>
-  `${load.status}|${load.canReleaseDriver === true}|${load.shipperClosedAt ?? ""}`;
+const actionState = (load: Load): string => `${load.status}|${load.canReleaseDriver === true}`;
 
 function Action({
   label,
@@ -54,7 +53,7 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
 
   const canCancel = settled && (load.status === "paid" || load.status === "linked");
   const canRelease = settled && load.canReleaseDriver === true;
-  const canClose = settled && load.status === "tracking" && load.shipperClosedAt === undefined;
+  const canClose = settled && load.status === "tracking";
   const failure = cancelling.error ?? releasing.error ?? closing.error;
 
   async function run(action: "cancel" | "release" | "close"): Promise<void> {
@@ -140,7 +139,7 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
         <Dialog
           visible={open === "close"}
           title="Encerrar a carga?"
-          message="Confirma que você recebeu a carga, mesmo sem canhoto. Não pode ser desfeito."
+          message={`Confirma que a carga chegou? O motorista recebe ${formatCents(RULES.DRIVER_REWARD_CENTS)} e o rastreio termina agora.`}
           confirmLabel="Confirmar encerramento"
           busyLabel="Encerrando…"
           busy={closing.busy}

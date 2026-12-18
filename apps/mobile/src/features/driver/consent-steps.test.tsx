@@ -28,8 +28,6 @@ jest.mock("@/features/tracking/tracking-store", () => ({
     setReceipt: jest.fn(async () => {}),
     getReceipt: jest.fn(async () => null),
     removeReceipt: jest.fn(async () => {}),
-    setClosed: jest.fn(async () => {}),
-    getClosedAt: jest.fn(async () => null),
     clear: jest.fn(async () => {}),
     count: jest.fn(async () => 0),
   },

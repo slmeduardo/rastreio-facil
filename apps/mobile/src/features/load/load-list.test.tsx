@@ -80,16 +80,12 @@ const TRACKING = makeLoad(
   "Porto de Santos - Santos, SP",
   { status: "tracking", live: makeLive() },
 );
-const TRACKING_CLOSED = makeLoad(
+const TRACKING_EPSILON = makeLoad(
   "5",
   "Carga Épsilon",
   "Rua das Flores, 1 - Campinas, SP",
   "Rua B, 2 - Sorocaba, SP",
-  {
-    status: "tracking",
-    shipperClosedAt: "2026-12-07T18:00:00.000Z",
-    live: null,
-  },
+  { status: "tracking", live: makeLive() },
 );
 const COMPLETED = makeLoad("6", "Carga Zeta", "Rua A - Curitiba, PR", "Rua C - Santos, SP", {
   status: "closed",
@@ -129,7 +125,7 @@ const ALL_LOADS: Load[] = [
   PAID,
   LINKED,
   TRACKING,
-  TRACKING_CLOSED,
+  TRACKING_EPSILON,
   COMPLETED,
   CANCELLED,
   LOW_COVERAGE,
@@ -142,7 +138,7 @@ const ACTIVE_LOADS: Load[] = [
   PAID,
   LINKED,
   TRACKING,
-  TRACKING_CLOSED,
+  TRACKING_EPSILON,
   COMPLETED,
   CANCELLED,
   LOW_COVERAGE,

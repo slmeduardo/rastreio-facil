@@ -11,7 +11,5 @@ export const trackingStore: TrackingStore = {
   setReceipt: async () => {},
   getReceipt: async () => null,
   removeReceipt: async () => {},
-  setClosed: async () => {},
-  getClosedAt: async () => null,
   clear: async () => {},
 };

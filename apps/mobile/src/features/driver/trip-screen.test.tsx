@@ -19,9 +19,8 @@ jest.mock("@/features/tracking/tracking-control", () => ({
     async (
       _api: unknown,
       _scope: unknown,
-      load: { shipperClosedAt?: string } | null,
-    ): Promise<"on" | "off"> =>
-      load !== null && load.shipperClosedAt === undefined ? "on" : "off",
+      load: { status: string } | null,
+    ): Promise<"on" | "off"> => (load !== null && load.status === "tracking" ? "on" : "off"),
   ),
 }));
 
@@ -35,8 +34,6 @@ jest.mock("@/features/tracking/tracking-store", () => ({
     setReceipt: jest.fn(async () => {}),
     getReceipt: jest.fn(async () => null),
     removeReceipt: jest.fn(async () => {}),
-    setClosed: jest.fn(async () => {}),
-    getClosedAt: jest.fn(async () => null),
     clear: jest.fn(async () => {}),
     count: jest.fn(async () => 0),
   },
@@ -64,13 +61,6 @@ const TRACKING_LOAD = {
 
 const NONE: DriverActiveLoad = { load: null };
 const TRACKING: DriverActiveLoad = { load: TRACKING_LOAD };
-
-const CLOSED: DriverActiveLoad = {
-  load: {
-    ...TRACKING_LOAD,
-    shipperClosedAt: "2026-12-18T15:00:00.000Z",
-  },
-};
 
 const WALLET: Wallet = {
   availableCents: 700,
@@ -240,25 +230,37 @@ describe("AC-05.7 — Interromper a viagem", () => {
 
     expect(screen.queryByRole("button", { name: "Interromper a viagem" })).toBeNull();
   });
+});
 
-  it("AC-05.7 shows the shipper-closed failure text, Tentar de novo and keeps the tabs", async () => {
-    await openTracking(CLOSED);
-
-    expect(
-      screen.getByText("O embarcador encerrou a carga. Enviando os últimos dados…"),
-    ).toBeOnTheScreen();
-    expect(screen.getByText("Sem internet, enviamos depois.")).toBeOnTheScreen();
-    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeOnTheScreen();
-    expect(screen.getAllByRole("tab").map((tab) => tab.props.accessibilityLabel)).toEqual([
-      "Início",
-      "Carteira",
-      "Conta",
-    ]);
-    expect(screen.queryByText(/resultado em análise/)).toBeNull();
-
-    await fireEvent.press(screen.getByRole("button", { name: "Tentar de novo" }));
+describe("AC-14.6 — Resultado na hora", () => {
+  it("AC-14.6 completed by the shipper shows Carga concluída, the confirmation and the reward", async () => {
+    const { store: sessionStore, http } = createTestStore({ session: DRIVER_SESSION });
+    const completedByShipper: DriverActiveLoad = {
+      load: null,
+      lastResult: {
+        loadId: LOAD_ID,
+        outcome: "completed",
+        closedBy: "shipper",
+        rewardCents: 700,
+        dropoffAddress: DROPOFF.address,
+        endedAt: new Date(2026, 11, 18, 17, 32, 0).toISOString(),
+        availableAt: new Date(2026, 11, 25, 12, 0, 0).toISOString(),
+      },
+    };
+    http.script("GET /driver/load", ok(completedByShipper));
+    http.script("GET /driver/wallet", ok(WALLET));
+    await renderWithAuth(sessionStore, { initialUrl: "/" });
     await flush();
 
-    expect(screen.getByText("Sem internet, enviamos depois.")).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Carga concluída" })).toBeOnTheScreen();
+    expect(screen.getByText("O embarcador confirmou a entrega.")).toBeOnTheScreen();
+    expect(screen.getByText("seu prêmio")).toBeOnTheScreen();
+    expect(screen.getAllByText(/R\$\s7,00/).length).toBeGreaterThan(0);
+    expect(screen.getByText("libera 25/12")).toBeOnTheScreen();
+    expect(jest.mocked(syncTracking)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      null,
+    );
   });
 });

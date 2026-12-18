@@ -134,7 +134,6 @@ export class LoadsService {
             trackingStartedAt: load.trackingStartedAt,
             shipperClosedAt: load.shipperClosedAt,
             closedAt: load.closedAt,
-            closedBy: load.closedBy,
           },
           codes: codesByLoad.get(load.id) ?? [],
           receiptTakenAt,

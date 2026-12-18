@@ -15,11 +15,11 @@ function resultView(result: DriverLoadResult): ResultView {
   switch (result.outcome) {
     case "completed":
       return {
-        title:
-          result.closedBy === "shipper" ? "O embarcador confirmou a entrega" : "Carga concluída",
+        title: "Carga concluída",
         money: { value: formatCents(result.rewardCents), label: "seu prêmio" },
         release:
           result.availableAt === undefined ? undefined : `libera ${shortDate(result.availableAt)}`,
+        text: result.closedBy === "shipper" ? "O embarcador confirmou a entrega." : undefined,
       };
     case "interrupted":
       return {
@@ -45,7 +45,7 @@ function resultView(result: DriverLoadResult): ResultView {
       };
     case "low_coverage":
       return {
-        title: "Carga encerrada sem prêmio",
+        title: "Encerrada sem prêmio (regra anterior)",
         text: "Você já pode pegar outra carga.",
       };
     default: {

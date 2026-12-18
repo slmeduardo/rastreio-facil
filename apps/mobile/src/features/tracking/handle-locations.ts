@@ -47,11 +47,7 @@ export async function handleLocations(
     return;
   }
   await trackingStore.add(active.loadId, locations.flatMap(toPoint));
-  const closed = (await trackingStore.getClosedAt()) !== null;
-  if (closed) {
-    await stopLocationUpdates();
-  }
-  if (closed || Date.now() - lastUpload >= UPLOAD_EVERY_MS) {
+  if (Date.now() - lastUpload >= UPLOAD_EVERY_MS) {
     lastUpload = Date.now();
     await uploadPending(session.api, scope);
   }

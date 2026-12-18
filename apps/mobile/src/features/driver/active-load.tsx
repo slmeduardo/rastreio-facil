@@ -4,7 +4,7 @@ import {
   distanceMeters,
   formatCents,
 } from "@rastreio/shared";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Text, View } from "react-native";
 import type { ClientError } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -20,7 +20,6 @@ import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
 import type { TrackingState } from "@/features/tracking/tracking-control";
-import { uploadPending } from "@/features/tracking/upload-queue";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
@@ -49,71 +48,10 @@ export function ActiveLoad({
   const { api, accountScope, state } = useAuth();
   const email = state.status === "signedIn" ? state.user.email : null;
   const [consenting, setConsenting] = useState(false);
-  const closed = load.status === "tracking" && load.shipperClosedAt !== undefined;
-  const closedLoadId = closed ? load.id : null;
-  useHideTabs((load.status === "tracking" && !closed) || consenting);
+  useHideTabs(load.status === "tracking" || consenting);
   const leaving = useSubmit<DriverActiveLoad>();
   const [confirming, setConfirming] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
-  const [closedSync, setClosedSync] = useState<{ loadId: string; failed: boolean } | null>(null);
-  const [retryingClosed, setRetryingClosed] = useState(false);
-  const closedFailed =
-    closedLoadId !== null && closedSync?.loadId === closedLoadId && closedSync.failed;
-
-  useEffect(() => {
-    if (closedLoadId === null) {
-      return;
-    }
-    let active = true;
-    const scope = accountScope();
-    if (scope === null) {
-      return;
-    }
-    void uploadPending(api, scope).then(
-      (result) => {
-        if (!active) {
-          return;
-        }
-        if (result === "ended") {
-          reload();
-          return;
-        }
-        if (result === "kept") {
-          setClosedSync({ loadId: closedLoadId, failed: true });
-        }
-      },
-      () => {
-        if (active) {
-          setClosedSync({ loadId: closedLoadId, failed: true });
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [closedLoadId, api, accountScope, reload]);
-
-  async function retryClosed(): Promise<void> {
-    const scope = accountScope();
-    if (scope === null || closedLoadId === null) {
-      return;
-    }
-    setRetryingClosed(true);
-    setClosedSync({ loadId: closedLoadId, failed: false });
-    onTrackingRecheck();
-    try {
-      const result = await uploadPending(api, scope);
-      if (result === "ended") {
-        reload();
-        return;
-      }
-      setClosedSync({ loadId: closedLoadId, failed: result === "kept" });
-    } catch {
-      setClosedSync({ loadId: closedLoadId, failed: true });
-    } finally {
-      setRetryingClosed(false);
-    }
-  }
 
   async function leave(): Promise<void> {
     const scope = accountScope();
@@ -156,33 +94,6 @@ export function ActiveLoad({
       }
     }
     setStartError(failure === null ? START_NOT_CONFIRMED : messageForSignedInAction(failure));
-  }
-
-  if (closed) {
-    return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <AppBar title="Carga encerrada pelo embarcador" />
-        <View style={{ padding: spacing.md, gap: spacing.sm }}>
-          <Text style={[type.body, { color: colors.label }]}>
-            O embarcador encerrou a carga. Enviando os últimos dados…
-          </Text>
-          {closedFailed ? (
-            <>
-              <Text style={[type.body, { color: colors.label }]}>
-                Sem internet, enviamos depois.
-              </Text>
-              <Button
-                label="Tentar de novo"
-                variant="secondary"
-                busy={retryingClosed}
-                busyLabel="Enviando…"
-                onPress={() => void retryClosed()}
-              />
-            </>
-          ) : null}
-        </View>
-      </View>
-    );
   }
 
   if (consenting) {

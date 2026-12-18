@@ -19,6 +19,7 @@ const SCHEMA = `
     recorded_at TEXT PRIMARY KEY, lat REAL NOT NULL, lng REAL NOT NULL,
     accuracy REAL, mocked INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL);
+  -- Unused since part 14: kept so existing databases do not need a migration.
   CREATE TABLE IF NOT EXISTS closing (load_id TEXT PRIMARY KEY, closed_at TEXT NOT NULL);
 `;
 
@@ -56,7 +57,6 @@ export const trackingStore: TrackingStore = {
       "DELETE FROM points WHERE NOT EXISTS (SELECT 1 FROM active WHERE load_id = ?)",
       loadId,
     );
-    await db.runAsync("DELETE FROM closing WHERE load_id <> ?", loadId);
     await db.runAsync(
       "INSERT OR REPLACE INTO active (id, load_id, user_id) VALUES (1, ?, ?)",
       loadId,
@@ -69,16 +69,13 @@ export const trackingStore: TrackingStore = {
       // One statement: a point arriving after the wipe is never written.
       await db.runAsync(
         `INSERT OR IGNORE INTO points (recorded_at, lat, lng, accuracy, mocked)
-         SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM active WHERE load_id = ?)
-         AND NOT EXISTS (SELECT 1 FROM closing WHERE load_id = ? AND closed_at < ?)`,
+         SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM active WHERE load_id = ?)`,
         point.recordedAt,
         point.lat,
         point.lng,
         point.accuracyMeters ?? null,
         point.isMocked ? 1 : 0,
         loadId,
-        loadId,
-        point.recordedAt,
       );
     }
   },
@@ -124,32 +121,8 @@ export const trackingStore: TrackingStore = {
     const db = await open();
     await db.execAsync("DELETE FROM receipt;");
   },
-  async setClosed(loadId, closedAt) {
-    const db = await open();
-    await db.runAsync(
-      `INSERT OR REPLACE INTO closing (load_id, closed_at)
-       SELECT ?, ? WHERE EXISTS (SELECT 1 FROM active WHERE load_id = ?)`,
-      loadId,
-      closedAt,
-      loadId,
-    );
-    await db.runAsync(
-      "DELETE FROM points WHERE recorded_at > ? AND EXISTS (SELECT 1 FROM active WHERE load_id = ?)",
-      closedAt,
-      loadId,
-    );
-  },
-  async getClosedAt() {
-    const db = await open();
-    const row = await db.getFirstAsync<{ closed_at: string }>(
-      "SELECT closed_at FROM closing JOIN active USING (load_id)",
-    );
-    return row?.closed_at ?? null;
-  },
   async clear() {
     const db = await open();
-    await db.execAsync(
-      "DELETE FROM active; DELETE FROM points; DELETE FROM receipt; DELETE FROM closing;",
-    );
+    await db.execAsync("DELETE FROM active; DELETE FROM points; DELETE FROM receipt;");
   },
 };

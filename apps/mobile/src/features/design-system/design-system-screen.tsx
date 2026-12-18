@@ -301,7 +301,6 @@ export function DesignSystemScreen() {
                   items={[
                     { value: "3,2 km", label: "até a coleta" },
                     { value: "500 m", label: "liga sozinho" },
-                    { value: "96 h", label: "prazo máximo" },
                   ]}
                   footnote="Até lá o app não usa o GPS o tempo todo"
                 />

@@ -490,13 +490,7 @@ describe("AC-04.13 load name and timeline", () => {
       "driver_released",
       "driver_linked",
       "tracking_started",
-      "shipper_closed",
       "closed",
-    ]);
-    const closedAt = closed.timeline.at(-1)?.at;
-    expect(closed.timeline.slice(-2)).toEqual([
-      { kind: "shipper_closed", at: closedAt },
-      { kind: "closed", at: closedAt },
     ]);
     const times = closed.timeline.map((event) => Date.parse(event.at));
     expect(times).toEqual([...times].sort((a, b) => a - b));

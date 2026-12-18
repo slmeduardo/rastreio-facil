@@ -9,7 +9,7 @@ import {
   stopLocationUpdates,
 } from "./location-updates";
 import { trackingStore } from "./tracking-store";
-import { endTracking, markClosed, uploadPending } from "./upload-queue";
+import { endTracking, uploadPending } from "./upload-queue";
 
 /** `"blocked"`: tracking here, but the system does not allow the location "all the time". */
 export type DeviceTracking = "on" | "off" | "blocked";
@@ -72,12 +72,6 @@ export async function syncTracking(
   }
   if (active.userId !== scope.userId || load?.id !== active.loadId || load.status !== "tracking") {
     await endTracking();
-    return "off";
-  }
-  const closedAt = load.shipperClosedAt ?? (await trackingStore.getClosedAt());
-  if (closedAt !== null) {
-    await markClosed(active.loadId, closedAt);
-    void uploadPending(api, scope).catch(() => {});
     return "off";
   }
   void uploadPending(api, scope).catch(() => {});

@@ -95,11 +95,6 @@ describe("AC-04.10 — Ações com confirmação", () => {
       ["Cancelar carga", "Liberar motorista"],
     ],
     ["em rastreio", { status: "tracking", code: null }, ["Encerrar carga"]],
-    [
-      "em rastreio já encerrada por você",
-      { status: "tracking", code: null, shipperClosedAt: "2026-12-07T18:00:00.000Z" },
-      [],
-    ],
     ["encerrada", { status: "closed", outcome: "completed", code: null }, []],
   ])("AC-04.10 %s mostra só as ações válidas naquele estado", async (_state, overrides, shown) => {
     await renderActions(makeLoad(overrides));
@@ -205,7 +200,7 @@ describe("AC-04.10 — Ações com confirmação", () => {
     const dialogText = norm(textOf(dialog));
     expect(dialogText).toContain("Encerrar a carga?");
     expect(dialogText).toContain(
-      "Confirma que você recebeu a carga, mesmo sem canhoto. Não pode ser desfeito.",
+      "Confirma que a carga chegou? O motorista recebe R$ 7,00 e o rastreio termina agora.",
     );
     expect(
       within(dialog).getByRole("button", { name: "Confirmar encerramento" }),

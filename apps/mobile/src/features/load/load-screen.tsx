@@ -82,7 +82,7 @@ function loadSteps(load: Load): { done: number; running: boolean } | null {
     case "linked":
       return { done: 2, running: true };
     case "tracking":
-      return { done: 3, running: load.shipperClosedAt === undefined };
+      return { done: 3, running: true };
     case "closed":
       return load.outcome === "completed" ? { done: 4, running: false } : null;
   }

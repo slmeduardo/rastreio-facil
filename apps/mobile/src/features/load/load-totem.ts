@@ -69,14 +69,6 @@ export function loadTotem(load: Load): LoadTotem | null {
       };
     }
     case "tracking": {
-      if (load.shipperClosedAt !== undefined) {
-        return {
-          title: "Encerrada por você",
-          // The coverage comes with the driver's data, at closing.
-          items: [{ value: "—", label: "cobertura", quiet: true }],
-          footnote: "O resultado sai quando o celular do motorista enviar os dados.",
-        };
-      }
       const live = load.live;
       const coverage = `${live?.coveragePercent ?? 0}%`;
       if (live === null || live.lastSignalAt === null) {
@@ -127,6 +119,19 @@ export function loadTotem(load: Load): LoadTotem | null {
         case null:
           return { title: "Encerrada", items: [] };
         case "completed": {
+          if (load.closedBy === "shipper") {
+            const closed = lastEvent(load.timeline, "closed");
+            const items: TotemItem[] = [];
+            if (closed !== undefined) {
+              items.push({ value: formatClock(closed.at), label: "encerrada" });
+            }
+            items.push(...coverageItem(load.coveragePercent));
+            return {
+              title: "Encerrada por você",
+              items,
+              footnote: `O motorista recebe ${formatCents(RULES.DRIVER_REWARD_CENTS)}.`,
+            };
+          }
           const sent =
             lastEvent(load.timeline, "receipt_sent") ?? lastEvent(load.timeline, "closed");
           const items: TotemItem[] = [];
@@ -152,7 +157,7 @@ export function loadTotem(load: Load): LoadTotem | null {
             title:
               load.outcome === "unproven_delivery"
                 ? "Entrega não comprovada"
-                : "Encerrada com cobertura baixa",
+                : "Encerrada sem prêmio (regra anterior)",
             items: coverageItem(load.coveragePercent),
           };
       }

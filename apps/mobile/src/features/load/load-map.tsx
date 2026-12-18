@@ -42,7 +42,7 @@ function LiveMap({ loadId }: { loadId: string }) {
 /** The map of a load: live tracking while it is tracked, otherwise the planned route. */
 export function LoadMap({ load }: { load: Load }) {
   const height = useMapHeight();
-  if (load.status === "tracking" && load.shipperClosedAt === undefined) {
+  if (load.status === "tracking") {
     return <LiveMap loadId={load.id} />;
   }
   const pickup: Place = {

@@ -245,21 +245,22 @@ describe("AC-04.1 — Linha da lista", () => {
     expect(row.quiet).toBe(true);
   });
 
-  it("AC-04.1 Encerrada por você é cinza e não tem número nem nota", () => {
-    const row = loadRowView(
-      makeLoad({
-        status: "tracking",
-        shipperClosedAt: "2026-12-07T18:00:00.000Z",
-        code: null,
-        pix: null,
-        live: null,
-      }),
-    );
+  it("AC-14.7 encerrada pelo embarcador usa o rótulo Encerrada por você", () => {
+    const load = makeLoad({
+      status: "closed",
+      outcome: "completed",
+      closedBy: "shipper",
+      code: null,
+      pix: null,
+      live: null,
+    });
+    const row = loadRowView(load);
 
     expect(row.detail).toBe("Encerrada por você");
-    expect(row.figure).toBe("—");
+    expect(loadStatusLabel(load)).toBe("Encerrada por você");
+    expect(row.figure).toBeNull();
     expect(row.figureNote).toBeNull();
-    expect(row.quiet).toBe(true);
+    expect(row.quiet).toBe(false);
   });
 
   it("AC-04.1 Encerrada usa o rótulo do status, sem número e sem cinza", () => {
