@@ -5,6 +5,7 @@ import { Card } from "@/components/card";
 import { AppBar } from "@/components/ui/app-bar";
 import { Button } from "@/components/ui/button";
 import { CodeChips } from "@/components/ui/code-chips";
+import { FilterChips } from "@/components/ui/filter-chips";
 import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
@@ -17,6 +18,13 @@ const DEMO_TABS = [
   { icon: "home", label: "Carga" },
   { icon: "wallet", label: "Carteira" },
   { icon: "user", label: "Conta" },
+] as const;
+
+const DEMO_FILTERS = [
+  { id: "all", label: "Todas" },
+  { id: "awaiting_payment", label: "Aguardando Pix" },
+  { id: "waiting_driver", label: "Esperando motorista" },
+  { id: "tracking", label: "Em rastreio" },
 ] as const;
 
 const SWATCHES: readonly [string, string][] = [
@@ -49,6 +57,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  */
 export function DesignSystemScreen() {
   const [tab, setTab] = useState(0);
+  const [filter, setFilter] = useState("all");
   const canGoBack = useCanGoBack();
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -166,6 +175,15 @@ export function DesignSystemScreen() {
             <StepBar done={4} />
           </Card>
           <CodeChips code="K7PM 4QXR 9TWD" />
+        </Section>
+
+        <Section title="Filtros">
+          <FilterChips
+            label="Filtrar cargas"
+            options={DEMO_FILTERS}
+            value={filter}
+            onChange={setFilter}
+          />
         </Section>
 
         <Section title="Lista">

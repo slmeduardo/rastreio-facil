@@ -138,6 +138,30 @@ stoppedSince: string | null;     // pontos a até 300 m há 15 min ou mais
 | Não comprovada                | Entrega não comprovada        | cobertura                                  | —                                                             |
 | Cobertura baixa (antigas)     | Encerrada com cobertura baixa | cobertura                                  | —                                                             |
 
+### Linha da lista
+
+Título: o nome da carga, ou "Cidade → Cidade" (a cidade é o trecho depois do último " - " do endereço, sem a UF;
+sem " - ", o endereço inteiro). Com nome, o detalhe começa com "Cidade → Cidade · ". Km: inteiro a partir de 10
+("152 km"), uma casa abaixo de 10 ("3,2 km"). Horas em HH:MM.
+
+| Estado                                | Topo     | Detalhe                                   | Número    | Nota                | Cinza |
+| ------------------------------------- | -------- | ----------------------------------------- | --------- | ------------------- | ----- |
+| Aguardando pagamento                  | —        | Aguardando Pix                            | total Pix | vence HH:MM         | não   |
+| Pix vencido                           | —        | Pix vencido                               | —         | —                   | sim   |
+| Paga, com código                      | o código | Esperando motorista                       | —         | sem motorista       | sim   |
+| Paga, sem código                      | —        | Sem código disponível                     | —         | —                   | sim   |
+| Motorista vinculado                   | —        | Motorista vinculado                       | —         | aguardando rastreio | sim   |
+| Em rastreio, com sinal                | —        | Em rastreio · posição de HH:MM            | km        | aprox.              | não   |
+| Em rastreio, sem sinal (`quietSince`) | —        | Aguardando sinal desde HH:MM              | km ou —   | sem sinal           | sim   |
+| Em rastreio, parado (`stoppedSince`)  | —        | Parado desde HH:MM                        | km        | parado              | sim   |
+| Em rastreio, sem pontos               | —        | Em rastreio · aguardando o primeiro ponto | —         | sem sinal           | sim   |
+| Encerrada por você (até a 14)         | —        | Encerrada por você                        | —         | —                   | sim   |
+| Encerrada                             | —        | o rótulo de `loadStatusLabel`             | —         | —                   | —     |
+
+Filtros: "Esperando motorista" junta paga e vinculada; "Em rastreio" inclui a encerrada por você. No histórico,
+"Entregues" é `completed`, "Canceladas" é `cancelled`, e "Outras" são as demais encerradas e o Pix vencido. A busca
+ignora maiúsculas e acentos e procura no nome e nos dois endereços.
+
 ### Textos
 
 | Onde                 | Texto                                                                                                                          |
@@ -150,7 +174,7 @@ stoppedSince: string | null;     // pontos a até 300 m há 15 min ou mais
 | Diálogo de cancelar  | "R$ 15,00 viram crédito para outra carga. A taxa do Pix não volta, e o crédito não pode ser sacado."                           |
 | Diálogo de liberar   | "O motorista sai da carga e um novo código é gerado. Só há uma troca por carga."                                               |
 | Lista vazia          | "Você ainda não tem cargas. Crie uma, pague por Pix e envie o código ao motorista."                                            |
-| Filtro sem resultado | "Nenhuma carga neste filtro."                                                                                                  |
+| Filtro sem resultado | "Nenhuma carga neste filtro."; nas ativas, sem filtro nem busca, "Nenhuma carga ativa."                                        |
 
 ## Etapas
 
@@ -183,7 +207,7 @@ Cada etapa termina com `pnpm check` verde e um commit; as etapas 1 e 2 também c
 - **Dado** o site com 640 px ou mais
 - **Quando** o embarcador escolhe uma carga da lista
 - **Então** o mapa, o totem e o cartão dela aparecem à direita, e a linha escolhida tem `aria-current="true"`
-- **Prova:** teste `apps/mobile/src/features/load/load-split-view.test.tsx`
+- **Prova:** teste `apps/mobile/src/features/load/load-split-view.web.test.tsx`
 
 ### AC-04.3 — Nome opcional
 

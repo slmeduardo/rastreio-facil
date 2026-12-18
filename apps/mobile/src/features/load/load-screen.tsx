@@ -17,6 +17,7 @@ import { ShipperTracking } from "@/features/tracking/shipper-tracking";
 import { useApiQuery } from "@/hooks/use-api-query";
 import { useSubmit } from "@/hooks/use-submit";
 import { colors, type } from "@/theme";
+import { loadTitle } from "./load-name";
 import { LoadProgress } from "./load-progress";
 import { loadStatusLabel } from "./load-status";
 import { ReceiptView } from "./receipt-view";
@@ -44,6 +45,15 @@ const formatDeadline = (iso: string) =>
 /** One load of the shipper: its situation and, while unpaid, the Pix (rule 4.2). */
 export function LoadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return (
+    <ContentPage title="Carga">
+      <LoadDetail id={id} />
+    </ContentPage>
+  );
+}
+
+/** The content of one load, without the page scroll. */
+export function LoadDetail({ id }: { id: string }) {
   const { api, accountScope } = useAuth();
   const request = useCallback(
     (client: ApiClient, scope: RequestScope) => loadApi.getLoad(client, scope, id),
@@ -108,10 +118,13 @@ export function LoadScreen() {
   const line = [type.body, { color: colors.label }];
 
   return (
-    <ContentPage title="Carga">
+    <>
       {load === null && error === null ? <Loading /> : null}
       {load === null ? null : (
         <>
+          <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+            {loadTitle(load)}
+          </Text>
           <Text style={[type.title, { color: colors.label }]}>{loadStatusLabel(load)}</Text>
           <LoadProgress load={load} />
           <Card>
@@ -230,7 +243,7 @@ export function LoadScreen() {
           onPress={() => void simulate()}
         />
       ) : null}
-    </ContentPage>
+    </>
   );
 }
 

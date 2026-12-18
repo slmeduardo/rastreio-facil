@@ -38,6 +38,7 @@ export function ListRow({
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityState={selected ? { selected } : undefined}
+      aria-current={selected ? "true" : undefined}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => ({
