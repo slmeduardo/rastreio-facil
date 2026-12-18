@@ -33,8 +33,10 @@ END;
 $$;
 --> statement-breakpoint
 -- Closing a load on arrival: no new low_coverage; the shipper's close comes from tracking, as
--- completed and within the tracking limit; 96 = TRACKING_MAX_HOURS in @rastreio/shared. A legacy
--- pending load closes at its recorded shipper_closed_at.
+-- completed and within the tracking limit; 96 = TRACKING_MAX_HOURS in @rastreio/shared. A new
+-- shipper close must still happen by the database clock inside that limit and not before tracking
+-- started. A legacy pending load closes at its recorded shipper_closed_at, always as completed by
+-- a named closer. Any completed close only comes from tracking and names its closer.
 CREATE FUNCTION "check_load_close_on_arrival"() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   valid boolean := true;
@@ -42,9 +44,13 @@ BEGIN
   IF NEW."outcome" = 'low_coverage' THEN
     valid := false;
   END IF;
-  IF OLD."shipper_closed_at" IS NOT NULL
-    AND NEW."closed_at" IS DISTINCT FROM OLD."shipper_closed_at" THEN
-    valid := false;
+  IF OLD."shipper_closed_at" IS NOT NULL THEN
+    IF NEW."outcome" IS DISTINCT FROM 'completed' OR NEW."closed_by" IS NULL THEN
+      valid := false;
+    END IF;
+    IF NEW."closed_at" IS DISTINCT FROM OLD."shipper_closed_at" THEN
+      valid := false;
+    END IF;
   END IF;
   IF NEW."closed_by" = 'shipper' AND NOT coalesce(
     OLD."status" = 'tracking'
@@ -53,6 +59,17 @@ BEGIN
     AND NEW."closed_at" <= OLD."tracking_started_at" + interval '96 hours',
     false
   ) THEN
+    valid := false;
+  END IF;
+  IF NEW."closed_by" = 'shipper' AND OLD."shipper_closed_at" IS NULL AND NOT coalesce(
+    now() <= OLD."tracking_started_at" + interval '96 hours'
+    AND NEW."closed_at" >= OLD."tracking_started_at",
+    false
+  ) THEN
+    valid := false;
+  END IF;
+  IF NEW."outcome" = 'completed'
+    AND (OLD."status" <> 'tracking' OR NEW."closed_by" IS NULL) THEN
     valid := false;
   END IF;
   IF NOT valid THEN

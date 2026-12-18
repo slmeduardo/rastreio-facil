@@ -734,9 +734,15 @@ describe("load update guards", () => {
     ],
     [
       "loads_tracking_start_immutable",
-      "tracking: completed with another driver",
+      // Not completed: a completed close without closed_by is refused first by loads_close_on_arrival.
+      "tracking: unproven with another driver",
       validLoad("tracking"),
-      { status: "closed", outcome: "completed", closedAt: CLOSED_AT, driverId: OTHER_DRIVER },
+      {
+        status: "closed",
+        outcome: "unproven_delivery",
+        closedAt: CLOSED_AT,
+        driverId: OTHER_DRIVER,
+      },
     ],
     [
       "loads_tracking_start_immutable",
@@ -971,6 +977,119 @@ describe("load transitions", () => {
       await expectViolation(tx, "loads_pending_close", (sp) =>
         updateLoad(sp, id, { shipperClosedAt: new Date() }),
       );
+    });
+  });
+
+  it("AC-14.3 rejects a shipper close after the tracking limit by the database clock", async () => {
+    await inRollback(async (tx) => {
+      const startedAt = new Date(Date.now() - 100 * 3_600_000);
+      const closedAt = new Date(startedAt.getTime() + 95 * 3_600_000);
+      const id = await insertLoad(tx, { ...validLoad("tracking"), trackingStartedAt: startedAt });
+      await expectViolation(tx, "loads_close_on_arrival", (sp) =>
+        updateLoad(sp, id, {
+          status: "closed",
+          outcome: "completed",
+          closedBy: "shipper",
+          coveragePercent: 100,
+          closedAt,
+        }),
+      );
+    });
+  });
+
+  it("AC-14.3 rejects a shipper close before tracking started", async () => {
+    await inRollback(async (tx) => {
+      const startedAt = new Date(Date.now() - 2 * 3_600_000);
+      const closedAt = new Date(startedAt.getTime() - 60_000);
+      const id = await insertLoad(tx, { ...validLoad("tracking"), trackingStartedAt: startedAt });
+      await expectViolation(tx, "loads_close_on_arrival", (sp) =>
+        updateLoad(sp, id, {
+          status: "closed",
+          outcome: "completed",
+          closedBy: "shipper",
+          coveragePercent: 100,
+          closedAt,
+        }),
+      );
+    });
+  });
+
+  it("AC-14.3 rejects a legacy close as unproven_delivery", async () => {
+    await inRollback(async (tx) => {
+      const startedAt = new Date(Date.now() - 200 * 3_600_000);
+      const shipperClosedAt = new Date(startedAt.getTime() + 3_600_000);
+      const id = await insertLoad(tx, {
+        ...validLoad("tracking"),
+        trackingStartedAt: startedAt,
+        shipperClosedAt,
+      });
+      await expectViolation(tx, "loads_close_on_arrival", (sp) =>
+        updateLoad(sp, id, {
+          status: "closed",
+          outcome: "unproven_delivery",
+          closedAt: shipperClosedAt,
+        }),
+      );
+    });
+  });
+
+  it("AC-14.3 rejects a legacy close without closed_by", async () => {
+    await inRollback(async (tx) => {
+      const startedAt = new Date(Date.now() - 100 * 3_600_000);
+      const shipperClosedAt = new Date(startedAt.getTime() + 3_600_000);
+      const id = await insertLoad(tx, {
+        ...validLoad("tracking"),
+        trackingStartedAt: startedAt,
+        shipperClosedAt,
+      });
+      await expectViolation(tx, "loads_close_on_arrival", (sp) =>
+        updateLoad(sp, id, {
+          status: "closed",
+          outcome: "completed",
+          closedAt: shipperClosedAt,
+        }),
+      );
+    });
+  });
+
+  it("AC-14.3 rejects closing a linked load as completed", async () => {
+    await inRollback(async (tx) => {
+      const id = await insertLoad(tx, validLoad("linked"));
+      await expectViolation(tx, "loads_close_on_arrival", (sp) =>
+        updateLoad(sp, id, {
+          status: "closed",
+          outcome: "completed",
+          closedBy: "receipt",
+          coveragePercent: 100,
+          closedAt: CLOSED_AT,
+        }),
+      );
+    });
+  });
+
+  it("AC-14.3 closes a legacy load at its shipper_closed_at after the tracking limit", async () => {
+    await inRollback(async (tx) => {
+      const startedAt = new Date(Date.now() - 100 * 3_600_000);
+      const shipperClosedAt = new Date(startedAt.getTime() + 3_600_000);
+      const id = await insertLoad(tx, {
+        ...validLoad("tracking"),
+        trackingStartedAt: startedAt,
+        shipperClosedAt,
+      });
+      await updateLoad(tx, id, {
+        status: "closed",
+        outcome: "completed",
+        closedBy: "shipper",
+        coveragePercent: 100,
+        closedAt: shipperClosedAt,
+      });
+      const [load] = await tx.select().from(schema.loads).where(eq(schema.loads.id, id));
+      expect(load).toMatchObject({
+        status: "closed",
+        outcome: "completed",
+        closedBy: "shipper",
+        closedAt: shipperClosedAt,
+      });
     });
   });
 });

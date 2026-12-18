@@ -375,8 +375,9 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
         .where(eq(loads.id, id));
     const rejectedBy = (name: string) => ({ cause: { constraint_name: name } });
 
+    // Without closed_by, the part 14 guard refuses it before the evidence check.
     await expect(set({ outcome: "completed" })).rejects.toMatchObject(
-      rejectedBy("loads_closing_evidence"),
+      rejectedBy("loads_close_on_arrival"),
     );
     await expect(
       set({ outcome: "completed", closedBy: "receipt", coveragePercent: 100 }),
