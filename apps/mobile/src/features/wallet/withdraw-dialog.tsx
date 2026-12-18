@@ -81,7 +81,7 @@ export function WithdrawDialog({
   const message =
     payout === null
       ? ""
-      : `Chave ${PIX_KEY_LABEL[payout.pixKeyType]} ${payout.pixKey} · o Pix cai em até alguns minutos.`;
+      : `Para a chave Pix (${PIX_KEY_LABEL[payout.pixKeyType]}) ${payout.pixKey}. O Pix cai em alguns minutos.`;
 
   return (
     <Dialog

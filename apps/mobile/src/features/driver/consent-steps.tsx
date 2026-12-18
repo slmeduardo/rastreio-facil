@@ -212,6 +212,7 @@ export function ConsentSteps({ load, onStarted, onCancel }: ConsentStepsProps) {
 
   useFocusEffect(
     useCallback(() => {
+      if (process.env.EXPO_OS === "web") return; // no hardware back on the web
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
         hardwareBack.current();
         return true;

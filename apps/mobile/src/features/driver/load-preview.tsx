@@ -115,6 +115,7 @@ export function LoadPreview({
 
   useFocusEffect(
     useCallback(() => {
+      if (process.env.EXPO_OS === "web") return; // no hardware back on the web
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
         if (!busy.current) {
           cancel.current();

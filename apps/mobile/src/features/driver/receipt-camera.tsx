@@ -153,6 +153,7 @@ function CameraScreen({ flow }: { flow: ReceiptFlow }) {
   const { cameraRef, busy, closeCamera, takePhoto } = flow;
 
   useEffect(() => {
+    if (process.env.EXPO_OS === "web") return; // no hardware back on the web
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       closeCamera();
       return true;

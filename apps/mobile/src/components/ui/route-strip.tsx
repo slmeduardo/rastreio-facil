@@ -60,7 +60,7 @@ export function routeBounds(
 
 /**
  * The route drawn over graphite: pickup (white circle), dropoff (amber square), the path already
- * done in amber and what is left dashed, with the truck when there is one. Decorative: it is the
+ * done in amber and what is left dashed, with the truck (amber dot, white ring) when there is one. Decorative: it is the
  * web/test fallback and sits under the native map when the tiles cannot load.
  */
 export function RouteStrip({ pickup, dropoff, truck, path = [], testID }: DriverMapProps) {
@@ -85,7 +85,8 @@ export function RouteStrip({ pickup, dropoff, truck, path = [], testID }: Driver
         width="100%"
         height="100%"
         viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
-        preserveAspectRatio="xMidYMid meet"
+        // Top-aligned: the panel covers the lower part of the screen.
+        preserveAspectRatio="xMidYMin meet"
       >
         <Polyline
           points={pointsText(remaining)}
@@ -125,15 +126,14 @@ export function RouteStrip({ pickup, dropoff, truck, path = [], testID }: Driver
           strokeWidth={2}
         />
         {truckPoint === null ? null : (
-          <Rect
-            x={truckPoint.x - 11}
-            y={truckPoint.y - 7}
-            width={22}
-            height={14}
-            rx={4}
+          // The truck: an amber dot with a white ring, apart from the pickup and the dropoff.
+          <Circle
+            cx={truckPoint.x}
+            cy={truckPoint.y}
+            r={9}
             fill={colors.signal}
-            stroke={colors.chrome}
-            strokeWidth={2}
+            stroke={colors.onChrome}
+            strokeWidth={3}
           />
         )}
       </Svg>
