@@ -140,6 +140,7 @@ describe("linking by code (rules 5.2 and 5.3)", () => {
       pickup: load.pickup,
       dropoff: load.dropoff,
       rewardCents: RULES.DRIVER_REWARD_CENTS,
+      addressChanges: [],
     });
     // Sent again after a lost answer.
     expect((await link(driver.token, code)).statusCode).toBe(200);

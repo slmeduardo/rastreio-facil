@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Res,
 } from "@nestjs/common";
@@ -14,6 +15,8 @@ import {
   type ApiError,
   type CreateLoadRequest,
   createLoadRequestSchema,
+  type EditLoadAddressesRequest,
+  editLoadAddressesRequestSchema,
   type Load,
   type LoadList,
   type LoadQuote,
@@ -24,6 +27,7 @@ import { Roles } from "../auth/access.decorators.js";
 import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { DriverSwapService } from "./driver-swap.service.js";
+import { LoadAddressEditsService } from "./load-address-edits.service.js";
 import { LoadClosingService } from "./load-closing.service.js";
 import { LoadPaymentsService } from "./load-payments.service.js";
 import { LoadsService } from "./loads.service.js";
@@ -46,6 +50,7 @@ export class LoadsController {
     private readonly tracking: TrackingService,
     private readonly closing: LoadClosingService,
     private readonly swaps: DriverSwapService,
+    private readonly addresses: LoadAddressEditsService,
   ) {}
 
   /** What the app shows before the shipper pays. */
@@ -115,6 +120,23 @@ export class LoadsController {
     @Param("id", loadIdPipe) id: string,
   ): Promise<Load> {
     await this.closing.byShipper(auth.user.id, id);
+    return this.loads.get(auth.user.id, id);
+  }
+
+  /**
+   * `404` for another account's load, `400 invalid_body`, `409 addresses_locked` outside
+   * `paid`/`linked` and `409 address_edits_exhausted` after 2 corrections.
+   */
+  @Patch(":id/addresses")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async editAddresses(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+    @Body(new ZodValidationPipe(editLoadAddressesRequestSchema))
+    body: EditLoadAddressesRequest,
+  ): Promise<Load> {
+    await this.addresses.byShipper(auth.user.id, id, body);
     return this.loads.get(auth.user.id, id);
   }
 

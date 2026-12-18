@@ -36,11 +36,23 @@ export const createLoadRequestSchema = z.object({
 });
 export type CreateLoadRequest = z.infer<typeof createLoadRequestSchema>;
 
+/** Corrections before tracking starts (section 5.4): at least one place, each different from now. */
+export const editLoadAddressesRequestSchema = z
+  .object({
+    pickup: loadPlaceSchema.optional(),
+    dropoff: loadPlaceSchema.optional(),
+  })
+  .refine((value) => value.pickup !== undefined || value.dropoff !== undefined, {
+    message: "Provide pickup or dropoff",
+  });
+export type EditLoadAddressesRequest = z.infer<typeof editLoadAddressesRequestSchema>;
+
 export const LOAD_TIMELINE_EVENT_KINDS = [
   "created",
   "paid",
   "driver_linked",
   "driver_released",
+  "address_edited",
   "tracking_started",
   "shipper_closed",
   "receipt_sent",
@@ -94,6 +106,8 @@ export const loadSchema = z.object({
   code: z.string().nullable(),
   /** Present while the shipper may still release the linked driver (rule 5.6). */
   canReleaseDriver: z.boolean().optional(),
+  /** Corrections left before tracking starts; present only in `paid` and `linked`. */
+  addressEditsLeft: z.int().min(0).max(2).optional(),
   /** Null when the credit covered the whole price. */
   pix: z
     .object({
@@ -134,6 +148,16 @@ export const driverLoadPreviewSchema = z.strictObject({
 });
 export type DriverLoadPreview = z.infer<typeof driverLoadPreviewSchema>;
 
+/** One address correction the current driver can see (section 5.4). */
+export const loadAddressChangeSchema = z.strictObject({
+  field: z.enum(["pickup", "dropoff"]),
+  from: loadPlaceSchema,
+  to: loadPlaceSchema,
+  /** When the shipper made the correction (ISO 8601). */
+  at: z.string(),
+});
+export type LoadAddressChange = z.infer<typeof loadAddressChangeSchema>;
+
 /** A load as its driver sees it (section 5.3): nothing of the shipper, the price or the code. */
 export const driverLoadSchema = z.strictObject({
   id: z.uuid(),
@@ -143,6 +167,8 @@ export const driverLoadSchema = z.strictObject({
   dropoff: loadPlaceSchema,
   /** Paid only if this driver completes the load (section 4.4). */
   rewardCents: z.int().nonnegative(),
+  /** Corrections made after this driver linked, oldest first; empty otherwise. */
+  addressChanges: z.array(loadAddressChangeSchema),
 });
 export type DriverLoad = z.infer<typeof driverLoadSchema>;
 

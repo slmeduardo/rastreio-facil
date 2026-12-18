@@ -11,6 +11,7 @@ const LINKED: DriverActiveLoad = {
     pickup: { address: "Avenida Paulista, 1000", lat: -23.5, lng: -46.6 },
     dropoff: { address: "Porto de Santos", lat: -23.9, lng: -46.3 },
     rewardCents: 700,
+    addressChanges: [],
   },
 };
 

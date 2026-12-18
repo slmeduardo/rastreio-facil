@@ -16,6 +16,11 @@ export interface TimelineCode {
   revokedAt: Date | null;
 }
 
+/** One `load_address_edits` row; rows of the same correction share `createdAt`. */
+export interface TimelineAddressEdit {
+  createdAt: Date;
+}
+
 const KIND_ORDER = new Map<LoadTimelineEvent["kind"], number>(
   LOAD_TIMELINE_EVENT_KINDS.map((kind, index) => [kind, index]),
 );
@@ -27,9 +32,10 @@ const KIND_ORDER = new Map<LoadTimelineEvent["kind"], number>(
 export function loadTimeline(input: {
   load: TimelineLoad;
   codes: readonly TimelineCode[];
+  addressEdits?: readonly TimelineAddressEdit[];
   receiptTakenAt?: Date | null;
 }): LoadTimelineEvent[] {
-  const { load, codes, receiptTakenAt = null } = input;
+  const { load, codes, addressEdits = [], receiptTakenAt = null } = input;
   const events: { event: LoadTimelineEvent; at: number }[] = [];
   const add = (kind: LoadTimelineEvent["kind"], at: Date | null) => {
     if (at === null) return;
@@ -50,6 +56,12 @@ export function loadTimeline(input: {
     const next = orderedCodes[index + 1];
     if (next) add("driver_released", next.createdAt);
   }
+
+  // One event per correction request: both rows of a request share created_at.
+  const editTimes = [...new Set(addressEdits.map(({ createdAt }) => createdAt.getTime()))].sort(
+    (a, b) => a - b,
+  );
+  for (const time of editTimes) add("address_edited", new Date(time));
 
   add("tracking_started", load.trackingStartedAt);
   // Only loads closed by the old pending rule: since part 14 the "closed" event is the shipper's close.

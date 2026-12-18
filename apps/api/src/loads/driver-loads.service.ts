@@ -14,10 +14,10 @@ import {
   distanceMeters,
   type LoadPlace,
 } from "@rastreio/shared";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
-import { driverWalletEntries, loadCodes, loads, users } from "../db/schema.js";
+import { driverWalletEntries, loadAddressEdits, loadCodes, loads, users } from "../db/schema.js";
 
 type LinkResult =
   | { kind: "linked"; load: DriverLoad }
@@ -137,6 +137,27 @@ export class DriverLoadsService {
       .where(and(eq(loads.driverId, driverId), inArray(loads.status, ["linked", "tracking"])));
     if (!row) return null;
     if (row.status !== "linked" && row.status !== "tracking") throw new Error("unexpected status");
+    const [code] = await executor
+      .select({ usedAt: loadCodes.usedAt })
+      .from(loadCodes)
+      .where(
+        and(
+          eq(loadCodes.loadId, row.id),
+          eq(loadCodes.usedBy, driverId),
+          eq(loadCodes.status, "used"),
+          isNotNull(loadCodes.usedAt),
+        ),
+      )
+      .orderBy(desc(loadCodes.usedAt), desc(loadCodes.id))
+      .limit(1);
+    const linksAt = code?.usedAt ?? null;
+    const edits = linksAt
+      ? await executor
+          .select()
+          .from(loadAddressEdits)
+          .where(and(eq(loadAddressEdits.loadId, row.id), gte(loadAddressEdits.createdAt, linksAt)))
+          .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id))
+      : [];
     const load: DriverLoad = {
       id: row.id,
       status: row.status,
@@ -144,6 +165,12 @@ export class DriverLoadsService {
       pickup: { address: row.pickupAddress, lat: row.pickupLat, lng: row.pickupLng },
       dropoff: { address: row.dropoffAddress, lat: row.dropoffLat, lng: row.dropoffLng },
       rewardCents: row.driverRewardCents,
+      addressChanges: edits.map((edit) => ({
+        field: edit.field,
+        from: { address: edit.fromAddress, lat: edit.fromLat, lng: edit.fromLng },
+        to: { address: edit.toAddress, lat: edit.toLat, lng: edit.toLng },
+        at: edit.createdAt.toISOString(),
+      })),
     };
     return load;
   }

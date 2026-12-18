@@ -49,6 +49,7 @@ export const GALLERY_LINKED_LOAD: DriverLoad = {
   pickup: PICKUP,
   dropoff: DROPOFF,
   rewardCents: 700,
+  addressChanges: [],
 };
 
 export const GALLERY_TRACKING_LOAD: DriverLoad = {

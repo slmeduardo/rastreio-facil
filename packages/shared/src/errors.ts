@@ -27,6 +27,8 @@ export const API_ERROR_CODES = [
   "driver_has_active_load",
   "load_not_cancellable",
   "swap_not_allowed",
+  "addresses_locked",
+  "address_edits_exhausted",
   "balance_not_acknowledged",
   "consent_outdated",
   "receipt_too_far",

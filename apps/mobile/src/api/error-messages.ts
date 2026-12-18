@@ -108,6 +108,10 @@ function defaultMessage(code: ApiErrorCode): string {
       return "Esta carga não pode mais ser cancelada. Se precisar, fale com o suporte.";
     case "swap_not_allowed":
       return "Não é mais possível trocar o motorista desta carga.";
+    case "addresses_locked":
+      return "O rastreio já começou: os endereços estão travados.";
+    case "address_edits_exhausted":
+      return "As correções acabaram.";
     case "balance_not_acknowledged":
       return "Você tem crédito, que se perde com a exclusão da conta.";
     case "consent_outdated":

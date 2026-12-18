@@ -9,6 +9,7 @@ export const TIMELINE_LABELS: Record<Exclude<LoadTimelineEvent["kind"], "closed"
   paid: "Pagamento confirmado",
   driver_linked: "Motorista vinculado",
   driver_released: "Motorista saiu da carga",
+  address_edited: "Endereço corrigido",
   tracking_started: "Rastreio iniciado",
   shipper_closed: "Encerrada por você",
   receipt_sent: "Canhoto enviado",

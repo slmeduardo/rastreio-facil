@@ -8,6 +8,7 @@ import { DriverLoadController } from "./driver-load.controller.js";
 import { DriverLoadsService } from "./driver-loads.service.js";
 import { DriverSwapService } from "./driver-swap.service.js";
 import { DriverTrackingController } from "./driver-tracking.controller.js";
+import { LoadAddressEditsService } from "./load-address-edits.service.js";
 import { LoadClosingService } from "./load-closing.service.js";
 import { LoadPaymentsController } from "./load-payments.controller.js";
 import { LoadPaymentsService } from "./load-payments.service.js";
@@ -33,6 +34,7 @@ import { TrackingService } from "./tracking.service.js";
     DriverLoadsService,
     TrackingService,
     LoadClosingService,
+    LoadAddressEditsService,
     DriverSwapService,
     RouteSummaryService,
     {
