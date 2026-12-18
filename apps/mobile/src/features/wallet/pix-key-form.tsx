@@ -5,13 +5,14 @@ import {
   type Wallet,
 } from "@rastreio/shared";
 import { useRef, useState } from "react";
-import { Pressable, Text, type TextInputInstance, View } from "react-native";
+import { Platform, Pressable, Text, TextInput, type TextInputInstance, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as walletApi from "@/api/wallet-api";
 import { FormAlert } from "@/components/form-alert";
 import { PasswordField } from "@/components/password-field";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
+import { Notice } from "@/components/ui/notice";
 import { useAuth } from "@/features/auth/auth-context";
 import { useSubmit } from "@/hooks/use-submit";
 import { colors, radius, spacing, type } from "@/theme";
@@ -28,7 +29,8 @@ export const PIX_KEY_LABEL: Record<PixKeyType, string> = {
  * state and in the request body.
  */
 export function PixKeyForm({ askCpf, onSaved }: { askCpf: boolean; onSaved(): void }) {
-  const { api, accountScope } = useAuth();
+  const { api, accountScope, state } = useAuth();
+  const accountEmail = state?.status === "signedIn" ? state.user.email : "";
   const [cpf, setCpf] = useState("");
   const [pixKeyType, setPixKeyType] = useState<PixKeyType>("cpf");
   const [pixKey, setPixKey] = useState("");
@@ -61,18 +63,26 @@ export function PixKeyForm({ askCpf, onSaved }: { askCpf: boolean; onSaved(): vo
 
   return (
     <View style={{ gap: spacing.md }}>
-      <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
-        A chave precisa ser do seu próprio CPF. Depois de salvar, o saque fica bloqueado por um
-        tempo, por segurança.
-      </Text>
+      {askCpf ? (
+        <Notice message="Só no primeiro saque. Um CPF por conta. A chave Pix precisa ser do mesmo CPF." />
+      ) : (
+        <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
+          A chave precisa ser do seu próprio CPF. Depois de salvar, o saque fica bloqueado por um
+          tempo, por segurança.
+        </Text>
+      )}
       {askCpf ? (
         <TextField
+          id="pix-cpf"
           label="CPF"
           value={cpf}
           onChangeText={setCpf}
           disabled={submit.busy}
           keyboardType="number-pad"
           autoCorrect={false}
+          autoComplete="off"
+          textContentType="none"
+          importantForAutofill="no"
         />
       ) : null}
       <View
@@ -110,16 +120,35 @@ export function PixKeyForm({ askCpf, onSaved }: { askCpf: boolean; onSaved(): vo
         ))}
       </View>
       <TextField
+        id="pix-key"
         label="Chave Pix"
         value={pixKey}
         onChangeText={setPixKey}
         disabled={submit.busy}
         autoCapitalize="none"
         autoCorrect={false}
+        autoComplete="off"
+        textContentType="none"
+        importantForAutofill="no"
       />
+      {Platform.OS === "web" ? (
+        // Chrome associates the saved password with this account, not with the CPF or Pix key.
+        <TextInput
+          id="account-username"
+          value={accountEmail}
+          editable={false}
+          readOnly
+          autoComplete="username"
+          aria-hidden
+          accessible={false}
+          tabIndex={-1}
+          style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}
+        />
+      ) : null}
       <PasswordField
         ref={passwordRef}
-        label="Senha"
+        label="Senha da conta"
+        description="Para proteger o seu dinheiro"
         value={password}
         onChangeText={setPassword}
         disabled={submit.busy}

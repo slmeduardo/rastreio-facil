@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { colors, elevation, radius, spacing, type } from "@/theme";
 import { Button } from "./button";
@@ -6,6 +7,8 @@ export type DialogProps = {
   visible: boolean;
   title: string;
   message: string;
+  /** Extra content between the message and the buttons (e.g. the withdrawal breakdown). */
+  children?: ReactNode;
   confirmLabel: string;
   busyLabel?: string;
   /** Defaults to "Voltar". */
@@ -21,6 +24,7 @@ export function Dialog({
   visible,
   title,
   message,
+  children,
   confirmLabel,
   busyLabel,
   cancelLabel = "Voltar",
@@ -55,6 +59,7 @@ export function Dialog({
             {title}
           </Text>
           <Text style={[type.body, { color: colors.label }]}>{message}</Text>
+          {children}
           <View style={{ gap: spacing.sm }}>
             <Button
               label={confirmLabel}

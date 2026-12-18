@@ -143,8 +143,8 @@ export function DesignSystemScreen() {
           />
           <Totem
             title="Disponível para saque"
-            items={[{ value: "R$ 14,00", label: "R$ 7,00 em espera · libera 24/12" }]}
-            footnote="Saque mínimo de R$ 14,00"
+            items={[{ value: "R$ 7,00", label: "R$ 7,00 em espera · libera 24/12" }]}
+            footnote="Saque mínimo de R$ 7,00"
             placement="standalone"
             large
           />
