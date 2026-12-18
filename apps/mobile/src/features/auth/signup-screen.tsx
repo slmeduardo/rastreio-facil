@@ -30,7 +30,7 @@ import { PasswordField } from "@/components/password-field";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
 import { termsVersionLabel } from "@/features/legal/terms-version";
-import { colors, spacing, type } from "@/theme";
+import { colors, spacing, TOUCH_TARGET, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { RoleChoice } from "./role-choice";
 import {
@@ -52,7 +52,16 @@ const SCREEN_ORDER: readonly SignupField[] = [
   "acceptedTermsVersion",
 ];
 
-const linkStyle = [type.body, { color: colors.tint }];
+/** Body-sized link with a 48 px tall target (AC-03.10). */
+const linkStyle = [
+  type.body,
+  {
+    color: colors.tint,
+    minHeight: TOUCH_TARGET,
+    // One line of 48 px: the text sits in the middle of the target on the web too.
+    lineHeight: TOUCH_TARGET,
+  },
+];
 
 function nameLabel(role: UserRole): string {
   switch (role) {

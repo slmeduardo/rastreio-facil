@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { fireEvent, type RenderRouterResult, screen } from "expo-router/testing-library";
-import { AccessibilityInfo, TextInput } from "react-native";
+import { AccessibilityInfo, StyleSheet, TextInput, type ViewStyle } from "react-native";
 import type { StoredSession } from "@/features/auth/session-format";
 import {
   advance,
@@ -379,6 +379,15 @@ describe("ForgotPasswordScreen: errors", () => {
     await press();
     expectNotice(EMAIL);
     expectNoEmailInRoutes(result, EMAIL);
+  });
+});
+
+describe("ForgotPasswordScreen: touch targets (AC-03.10)", () => {
+  it("AC-03.10 Voltar para o login has a pressable area of at least 48 px", async () => {
+    await openForgot();
+    const link = screen.getByRole("link", { name: "Voltar para o login" });
+    const minHeight = StyleSheet.flatten(link.props.style as ViewStyle)?.minHeight;
+    expect(typeof minHeight === "number" ? minHeight : 0).toBeGreaterThanOrEqual(48);
   });
 });
 

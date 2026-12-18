@@ -52,7 +52,7 @@ function nameHelp(role: AuthUser["role"]): string {
 }
 
 function nameFieldMessages(role: AuthUser["role"]): FieldMessages<NameField> {
-  return { name: () => nameMessage(role) };
+  return { name: (issue) => nameMessage(role, issue) };
 }
 
 function isNameInvalidBody(error: ClientError | null): boolean {

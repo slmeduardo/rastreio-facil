@@ -69,7 +69,7 @@ export function RoleChoice({ value, onChange, error, disabled = false, ref }: Ro
                   borderColor: checked
                     ? colors.tint
                     : error === undefined
-                      ? colors.separator
+                      ? colors.fieldBorder
                       : colors.danger,
                   backgroundColor: colors.fieldBackground,
                   opacity: disabled ? 0.5 : 1,
@@ -82,7 +82,7 @@ export function RoleChoice({ value, onChange, error, disabled = false, ref }: Ro
                   height: 22,
                   borderRadius: 11,
                   borderWidth: 2,
-                  borderColor: checked ? colors.tint : colors.separator,
+                  borderColor: checked ? colors.tint : colors.fieldBorder,
                   alignItems: "center",
                   justifyContent: "center",
                 }}

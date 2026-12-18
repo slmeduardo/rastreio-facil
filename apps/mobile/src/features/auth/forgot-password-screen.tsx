@@ -18,7 +18,7 @@ import { TextField } from "@/components/text-field";
 import { Notice } from "@/components/ui/notice";
 import { useResendCooldown } from "@/hooks/use-resend-cooldown";
 import { useSubmit } from "@/hooks/use-submit";
-import { colors, type } from "@/theme";
+import { colors, TOUCH_TARGET, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { maskEmail } from "./mask-email";
 
@@ -146,7 +146,15 @@ export function ForgotPasswordScreen() {
       <Link
         href="/login"
         dismissTo
-        style={[type.body, { color: colors.tint, alignSelf: "center" }]}
+        style={[
+          type.body,
+          {
+            color: colors.tint,
+            alignSelf: "center",
+            minHeight: TOUCH_TARGET,
+            lineHeight: TOUCH_TARGET,
+          },
+        ]}
       >
         <Text>Voltar para o login</Text>
       </Link>

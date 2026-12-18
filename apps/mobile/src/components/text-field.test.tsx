@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { Platform } from "react-native";
+import { Platform, StyleSheet, type ViewStyle } from "react-native";
 import { TextField } from "./text-field";
 
 describe("TextField with secureToggle", () => {
@@ -21,6 +21,15 @@ describe("TextField with secureToggle", () => {
     await render(<TextField label="Senha" secureToggle value="" onChangeText={() => {}} />);
     await fireEvent.press(screen.getByRole("button", { name: "Mostrar senha" }));
     expect(screen.getByLabelText("Senha").props.keyboardType).toBeUndefined();
+  });
+});
+
+describe("TextField touch targets (AC-03.10)", () => {
+  it("AC-03.10 the password toggle has a pressable area of at least 48 px", async () => {
+    await render(<TextField label="Senha" secureToggle value="" onChangeText={() => {}} />);
+    const toggle = screen.getByRole("button", { name: "Mostrar senha" });
+    const minHeight = StyleSheet.flatten(toggle.props.style as ViewStyle)?.minHeight;
+    expect(typeof minHeight === "number" ? minHeight : 0).toBeGreaterThanOrEqual(48);
   });
 });
 

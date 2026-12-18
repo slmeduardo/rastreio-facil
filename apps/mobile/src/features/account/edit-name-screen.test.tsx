@@ -122,6 +122,28 @@ describe("Alterar nome: before sending (AC-03.3)", () => {
   });
 });
 
+describe("Alterar nome: name length (AC-03.10)", () => {
+  const TOO_LONG = "O nome pode ter até 60 caracteres.";
+
+  it.each<[string, string, AuthResponse]>([
+    ["driver", "Seu primeiro nome", DRIVER_SESSION],
+    ["shipper", "Nome da empresa", SHIPPER_SESSION],
+  ])(
+    "AC-03.10 %s: 61 code points shows the limit text and sends no PATCH; no maxLength",
+    async (_role, label, session) => {
+      const t = await openEdit({ session });
+      const input = () => screen.getByLabelText(label);
+      expect(input().props.maxLength).toBeUndefined();
+      await typeName("a".repeat(61));
+      await pressSave();
+      expect(screen.getByText(TOO_LONG)).toBeOnTheScreen();
+      expect(input().props.accessibilityHint).toBe(TOO_LONG);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(t.http.callsTo(PATCH)).toHaveLength(0);
+    },
+  );
+});
+
 describe("Alterar nome: the PATCH (AC-03.3)", () => {
   it("AC-03.3 sends the normalized name with the session token, updates the session and returns to Conta", async () => {
     const t = await openEdit();

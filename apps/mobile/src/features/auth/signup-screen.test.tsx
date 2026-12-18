@@ -1,7 +1,7 @@
 import { act } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
-import { AccessibilityInfo, TextInput } from "react-native";
+import { AccessibilityInfo, StyleSheet, TextInput, type ViewStyle } from "react-native";
 import {
   advance,
   createTestStore,
@@ -360,6 +360,58 @@ describe("SignupScreen: sending", () => {
     );
     expect(screen).toHavePathname("/signup");
     expect(session.current()).toBeNull();
+  });
+});
+
+describe("SignupScreen: name length (AC-03.10)", () => {
+  const TOO_LONG = "O nome pode ter até 60 caracteres.";
+
+  it.each<[string, string, () => ReturnType<typeof driverCard>, string]>([
+    ["driver", DRIVER_NAME_LABEL, driverCard, "Digite o seu primeiro nome."],
+    ["shipper", SHIPPER_NAME_LABEL, shipperCard, "Digite o nome da empresa."],
+  ])(
+    "AC-03.10 %s: 61 code points shows the limit text and sends nothing; empty keeps its own text; no maxLength",
+    async (_role, label, card, emptyText) => {
+      const { http } = await openSignup();
+      await fireEvent.press(card());
+      const input = () => screen.getByLabelText(label);
+      expect(input().props.maxLength).toBeUndefined();
+      await fillName("a".repeat(61), label);
+      await fill("ana@example.com", "segredo-123");
+      await fireEvent.press(termsBox());
+      await pressCreate();
+      expect(screen.getByText(TOO_LONG)).toBeOnTheScreen();
+      expect(input().props.accessibilityHint).toBe(TOO_LONG);
+      expect(http.calls).toHaveLength(0);
+
+      await fireEvent.changeText(input(), "");
+      await pressCreate();
+      expect(screen.getByText(emptyText)).toBeOnTheScreen();
+      expect(http.calls).toHaveLength(0);
+    },
+  );
+});
+
+describe("SignupScreen: touch targets (AC-03.10)", () => {
+  const minHeight = (name: string): number => {
+    const link = screen.getByRole("link", { name });
+    const value = StyleSheet.flatten(link.props.style as ViewStyle)?.minHeight;
+    return typeof value === "number" ? value : 0;
+  };
+
+  it("AC-03.10 Ler os termos and Já tenho conta links have at least 48 px tall pressable areas", async () => {
+    await openSignup();
+    expect(minHeight("Ler os termos")).toBeGreaterThanOrEqual(48);
+    expect(minHeight("Já tenho conta")).toBeGreaterThanOrEqual(48);
+  });
+
+  it("AC-03.10 after email_taken, Ir para o login and Esqueci a senha links have at least 48 px tall pressable areas", async () => {
+    const { http } = await openSignup();
+    http.script(SIGNUP, { status: 409, body: { code: "email_taken" } });
+    await fillAll();
+    await pressCreate();
+    expect(minHeight("Ir para o login")).toBeGreaterThanOrEqual(48);
+    expect(minHeight("Esqueci a senha")).toBeGreaterThanOrEqual(48);
   });
 });
 

@@ -22,7 +22,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
 import { Notice } from "@/components/ui/notice";
 import { DEFAULT_429_SECONDS } from "@/hooks/use-submit";
-import { colors, spacing, type } from "@/theme";
+import { colors, spacing, TOUCH_TARGET, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { type LoginField, loginFieldMessages } from "./login-field-messages";
 import type { SignedOutNotice } from "./session-store";
@@ -33,6 +33,17 @@ const TITLE = "Entrar";
 
 const BRAND = "Rastreio Fácil";
 const BRAND_SUBTITLE = "Rastreio de cargas por código";
+
+/** Body-sized link with a 48 px tall target (AC-03.10). */
+const linkStyle = [
+  type.body,
+  {
+    color: colors.tint,
+    minHeight: TOUCH_TARGET,
+    // One line of 48 px: the text sits in the middle of the target on the web too.
+    lineHeight: TOUCH_TARGET,
+  },
+];
 
 /** Why the user is back at the login (`signedOut.notice`); `platform` is `process.env.EXPO_OS`. */
 export function noticeMessage(notice: SignedOutNotice, platform: string | undefined): string {
@@ -179,7 +190,7 @@ export function LoginScreen() {
         textContentType="password"
       />
       {/* No params: the email typed here never goes to the URL (plan 0014, Em aberto 6). */}
-      <Link href="/forgot-password" style={[type.body, { color: colors.tint }]}>
+      <Link href="/forgot-password" style={linkStyle}>
         <Text>Esqueci a senha</Text>
       </Link>
       {rateLimited ? (
@@ -200,11 +211,12 @@ export function LoginScreen() {
             flexDirection: "row",
             flexWrap: "wrap",
             justifyContent: "center",
+            alignItems: "center",
             gap: spacing.xs,
           }}
         >
           <Text style={[type.body, { color: colors.secondaryLabel }]}>Ainda não tem conta?</Text>
-          <Link href="/signup" style={[type.body, { color: colors.tint }]}>
+          <Link href="/signup" style={linkStyle}>
             <Text>Criar conta</Text>
           </Link>
         </View>

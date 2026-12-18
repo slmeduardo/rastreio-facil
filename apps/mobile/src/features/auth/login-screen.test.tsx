@@ -1,7 +1,7 @@
 import { act } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
-import { AccessibilityInfo, type ColorValue } from "react-native";
+import { AccessibilityInfo, type ColorValue, StyleSheet, type ViewStyle } from "react-native";
 import {
   advance,
   createTestStore,
@@ -341,6 +341,17 @@ describe("LoginScreen: sending", () => {
     expect(button()).toHaveTextContent("Entrando…");
     expect(screen.queryByText(STORE_FAILED_TEXT)).toBeNull();
     expect(http.calls).toHaveLength(2);
+  });
+});
+
+describe("LoginScreen: touch targets (AC-03.10)", () => {
+  it("AC-03.10 Esqueci a senha and Criar conta links have at least 48 px tall pressable areas", async () => {
+    await openLogin();
+    for (const name of ["Esqueci a senha", "Criar conta"]) {
+      const link = screen.getByRole("link", { name });
+      const minHeight = StyleSheet.flatten(link.props.style as ViewStyle)?.minHeight;
+      expect(typeof minHeight === "number" ? minHeight : 0).toBeGreaterThanOrEqual(48);
+    }
   });
 });
 
