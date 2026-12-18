@@ -12,6 +12,7 @@ import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
 import { currentPosition } from "@/features/tracking/location-updates";
+import type { ReceiptFlow } from "@/features/tracking/receipt-flow";
 import { useReceipt } from "@/features/tracking/receipt-flow";
 import type { TrackingState } from "@/features/tracking/tracking-control";
 import { trackingStore } from "@/features/tracking/tracking-store";
@@ -22,10 +23,10 @@ import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
 import { ConsentSteps } from "./consent-steps";
 import { ReceiptCamera } from "./receipt-camera";
-import { tripNumbers } from "./trip-numbers";
+import { type TripNumbers, tripNumbers } from "./trip-numbers";
 
 const INTERRUPT_NOTE = "Use se o caminhão quebrou ou a entrega não vai acontecer.";
-const INTERRUPT_MESSAGE =
+export const INTERRUPT_MESSAGE =
   "A carga termina agora e você não recebe nada por ela. Use se o caminhão quebrou ou a entrega não vai acontecer.";
 
 export type TripScreenProps = {
@@ -36,6 +37,142 @@ export type TripScreenProps = {
 };
 
 type Position = { lat: number; lng: number; at: string };
+
+export type TripScreenViewProps = {
+  load: DriverLoad;
+  trackingState: TrackingState;
+  numbers: TripNumbers;
+  position: Position | null;
+  hasReceipt: boolean;
+  confirming: boolean;
+  interruptMessage: string;
+  interrupting: { busy: boolean; coolingDown: boolean };
+  receipt: ReceiptFlow;
+  onOpenInterrupt(): void;
+  onConfirmInterrupt(): void;
+  onCancelInterrupt(): void;
+  onStartTracking(): void;
+  onRecheck(): void;
+  /** Dev gallery frames only: draws the interrupt dialog inside the parent instead of a modal. */
+  embeddedDialog?: boolean;
+};
+
+/** The tracked trip content, without the device/API hooks (shared with the dev gallery). */
+export function TripScreenView({
+  load,
+  trackingState,
+  numbers,
+  position,
+  hasReceipt,
+  confirming,
+  interruptMessage,
+  interrupting,
+  receipt,
+  onOpenInterrupt,
+  onConfirmInterrupt,
+  onCancelInterrupt,
+  onStartTracking,
+  onRecheck,
+  embeddedDialog = false,
+}: TripScreenViewProps) {
+  const showTotem = trackingState === "checking" || trackingState === "on";
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AppBar
+        title="Entrega"
+        subtitle={load.dropoff.address}
+        trailing={
+          <Text style={[type.listNumber, { color: colors.signal, fontVariant: ["tabular-nums"] }]}>
+            {numbers.remaining ?? "—"}
+          </Text>
+        }
+      />
+      <View style={{ flex: 1 }}>
+        <DriverMap
+          pickup={load.pickup}
+          dropoff={load.dropoff}
+          truck={position === null ? null : { lat: position.lat, lng: position.lng }}
+        />
+        <Panel
+          maxHeight="72%"
+          header={
+            showTotem ? (
+              <Totem
+                title="Rastreio ligado"
+                aside={numbers.positionAt === null ? undefined : `posição de ${numbers.positionAt}`}
+                items={[
+                  {
+                    value: numbers.remaining ?? "—",
+                    label: "até a entrega",
+                    quiet: numbers.remaining === null,
+                  },
+                  { value: numbers.queued, label: "guardados" },
+                ]}
+                footnote="Siga viagem. Sem sinal, o app guarda os pontos e envia depois."
+              />
+            ) : undefined
+          }
+        >
+          {trackingState === "off" ? (
+            <View style={{ gap: spacing.sm }}>
+              <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+                Rastreio desligado neste celular
+              </Text>
+              <Text style={[type.body, { color: colors.label }]}>
+                Para continuar esta carga, ligue o rastreio de novo.
+              </Text>
+              <Button label="Ligar rastreio" onPress={onStartTracking} />
+            </View>
+          ) : null}
+          {trackingState === "blocked" ? (
+            <>
+              <Notice message={PERMISSION_DENIED_TEXT} tone="error" />
+              <View style={{ gap: spacing.sm }}>
+                <Button
+                  label="Abrir ajustes"
+                  busyLabel="Abrindo…"
+                  onPress={() => void Linking.openSettings()}
+                />
+                <Button label="Já permiti" variant="secondary" onPress={onRecheck} />
+              </View>
+            </>
+          ) : null}
+          {trackingState === "on" ? <ReceiptCamera flow={receipt} /> : null}
+          {hasReceipt || receipt.queuedAt !== null || receipt.busy ? null : (
+            <View
+              style={{
+                gap: spacing.sm,
+                paddingTop: spacing.md,
+                borderTopWidth: 1,
+                borderTopColor: colors.separator,
+              }}
+            >
+              <Button label="Interromper a viagem" variant="outline" onPress={onOpenInterrupt} />
+              <Text style={[type.footnote, { color: colors.secondaryLabel, textAlign: "center" }]}>
+                {INTERRUPT_NOTE}
+              </Text>
+            </View>
+          )}
+        </Panel>
+      </View>
+      <Dialog
+        visible={confirming}
+        title="Interromper a viagem?"
+        message={interruptMessage}
+        confirmLabel="Interromper viagem"
+        busyLabel="Interrompendo…"
+        cancelLabel="Voltar"
+        destructive
+        busy={interrupting.busy}
+        confirmDisabled={interrupting.coolingDown}
+        onConfirm={onConfirmInterrupt}
+        onCancel={onCancelInterrupt}
+        embedded={embeddedDialog}
+      />
+    </View>
+  );
+}
 
 /** The tracked trip, full screen: live numbers, map, receipt and interrupting the trip. */
 export function TripScreen({ load, trackingState, onRecheck, reload }: TripScreenProps) {
@@ -158,107 +295,25 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
     );
   }
 
-  const showTotem = trackingState === "checking" || trackingState === "on";
-
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <AppBar
-        title="Entrega"
-        subtitle={load.dropoff.address}
-        trailing={
-          <Text style={[type.listNumber, { color: colors.signal, fontVariant: ["tabular-nums"] }]}>
-            {numbers.remaining ?? "—"}
-          </Text>
-        }
-      />
-      <View style={{ flex: 1 }}>
-        <DriverMap
-          pickup={load.pickup}
-          dropoff={load.dropoff}
-          truck={position === null ? null : { lat: position.lat, lng: position.lng }}
-        />
-        <Panel
-          maxHeight="72%"
-          header={
-            showTotem ? (
-              <Totem
-                title="Rastreio ligado"
-                aside={numbers.positionAt === null ? undefined : `posição de ${numbers.positionAt}`}
-                items={[
-                  {
-                    value: numbers.remaining ?? "—",
-                    label: "até a entrega",
-                    quiet: numbers.remaining === null,
-                  },
-                  { value: numbers.queued, label: "guardados" },
-                ]}
-                footnote="Siga viagem. Sem sinal, o app guarda os pontos e envia depois."
-              />
-            ) : undefined
-          }
-        >
-          {trackingState === "off" ? (
-            <View style={{ gap: spacing.sm }}>
-              <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
-                Rastreio desligado neste celular
-              </Text>
-              <Text style={[type.body, { color: colors.label }]}>
-                Para continuar esta carga, ligue o rastreio de novo.
-              </Text>
-              <Button label="Ligar rastreio" onPress={() => setConsenting(true)} />
-            </View>
-          ) : null}
-          {trackingState === "blocked" ? (
-            <>
-              <Notice message={PERMISSION_DENIED_TEXT} tone="error" />
-              <View style={{ gap: spacing.sm }}>
-                <Button
-                  label="Abrir ajustes"
-                  busyLabel="Abrindo…"
-                  onPress={() => void Linking.openSettings()}
-                />
-                <Button label="Já permiti" variant="secondary" onPress={onRecheck} />
-              </View>
-            </>
-          ) : null}
-          {trackingState === "on" ? <ReceiptCamera flow={receipt} /> : null}
-          {hasReceipt || receipt.queuedAt !== null || receipt.busy ? null : (
-            <View
-              style={{
-                gap: spacing.sm,
-                paddingTop: spacing.md,
-                borderTopWidth: 1,
-                borderTopColor: colors.separator,
-              }}
-            >
-              <Button
-                label="Interromper a viagem"
-                variant="outline"
-                onPress={() => void openInterrupt()}
-              />
-              <Text style={[type.footnote, { color: colors.secondaryLabel, textAlign: "center" }]}>
-                {INTERRUPT_NOTE}
-              </Text>
-            </View>
-          )}
-        </Panel>
-      </View>
-      <Dialog
-        visible={confirming}
-        title="Interromper a viagem?"
-        message={message}
-        confirmLabel="Interromper viagem"
-        busyLabel="Interrompendo…"
-        cancelLabel="Voltar"
-        destructive
-        busy={interrupting.busy}
-        confirmDisabled={interrupting.coolingDown}
-        onConfirm={() => void interrupt()}
-        onCancel={() => {
-          setConfirming(false);
-          interrupting.clearError();
-        }}
-      />
-    </View>
+    <TripScreenView
+      load={load}
+      trackingState={trackingState}
+      numbers={numbers}
+      position={position}
+      hasReceipt={hasReceipt}
+      confirming={confirming}
+      interruptMessage={message}
+      interrupting={{ busy: interrupting.busy, coolingDown: interrupting.coolingDown }}
+      receipt={receipt}
+      onOpenInterrupt={() => void openInterrupt()}
+      onConfirmInterrupt={() => void interrupt()}
+      onCancelInterrupt={() => {
+        setConfirming(false);
+        interrupting.clearError();
+      }}
+      onStartTracking={() => setConsenting(true)}
+      onRecheck={onRecheck}
+    />
   );
 }

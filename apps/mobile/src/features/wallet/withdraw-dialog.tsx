@@ -26,12 +26,15 @@ export function WithdrawDialog({
   wallet,
   onClose,
   onDone,
+  embedded = false,
 }: {
   visible: boolean;
   wallet: Wallet;
   onClose(): void;
   /** Passes the wallet returned by the POST; without it, the caller reloads the wallet. */
   onDone(wallet?: Wallet): void;
+  /** Dev gallery frames only: draws the dialog inside the parent instead of a modal. */
+  embedded?: boolean;
 }) {
   const { api, accountScope } = useAuth();
   const submit = useSubmit<Wallet>();
@@ -91,6 +94,7 @@ export function WithdrawDialog({
       confirmDisabled={submit.coolingDown}
       onConfirm={() => void send()}
       onCancel={onClose}
+      embedded={embedded}
     >
       <View style={{ gap: spacing.sm }}>
         <View style={row}>

@@ -108,7 +108,7 @@ export function DriverHome() {
   );
 }
 
-function HomeWithoutLoad({
+export function HomeWithoutLoad({
   email,
   data,
   error,

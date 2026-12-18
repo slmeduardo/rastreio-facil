@@ -26,6 +26,99 @@ export type ConsentStepsProps = {
   onCancel(): void;
 };
 
+export type ConsentViewProps = {
+  step: 1 | 2 | 3;
+  denied: boolean;
+  busy: boolean;
+  problem: string | null;
+  onBack(): void;
+  onContinue(): void;
+  onCancel(): void;
+  onStart(fromDenied?: boolean): void;
+  onBackToFirst(): void;
+};
+
+/** The consent screen content, without the starting/permission logic (shared with the dev gallery). */
+export function ConsentView({
+  step,
+  denied,
+  busy,
+  problem,
+  onBack,
+  onContinue,
+  onCancel,
+  onStart,
+  onBackToFirst,
+}: ConsentViewProps) {
+  const line = [type.body, { color: colors.label }];
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AppBar title="Antes do rastreio" subtitle={`Passo ${step} de 3`} onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}>
+        {denied ? (
+          <>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+              Localização não permitida
+            </Text>
+            <Text style={line}>{PERMISSION_DENIED_TEXT}</Text>
+            {problem === null ? null : <Notice message={problem} tone="error" />}
+            <View style={{ gap: spacing.sm }}>
+              <Button
+                label="Abrir ajustes"
+                busyLabel="Abrindo…"
+                onPress={() => void Linking.openSettings()}
+              />
+              <Button
+                label="Já permiti"
+                variant="secondary"
+                busyLabel="Iniciando…"
+                busy={busy}
+                onPress={() => onStart(true)}
+              />
+            </View>
+          </>
+        ) : step === 1 ? (
+          <>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+              O que o app coleta
+            </Text>
+            <Text style={line}>Só durante esta carga.</Text>
+            <View style={{ gap: spacing.sm }}>
+              {CONSENT.map((text) => (
+                <Text key={text} style={[type.callout, { color: colors.label }]}>
+                  {text}
+                </Text>
+              ))}
+            </View>
+            <View style={{ gap: spacing.sm }}>
+              <Button label="Continuar" onPress={onContinue} />
+              <Button label="Agora não" variant="secondary" onPress={onCancel} />
+            </View>
+          </>
+        ) : (
+          <>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+              {ALL_TIME_TITLE}
+            </Text>
+            <Text style={line}>{ALL_TIME_TEXT}</Text>
+            {problem === null ? null : <Notice message={problem} tone="error" />}
+            <View style={{ gap: spacing.sm }}>
+              <Button
+                label="Permitir e iniciar"
+                busyLabel="Iniciando…"
+                busy={busy}
+                onPress={() => onStart()}
+              />
+              <Button label="Voltar" variant="secondary" disabled={busy} onPress={onBackToFirst} />
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
 /** The consent in steps (rule 6.3): what is collected → "all the time" → the system request. */
 export function ConsentSteps({ load, onStarted, onCancel }: ConsentStepsProps) {
   useHideTabs(true);
@@ -116,79 +209,20 @@ export function ConsentSteps({ load, onStarted, onCancel }: ConsentStepsProps) {
     }, []),
   );
 
-  const line = [type.body, { color: colors.label }];
-
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <AppBar title="Antes do rastreio" subtitle={`Passo ${step} de 3`} onBack={goBack} />
-      <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}>
-        {denied ? (
-          <>
-            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
-              Localização não permitida
-            </Text>
-            <Text style={line}>{PERMISSION_DENIED_TEXT}</Text>
-            {problem === null ? null : <Notice message={problem} tone="error" />}
-            <View style={{ gap: spacing.sm }}>
-              <Button
-                label="Abrir ajustes"
-                busyLabel="Abrindo…"
-                onPress={() => void Linking.openSettings()}
-              />
-              <Button
-                label="Já permiti"
-                variant="secondary"
-                busyLabel="Iniciando…"
-                busy={busy}
-                onPress={() => void start(true)}
-              />
-            </View>
-          </>
-        ) : step === 1 ? (
-          <>
-            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
-              O que o app coleta
-            </Text>
-            <Text style={line}>Só durante esta carga.</Text>
-            <View style={{ gap: spacing.sm }}>
-              {CONSENT.map((text) => (
-                <Text key={text} style={[type.callout, { color: colors.label }]}>
-                  {text}
-                </Text>
-              ))}
-            </View>
-            <View style={{ gap: spacing.sm }}>
-              <Button label="Continuar" onPress={() => setStep(2)} />
-              <Button label="Agora não" variant="secondary" onPress={onCancel} />
-            </View>
-          </>
-        ) : (
-          <>
-            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
-              {ALL_TIME_TITLE}
-            </Text>
-            <Text style={line}>{ALL_TIME_TEXT}</Text>
-            {problem === null ? null : <Notice message={problem} tone="error" />}
-            <View style={{ gap: spacing.sm }}>
-              <Button
-                label="Permitir e iniciar"
-                busyLabel="Iniciando…"
-                busy={busy}
-                onPress={() => void start()}
-              />
-              <Button
-                label="Voltar"
-                variant="secondary"
-                disabled={busy}
-                onPress={() => {
-                  setStep(1);
-                  setProblem(null);
-                }}
-              />
-            </View>
-          </>
-        )}
-      </ScrollView>
-    </View>
+    <ConsentView
+      step={step}
+      denied={denied}
+      busy={busy}
+      problem={problem}
+      onBack={goBack}
+      onContinue={() => setStep(2)}
+      onCancel={onCancel}
+      onStart={(fromDenied) => void start(fromDenied)}
+      onBackToFirst={() => {
+        setStep(1);
+        setProblem(null);
+      }}
+    />
   );
 }

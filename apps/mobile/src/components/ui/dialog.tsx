@@ -19,6 +19,8 @@ export type DialogProps = {
   confirmDisabled?: boolean;
   onConfirm(): void;
   onCancel(): void;
+  /** Dev gallery frames only: draws inside the parent instead of the platform modal. */
+  embedded?: boolean;
 };
 
 /** A confirmation sheet over a dimmed screen (withdraw, give up a load, interrupt a trip). */
@@ -35,47 +37,58 @@ export function Dialog({
   confirmDisabled = false,
   onConfirm,
   onCancel,
+  embedded = false,
 }: DialogProps) {
   const cancel = busy ? undefined : onCancel;
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={cancel}>
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
-        <Pressable
-          accessible={false}
-          onPress={cancel}
-          style={[StyleSheet.absoluteFill, { backgroundColor: colors.chrome, opacity: 0.55 }]}
-        />
-        <View
-          accessibilityViewIsModal
-          style={{
-            backgroundColor: colors.background,
-            borderTopLeftRadius: radius.sheet,
-            borderTopRightRadius: radius.sheet,
-            paddingHorizontal: spacing.md,
-            paddingTop: spacing.lg,
-            paddingBottom: spacing.xl,
-            gap: spacing.md,
-            ...elevation.panel,
-          }}
-        >
-          <Text accessibilityRole="header" style={[type.headline, { color: colors.label }]}>
-            {title}
-          </Text>
-          <Text style={[type.body, { color: colors.label }]}>{message}</Text>
-          {children}
-          <View style={{ gap: spacing.sm }}>
-            <Button
-              label={confirmLabel}
-              variant={destructive ? "danger" : "primary"}
-              busy={busy}
-              busyLabel={busyLabel}
-              disabled={confirmDisabled}
-              onPress={onConfirm}
-            />
-            <Button label={cancelLabel} variant="secondary" disabled={busy} onPress={onCancel} />
-          </View>
+  const sheet = (
+    <View style={{ flex: 1, justifyContent: "flex-end" }}>
+      <Pressable
+        accessible={false}
+        onPress={cancel}
+        style={[StyleSheet.absoluteFill, { backgroundColor: colors.chrome, opacity: 0.55 }]}
+      />
+      <View
+        accessibilityViewIsModal
+        style={{
+          backgroundColor: colors.background,
+          borderTopLeftRadius: radius.sheet,
+          borderTopRightRadius: radius.sheet,
+          paddingHorizontal: spacing.md,
+          paddingTop: spacing.lg,
+          paddingBottom: spacing.xl,
+          gap: spacing.md,
+          ...elevation.panel,
+        }}
+      >
+        <Text accessibilityRole="header" style={[type.headline, { color: colors.label }]}>
+          {title}
+        </Text>
+        <Text style={[type.body, { color: colors.label }]}>{message}</Text>
+        {children}
+        <View style={{ gap: spacing.sm }}>
+          <Button
+            label={confirmLabel}
+            variant={destructive ? "danger" : "primary"}
+            busy={busy}
+            busyLabel={busyLabel}
+            disabled={confirmDisabled}
+            onPress={onConfirm}
+          />
+          <Button label={cancelLabel} variant="secondary" disabled={busy} onPress={onCancel} />
         </View>
       </View>
+    </View>
+  );
+  if (embedded) {
+    return visible ? (
+      <View style={[StyleSheet.absoluteFill, { zIndex: 20 }]} pointerEvents="box-none">
+        {sheet}
+      </View>
+    ) : null;
+  }
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={cancel}>
+      {sheet}
     </Modal>
   );
 }

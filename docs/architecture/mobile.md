@@ -298,7 +298,7 @@ envio ser anunciado de novo).
 **Tokens** (`src/theme/`): a paleta do [DESIGN.md](../../DESIGN.md) em `palette.ts`, os nomes usados pelas
 telas (`colors`, `spacing`, `radius`, `type`, `elevation`) em `index.ts` e a Archivo Narrow dos números em
 `fonts.ts`. Só tema claro. Cor escrita fora de `src/theme/` reprova em `no-raw-colors.test.ts`. Os componentes
-ficam em `src/components/ui/`, com a galeria em `/design-system`, só em dev.
+ficam em `src/components/ui/`, com a galeria em `/design-system` e a das telas do motorista em `/driver-gallery` (dados fictícios, `?only=<id>` para uma tela só), só em dev.
 
 ## Captura do token dos links
 
