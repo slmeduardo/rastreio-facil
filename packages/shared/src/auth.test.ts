@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   accountDeletionRequestSchema,
   authResponseSchema,
+  authUserSchema,
   CURRENT_TERMS_VERSION,
   emailSchema,
   emailTokenSchema,
   emailVerificationConfirmSchema,
   loginRequestSchema,
+  NAME_MAX_LENGTH,
+  nameSchema,
   OPAQUE_TOKEN_PATTERN,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
@@ -14,6 +17,7 @@ import {
   passwordResetRequestSchema,
   passwordSchema,
   signupRequestSchema,
+  updateNameRequestSchema,
   userRoleSchema,
 } from "./auth.ts";
 
@@ -65,6 +69,12 @@ describe("loginRequestSchema", () => {
     );
   });
 
+  it("AC-03.7: accepts an old 8-character password", () => {
+    expect(
+      loginRequestSchema.safeParse({ email: "ana@example.com", password: "12345678" }).success,
+    ).toBe(true);
+  });
+
   it("rejects an empty password and one above the maximum", () => {
     for (const password of ["", "x".repeat(PASSWORD_MAX_LENGTH + 1)]) {
       expect(loginRequestSchema.safeParse({ email: "ana@example.com", password }).success).toBe(
@@ -81,16 +91,60 @@ describe("userRoleSchema", () => {
   });
 });
 
+describe("nameSchema", () => {
+  it("accepts a single name and a full name", () => {
+    expect(nameSchema.parse("Ana")).toBe("Ana");
+    expect(nameSchema.parse("Ana Paula")).toBe("Ana Paula");
+  });
+
+  it("AC-03.1: accepts 60 characters and rejects 61", () => {
+    expect(nameSchema.safeParse("a".repeat(NAME_MAX_LENGTH)).success).toBe(true);
+    expect(nameSchema.safeParse("a".repeat(NAME_MAX_LENGTH + 1)).success).toBe(false);
+  });
+
+  it.each([
+    ["empty", ""],
+    ["only spaces", "   "],
+    ["a newline", "Ana\nPaula"],
+    ["a tab inside", "Ana\tPaula"],
+  ])("AC-03.1: rejects %s", (_label, name) => {
+    expect(nameSchema.safeParse(name).success).toBe(false);
+  });
+});
+
 describe("signupRequestSchema", () => {
   const valid = {
+    name: "Ana",
     email: "ana@example.com",
-    password: "12345678",
+    password: "1234567890",
     role: "driver",
     acceptedTermsVersion: CURRENT_TERMS_VERSION,
   };
 
   it("accepts a valid signup", () => {
     expect(signupRequestSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("AC-03.1: trims the name", () => {
+    expect(signupRequestSchema.parse({ ...valid, name: "  Ana Paula  " }).name).toBe("Ana Paula");
+  });
+
+  it.each([
+    ["no name", { ...valid, name: undefined }],
+    ["a name of only spaces", { ...valid, name: "   " }],
+    ["a name of 61 characters", { ...valid, name: "a".repeat(NAME_MAX_LENGTH + 1) }],
+    ["a name with a newline", { ...valid, name: "Ana\nPaula" }],
+  ])("AC-03.1: rejects %s", (_label, body) => {
+    expect(signupRequestSchema.safeParse(body).success).toBe(false);
+  });
+
+  it("AC-03.7: rejects a 9-character password and accepts 10", () => {
+    expect(signupRequestSchema.safeParse({ ...valid, password: "x".repeat(9) }).success).toBe(
+      false,
+    );
+    expect(signupRequestSchema.safeParse({ ...valid, password: "x".repeat(10) }).success).toBe(
+      true,
+    );
   });
 
   it.each([
@@ -153,6 +207,49 @@ describe("passwordResetConfirmSchema", () => {
   ])("password of %i characters accepted: %s (signup rules)", (length, accepted) => {
     const body = { token, password: "x".repeat(length) };
     expect(passwordResetConfirmSchema.safeParse(body).success).toBe(accepted);
+  });
+
+  it("AC-03.7: rejects a 9-character password and accepts 10", () => {
+    expect(passwordResetConfirmSchema.safeParse({ token, password: "x".repeat(9) }).success).toBe(
+      false,
+    );
+    expect(passwordResetConfirmSchema.safeParse({ token, password: "x".repeat(10) }).success).toBe(
+      true,
+    );
+  });
+});
+
+describe("authUserSchema", () => {
+  const user = {
+    id: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+    email: "ana@example.com",
+    role: "driver",
+    emailVerified: false,
+  };
+
+  it("defaults a missing name to null (old stored session)", () => {
+    const parsed = authUserSchema.parse(user);
+    expect(parsed.name).toBeNull();
+    expect(parsed).toEqual({ ...user, name: null });
+  });
+
+  it("keeps an existing name", () => {
+    expect(authUserSchema.parse({ ...user, name: "Ricardo" }).name).toBe("Ricardo");
+  });
+});
+
+describe("updateNameRequestSchema", () => {
+  it("trims the name", () => {
+    expect(updateNameRequestSchema.parse({ name: "  Ana Paula  " })).toEqual({ name: "Ana Paula" });
+  });
+
+  it.each([
+    ["no name", {}],
+    ["a name of only spaces", { name: "   " }],
+    ["a name of 61 characters", { name: "a".repeat(NAME_MAX_LENGTH + 1) }],
+    ["a name with a newline", { name: "Ana\nPaula" }],
+  ])("rejects %s", (_label, body) => {
+    expect(updateNameRequestSchema.safeParse(body).success).toBe(false);
   });
 });
 

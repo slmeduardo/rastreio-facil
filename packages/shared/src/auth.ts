@@ -1,8 +1,20 @@
 import { z } from "zod";
 
-/** NIST SP 800-63B: length matters, composition rules do not. */
-export const PASSWORD_MIN_LENGTH = 8;
+/** NIST SP 800-63B: length matters, composition rules do not. Minimum 10 since ADR 0055. */
+export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
+
+/**
+ * Account name (rule 3, ADR 0051): trimmed, 1 to 60 characters, no control characters. Does not
+ * require a single word ("Ana Paula" is valid).
+ */
+export const NAME_MAX_LENGTH = 60;
+export const nameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(NAME_MAX_LENGTH)
+  .regex(/^[^\p{Cc}]+$/u);
 
 /** Same limit as the `terms_acceptances_version_length` check in apps/api/src/db/schema.ts. */
 export const TERMS_VERSION_MAX_LENGTH = 32;
@@ -47,6 +59,7 @@ export const loginRequestSchema = z.object({
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
 export const signupRequestSchema = z.object({
+  name: nameSchema,
   email: emailSchema,
   password: passwordSchema,
   role: userRoleSchema,
@@ -108,11 +121,16 @@ export type AccountDeletionBlockingStatus = (typeof ACCOUNT_DELETION_BLOCKING_ST
 
 export const authUserSchema = z.object({
   id: z.uuid(),
+  name: z.string().nullable().default(null),
   email: emailSchema,
   role: userRoleSchema,
   emailVerified: z.boolean(),
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
+
+/** `PATCH /auth/me` (ADR 0056): same rules as the signup name. Answered with `MeResponse`. */
+export const updateNameRequestSchema = z.object({ name: nameSchema });
+export type UpdateNameRequest = z.infer<typeof updateNameRequestSchema>;
 
 export const authResponseSchema = z.object({ token: opaqueTokenSchema, user: authUserSchema });
 export type AuthResponse = z.infer<typeof authResponseSchema>;
