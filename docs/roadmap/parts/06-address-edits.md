@@ -1,6 +1,6 @@
 # 06 — Ciclo da carga completo: corrigir endereços
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/address-edits`
 - **Regras:** 5.4 e 5.6 de [business-rules.md](../../product/business-rules.md)
 
@@ -152,4 +152,11 @@ addressChanges: { field: "pickup" | "dropoff"; from: LoadPlace; to: LoadPlace; a
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+| Decisão                                                                                                     | Por quê                                                                               |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| O banco aceita trocar os endereços de uma carga encerrada só pelo marcador `anonymized` com coordenadas 0/0 | Deixa pronta a anonimização da política de retenção (parte 10) sem abrir outra brecha |
+| O histórico `load_address_edits` só aceita inclusão, também para a retenção                                 | A parte 10 precisa decidir como apagar ou anonimizar o histórico junto com a carga    |
+| O diálogo diz "Resta 1 correção." ou "Esta é a última correção."                                            | O texto da spec ("Restam {n} correções.") fica errado com 1 e 0                       |
+| O botão de salvar diz "Salvar correção" e abre o diálogo                                                    | Igual ao padrão das outras telas: confirmar só no diálogo                             |

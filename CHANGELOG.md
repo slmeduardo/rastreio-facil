@@ -3,6 +3,19 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 06 — Corrigir endereços (2026-12-18)
+
+O embarcador corrige a coleta ou a entrega até 2 vezes, antes do rastreio, e o motorista vinculado vê o que mudou.
+
+### Adicionado
+
+- "Corrigir endereços" no detalhe da carga paga ou vinculada, com as correções restantes, a mesma busca e "Marcar no
+  mapa" da nova carga e um diálogo de confirmação.
+- "Endereço corrigido" na linha do tempo e o histórico de cada correção (de e para), que só aceita inclusão.
+- No app do motorista, "O embarcador corrigiu a entrega" (ou "a coleta") com de → para, só das correções feitas
+  depois do vínculo dele.
+- O banco recusa mudar endereço fora de paga ou vinculada, ou sem contar a correção.
+
 ## Parte 14 — Fim da carga e pagamento (2026-12-18)
 
 Se a carga chegou, o motorista recebe ([0050](docs/decisions/0050-pay-on-arrival.md)).

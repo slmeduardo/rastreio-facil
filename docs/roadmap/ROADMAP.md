@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                      | Entrega                                                                       | Spec                                     |
-| -------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------- |
-| 06 Ciclo da carga completo | Corrigir endereços até 2 vezes, antes do rastreio, e o motorista vê de → para | [em execução](parts/06-address-edits.md) |
+Nada em execução: a próxima parte sai de "Depois".
 
 ## Próximo
 
@@ -32,6 +30,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [06 Corrigir endereços](parts/06-address-edits.md)                                                            | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [14 Fim da carga e pagamento](parts/14-load-closing.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [04 Telas do embarcador](parts/04-shipper-screens.md)                                                         | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [03 Telas de conta](parts/03-account-screens.md)                                                              | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
