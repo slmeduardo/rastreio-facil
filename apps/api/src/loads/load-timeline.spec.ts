@@ -12,6 +12,7 @@ const emptyLoad: TimelineLoad = {
   trackingStartedAt: null,
   shipperClosedAt: null,
   closedAt: null,
+  closedBy: null,
 };
 
 const code = (createdMinutes: number, usedMinutes: number | null = null): TimelineCode => ({
@@ -28,6 +29,7 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
         trackingStartedAt: at(5),
         shipperClosedAt: at(6),
         closedAt: at(8),
+        closedBy: null,
       },
       codes: [code(1, 2)],
       receiptTakenAt: at(7),
@@ -95,6 +97,7 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
         trackingStartedAt: at(0),
         shipperClosedAt: at(0),
         closedAt: at(0),
+        closedBy: null,
       },
       codes: [code(0, 0), code(0, 0)],
       receiptTakenAt: at(0),
@@ -110,6 +113,47 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
       "shipper_closed",
       "receipt_sent",
       "closed",
+    ]);
+  });
+
+  it("marks the shipper's close at closed_at when closed_by is shipper", () => {
+    const timeline = loadTimeline({
+      load: {
+        ...emptyLoad,
+        paidAt: at(1),
+        trackingStartedAt: at(5),
+        closedAt: at(8),
+        closedBy: "shipper",
+      },
+      codes: [],
+    });
+
+    expect(timeline).toEqual([
+      { kind: "created", at: iso(0) },
+      { kind: "paid", at: iso(1) },
+      { kind: "tracking_started", at: iso(5) },
+      { kind: "shipper_closed", at: iso(8) },
+      { kind: "closed", at: iso(8) },
+    ]);
+  });
+
+  it("does not mark shipper_closed for a load closed by receipt", () => {
+    const timeline = loadTimeline({
+      load: {
+        ...emptyLoad,
+        trackingStartedAt: at(5),
+        closedAt: at(8),
+        closedBy: "receipt",
+      },
+      codes: [],
+      receiptTakenAt: at(8),
+    });
+
+    expect(timeline).toEqual([
+      { kind: "created", at: iso(0) },
+      { kind: "tracking_started", at: iso(5) },
+      { kind: "receipt_sent", at: iso(8) },
+      { kind: "closed", at: iso(8) },
     ]);
   });
 });

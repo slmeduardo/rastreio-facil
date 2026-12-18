@@ -7,6 +7,7 @@ export interface TimelineLoad {
   trackingStartedAt: Date | null;
   shipperClosedAt: Date | null;
   closedAt: Date | null;
+  closedBy: "receipt" | "shipper" | null;
 }
 
 /** One `load_codes` row of the load: the newer code after a used one is a driver swap (rule 5.6). */
@@ -46,7 +47,10 @@ export function loadTimeline(input: {
   }
 
   add("tracking_started", load.trackingStartedAt);
-  add("shipper_closed", load.shipperClosedAt);
+  add(
+    "shipper_closed",
+    load.shipperClosedAt ?? (load.closedBy === "shipper" ? load.closedAt : null),
+  );
   add("receipt_sent", receiptTakenAt);
   add("closed", load.closedAt);
 

@@ -83,8 +83,6 @@ const receipt = (extra: object = {}) => ({
 const deliver = (token: string, id: string, body: object = receipt()) =>
   call(token, "POST", `/driver/loads/${id}/receipt`, body);
 const closeLoad = (token: string, id: string) => call(token, "POST", `/loads/${id}/close`);
-const syncComplete = (token: string, id: string) =>
-  call(token, "POST", `/driver/loads/${id}/sync-complete`);
 const interrupt = (token: string, id: string) =>
   call(token, "POST", `/driver/loads/${id}/interrupt`);
 
@@ -338,7 +336,6 @@ describe("last result (AC-05.9)", () => {
   it("AC-05.9 reports a load completed by the shipper with closedBy shipper", async () => {
     const { shipper, driver, id } = await trackedLoad();
     expect((await closeLoad(shipper.token, id)).statusCode).toBe(200);
-    expect((await syncComplete(driver.token, id)).statusCode).toBe(200);
     const closed = await loadRow(id);
     expect(closed).toMatchObject({ status: "closed", outcome: "completed", closedBy: "shipper" });
 
@@ -381,20 +378,14 @@ describe("last result (AC-05.9)", () => {
     });
   });
 
-  it("AC-05.9 reports a low coverage load with its end time and no reward", async () => {
+  it("AC-05.9 reports a legacy low coverage load with its end time and no reward", async () => {
     const { shipper, driver, id } = await trackedLoad();
     expect((await closeLoad(shipper.token, id)).statusCode).toBe(200);
+    // Only loads closed before part 14 have `low_coverage`: bypass the guards to write one.
     await testApp.db.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
-      await tx
-        .update(loads)
-        .set({
-          trackingStartedAt: sql`now() - interval '100 hours'`,
-          shipperClosedAt: sql`date_trunc('milliseconds', now() - interval '97 hours')`,
-        })
-        .where(eq(loads.id, id));
+      await tx.update(loads).set({ outcome: "low_coverage" }).where(eq(loads.id, id));
     });
-    await testApp.app.get(LoadClosingService).decideOverdue();
     const closed = await loadRow(id);
     expect(closed).toMatchObject({ status: "closed", outcome: "low_coverage" });
 

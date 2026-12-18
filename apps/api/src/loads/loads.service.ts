@@ -85,10 +85,7 @@ export class LoadsService {
     const trackingIds = [
       ...new Set(
         rows
-          .filter(
-            ({ load }) =>
-              load.status === "tracking" && !load.shipperClosedAt && load.trackingStartedAt,
-          )
+          .filter(({ load }) => load.status === "tracking" && load.trackingStartedAt)
           .map(({ load }) => load.id),
       ),
     ];
@@ -110,7 +107,9 @@ export class LoadsService {
         dropoff: { address: load.dropoffAddress, lat: load.dropoffLat, lng: load.dropoffLng },
         createdAt: load.createdAt.toISOString(),
         paidAt: load.paidAt?.toISOString() ?? null,
-        ...(load.shipperClosedAt && { shipperClosedAt: load.shipperClosedAt.toISOString() }),
+        ...(load.status === "closed" &&
+          load.outcome === "completed" &&
+          load.closedBy !== null && { closedBy: load.closedBy }),
         ...(load.status === "closed" &&
           receiptTakenAt && { receiptTakenAt: receiptTakenAt.toISOString() }),
         ...(load.status === "closed" &&
@@ -135,6 +134,7 @@ export class LoadsService {
             trackingStartedAt: load.trackingStartedAt,
             shipperClosedAt: load.shipperClosedAt,
             closedAt: load.closedAt,
+            closedBy: load.closedBy,
           },
           codes: codesByLoad.get(load.id) ?? [],
           receiptTakenAt,
@@ -165,13 +165,13 @@ export class LoadsService {
     return byLoad;
   }
 
-  /** Only in tracking without `shipperClosedAt`, with the same points and limit as the view. */
+  /** Only in tracking, with the same points and limit as the view. */
   private liveOf(
     load: typeof loads.$inferSelect,
     now: number,
     points: readonly TrackingPointReading[],
   ): LoadLive | null {
-    if (load.status !== "tracking" || load.shipperClosedAt || !load.trackingStartedAt) return null;
+    if (load.status !== "tracking" || !load.trackingStartedAt) return null;
     return liveNumbers({
       startedAt: load.trackingStartedAt.getTime(),
       now,

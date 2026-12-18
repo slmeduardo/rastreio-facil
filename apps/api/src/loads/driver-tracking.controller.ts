@@ -48,20 +48,6 @@ export class DriverTrackingController {
   }
 
   /**
-   * The phone has nothing else to send for a load the shipper closed: the outcome is decided.
-   * `404`, `409 load_not_closable`. Repeating it changes nothing.
-   */
-  @Post("sync-complete")
-  @HttpCode(200)
-  @Header("Cache-Control", "no-store")
-  syncComplete(
-    @CurrentAuth() auth: AuthContext,
-    @Param("id", loadIdPipe) id: string,
-  ): Promise<DriverActiveLoad> {
-    return this.closing.bySync(auth.user.id, id);
-  }
-
-  /**
    * The driver interrupts a trip in progress (rule 5.7, decision 0053): the load ends now as
    * `unproven_delivery`. `404` unless this driver's load, `409 not_tracking` outside tracking or
    * after the shipper closed it. Repeating it changes nothing.

@@ -18,10 +18,9 @@ import {
   type ReceiptRequest,
   RULES,
 } from "@rastreio/shared";
-import { and, eq, getTableColumns, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { BATCH_SIZE, drainInBatches } from "../common/drain-in-batches.js";
 import { PeriodicTask } from "../common/periodic-task.js";
-import { describeError } from "../common/safe-exception.filter.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { deliveryReceipts, loads, trackingPoints, users } from "../db/schema.js";
 import { coveragePercent } from "./coverage.js";
@@ -29,7 +28,7 @@ import { DriverLoadsService } from "./driver-loads.service.js";
 import { ReceiptStorage } from "./receipt-storage.js";
 import { TRACKING_CLOCK_SKEW_MS } from "./tracking-limits.js";
 
-const OVERDUE_EVERY_MS = 5 * 60_000;
+const ROUTINE_EVERY_MS = 5 * 60_000;
 
 /** Where tracking stops counting (section 6.4): no photo or confirmation after it. */
 export const trackingLimit = (startedAt: Date) =>
@@ -60,20 +59,22 @@ function invalidReceipt(): BadRequestException {
 const isJpeg = (photo: Buffer) => photo[0] === 0xff && photo[1] === 0xd8 && photo[2] === 0xff;
 
 /**
- * Closes a tracked load (sections 6.4, 7 and 8). The row lock on the load makes the receipt and the
- * shipper's confirmation take turns, and the database never lets a closed load change: one outcome,
- * decided once. The shipper's confirmation ends the load at once but is only judged after the
- * driver's phone syncs, or after the sync deadline (plan 0030b). Never log a position.
+ * Closes a tracked load (sections 6.4, 7 and 8; ADR 0050). The receipt or the shipper's
+ * confirmation completes the load at once as `completed` with any coverage: if the load arrived,
+ * the driver is paid. The row lock on the load makes the receipt and the shipper's confirmation
+ * take turns, and the database never lets a closed load change: one outcome, decided once. Legacy
+ * loads left in `tracking` with `shipper_closed_at` are completed by the periodic task. Never log a
+ * position.
  */
 @Injectable()
 export class LoadClosingService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger(LoadClosingService.name);
-  private readonly overdue = new PeriodicTask(
+  private readonly routine = new PeriodicTask(
     async () => {
-      await this.decideOverdue();
+      await this.closeLegacyShipperCloses();
       await this.closeUnproven();
     },
-    OVERDUE_EVERY_MS,
+    ROUTINE_EVERY_MS,
     this.logger,
   );
 
@@ -84,11 +85,11 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    await this.overdue.start();
+    await this.routine.start();
   }
 
   async beforeApplicationShutdown(): Promise<void> {
-    await this.overdue.stop();
+    await this.routine.stop();
   }
 
   /** Only the driver of the load. A load already closed keeps its result and stores nothing. */
@@ -105,14 +106,13 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
         if (load?.status === "closed" && load.trackingStartedAt) return;
         if (load?.status !== "tracking") throw notFound();
         const tracked = load as TrackedLoad;
-        const shipperClosedAt = tracked.shipperClosedAt?.getTime();
-        const takenAt = Date.parse(receipt.takenAt);
-        // A photo taken after the shipper closed only tells that the queue was sent.
-        if (shipperClosedAt !== undefined && takenAt > shipperClosedAt) {
-          await this.decideShipperClose(tx, tracked, true);
+        // A legacy pending close already completed the load: the photo is not stored.
+        if (tracked.shipperClosedAt) {
+          await this.closeLegacyShipperClose(tx, tracked);
           return;
         }
 
+        const takenAt = Date.parse(receipt.takenAt);
         if (photo.length > RECEIPT_MAX_BYTES || !isJpeg(photo)) throw invalidReceipt();
         const startedAt = tracked.trackingStartedAt.getTime();
         if (
@@ -141,10 +141,8 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
           storageKey: key,
           sizeBytes: photo.length,
         });
-        const endedAt = Math.min(Math.max(takenAt, startedAt), shipperClosedAt ?? tracked.now);
-        // The app sends every point before the photo, so on a pending load it also confirms it.
-        const synced = shipperClosedAt !== undefined;
-        await this.close(tx, tracked, "receipt", endedAt, () => receipt, synced);
+        const endedAt = Math.min(Math.max(takenAt, startedAt), Math.trunc(tracked.now));
+        await this.close(tx, tracked, "receipt", endedAt, () => receipt);
       });
     } catch (error) {
       if (stored !== null) await this.storage.delete(stored);
@@ -154,8 +152,8 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
   }
 
   /**
-   * The shipper confirms the delivery, only during tracking. The load ends now; the driver is still
-   * measured, once the phone has synced.
+   * The shipper confirms the delivery, only during tracking. The load is completed at once, with
+   * the coverage the points received so far give; repeating it changes nothing.
    */
   async byShipper(shipperId: string, loadId: string): Promise<void> {
     await this.database.db.transaction(async (tx) => {
@@ -163,31 +161,17 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
       if (!load) throw notFound();
       if (load.status === "closed" && load.closedBy !== null) return;
       if (load.status !== "tracking") throw notClosable();
-      if (load.shipperClosedAt) return;
       if (load.trackingStartedAt && load.now > trackingLimit(load.trackingStartedAt)) {
         throw notClosable();
       }
-      // The database stamps its own time over this one.
-      const [pending] = await tx
-        .update(loads)
-        .set({ shipperClosedAt: sql`now()` })
-        .where(eq(loads.id, loadId))
-        .returning({ at: loads.shipperClosedAt });
-      if (!pending?.at) throw new Error("load not marked as closed");
-      await this.discardPointsAfter(tx, loadId, pending.at);
+      if (load.shipperClosedAt) {
+        await this.closeLegacyShipperClose(tx, load as TrackedLoad);
+        return;
+      }
+      const tracked = load as TrackedLoad;
+      // The database clock read under the lock, in whole milliseconds like every timestamp column.
+      await this.close(tx, tracked, "shipper", Math.trunc(tracked.now), this.shipperEnd(tracked));
     });
-  }
-
-  /** The driver's phone has nothing else to send: judge the load the shipper closed. */
-  async bySync(driverId: string, loadId: string): Promise<DriverActiveLoad> {
-    await this.database.db.transaction(async (tx) => {
-      const load = await this.lockForDriver(tx, driverId, loadId);
-      if (load?.status === "closed" && load.trackingStartedAt) return;
-      if (load?.status !== "tracking") throw notFound();
-      if (!load.shipperClosedAt) throw notClosable();
-      await this.decideShipperClose(tx, load as TrackedLoad, true);
-    });
-    return this.driverLoads.current(driverId);
   }
 
   /**
@@ -218,29 +202,30 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
     return this.driverLoads.current(driverId);
   }
 
-  /** Judges with what there is the loads whose phone did not sync within the deadline. */
-  async decideOverdue(): Promise<void> {
-    const deadline = sql`now() - make_interval(hours => ${RULES.SYNC_DEADLINE_HOURS})`;
-    const overdue = and(eq(loads.status, "tracking"), lte(loads.shipperClosedAt, deadline));
-    const rows = await this.database.db.select({ id: loads.id }).from(loads).where(overdue);
-    for (const { id } of rows) {
-      try {
-        await this.database.db.transaction(async (tx) => {
-          // Read again under the lock: a sync may have decided it meanwhile.
-          const load = await this.lock(tx, and(eq(loads.id, id), overdue));
-          if (load) await this.decideShipperClose(tx, load as TrackedLoad, false);
-        });
-      } catch (error) {
-        this.logger.error(describeError(error)); // one load never holds back the others
-      }
-    }
+  /**
+   * Legacy pending closes (before part 14, development data only): completes each load left in
+   * tracking with `shipper_closed_at` at that time, as the shipper's close would have.
+   */
+  async closeLegacyShipperCloses(): Promise<void> {
+    const legacy = and(eq(loads.status, "tracking"), isNotNull(loads.shipperClosedAt));
+    await drainInBatches(
+      () => this.database.db.select({ id: loads.id }).from(loads).where(legacy).limit(BATCH_SIZE),
+      ({ id }) =>
+        this.database.db.transaction(async (tx) => {
+          // Read again under the lock: repeating or a concurrent finish changes nothing.
+          const load = await this.lock(tx, and(eq(loads.id, id), legacy));
+          if (!load?.trackingStartedAt || !load.shipperClosedAt) return;
+          await this.closeLegacyShipperClose(tx, load as TrackedLoad);
+        }),
+      this.logger,
+    );
   }
 
   /**
    * No receipt nor confirmation within the maximum tracking: `unproven_delivery`, ending at that
    * limit (section 6.4). It is only decided after the sync window, so a photo taken in time and
-   * uploaded late still counts (offline first). A load the shipper closed is not one of these:
-   * `decideOverdue` judges it.
+   * uploaded late still counts (offline first). Legacy pending closes are not one of these:
+   * `closeLegacyShipperCloses` finishes them.
    */
   async closeUnproven(): Promise<void> {
     const decideAfterHours = RULES.TRACKING_MAX_HOURS + RULES.UNPROVEN_SYNC_HOURS;
@@ -267,20 +252,20 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
     );
   }
 
-  private async decideShipperClose(tx: DbExecutor, load: TrackedLoad, synced: boolean) {
-    if (!load.shipperClosedAt) throw new Error("load not closed by the shipper");
+  /**
+   * No photo says where the truck is: a last point near the destination counts as parked there (an
+   * imprecise address); farther away, the truck is taken to have moved on to it.
+   */
+  private shipperEnd(load: TrackedLoad): (last: Position | undefined) => Position {
     const dropoff = { lat: load.dropoffLat, lng: load.dropoffLng };
-    // No photo says where the truck is: a last point near the destination counts as parked there
-    // (an imprecise address); farther away, the truck is taken to have moved on to it.
-    await this.close(
-      tx,
-      load,
-      "shipper",
-      load.shipperClosedAt.getTime(),
-      (last) =>
-        last && distanceMeters(last, dropoff) <= RULES.RECEIPT_MAX_DISTANCE_METERS ? last : dropoff,
-      synced,
-    );
+    return (last) =>
+      last && distanceMeters(last, dropoff) <= RULES.RECEIPT_MAX_DISTANCE_METERS ? last : dropoff;
+  }
+
+  /** A load the old pending close left in tracking ends at its `shipper_closed_at`. */
+  private async closeLegacyShipperClose(tx: DbExecutor, load: TrackedLoad): Promise<void> {
+    if (!load.shipperClosedAt) throw new Error("load not marked as closed by the shipper");
+    await this.close(tx, load, "shipper", load.shipperClosedAt.getTime(), this.shipperEnd(load));
   }
 
   /** Lock order of every flow: `users`, then the load. */
@@ -322,7 +307,6 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
     closedBy: "receipt" | "shipper",
     endedAt: number,
     endPosition: (last: Position | undefined) => Position,
-    synced: boolean,
   ): Promise<void> {
     const rows = await tx
       .select({ at: trackingPoints.recordedAt, lat: trackingPoints.lat, lng: trackingPoints.lng })
@@ -343,11 +327,10 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
       .update(loads)
       .set({
         status: "closed",
-        outcome: coverage >= RULES.MIN_COVERAGE_PERCENT ? "completed" : "low_coverage",
+        outcome: "completed",
         closedAt: new Date(endedAt),
         closedBy,
         coveragePercent: coverage,
-        ...(synced && { pointsSyncedAt: sql`now()` }),
       })
       .where(eq(loads.id, load.id));
   }

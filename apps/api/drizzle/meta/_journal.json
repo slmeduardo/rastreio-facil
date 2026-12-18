@@ -218,6 +218,13 @@
       "when": 1797629404560,
       "tag": "0030_load_name",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797629962075,
+      "tag": "0031_pay_on_arrival",
+      "breakpoints": true
     }
   ]
 }

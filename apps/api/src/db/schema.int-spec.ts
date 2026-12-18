@@ -931,6 +931,48 @@ describe("load transitions", () => {
       });
     });
   });
+
+  it("AC-14.3 rejects closing a tracking load as low_coverage", async () => {
+    await inRollback(async (tx) => {
+      const id = await insertLoad(tx, validLoad("tracking"));
+      await expectViolation(tx, "loads_close_on_arrival", (sp) =>
+        updateLoad(sp, id, {
+          status: "closed",
+          outcome: "low_coverage",
+          closedBy: "shipper",
+          coveragePercent: 10,
+          closedAt: CLOSED_AT,
+        }),
+      );
+    });
+  });
+
+  it("AC-14.3 rejects a shipper close as unproven_delivery", async () => {
+    await inRollback(async (tx) => {
+      const id = await insertLoad(tx, validLoad("tracking"));
+      await expectViolation(tx, "loads_close_on_arrival", (sp) =>
+        updateLoad(sp, id, {
+          status: "closed",
+          outcome: "unproven_delivery",
+          closedBy: "shipper",
+          coveragePercent: 10,
+          closedAt: CLOSED_AT,
+        }),
+      );
+    });
+  });
+
+  it("AC-14.3 rejects setting shipper_closed_at", async () => {
+    await inRollback(async (tx) => {
+      const id = await insertLoad(tx, {
+        ...validLoad("tracking"),
+        trackingStartedAt: new Date(),
+      });
+      await expectViolation(tx, "loads_pending_close", (sp) =>
+        updateLoad(sp, id, { shipperClosedAt: new Date() }),
+      );
+    });
+  });
 });
 
 describe("load codes", () => {
