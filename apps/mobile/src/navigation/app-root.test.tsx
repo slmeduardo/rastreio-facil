@@ -219,6 +219,30 @@ describe("AC-02.3 — account switch resets the tabs", () => {
     expect(screen.queryByLabelText("Código da carga")).toBeNull();
     expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
   });
+
+  it("AC-02.3 between two drivers: the code typed by A on Início is gone for B", async () => {
+    const OTHER_DRIVER = {
+      token: "D".repeat(43),
+      user: { ...DRIVER, id: "7a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", email: "caio@example.com" },
+    };
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    const noLoad = { status: 200, body: { load: null } };
+    http.script("GET /driver/load", noLoad, noLoad, noLoad);
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    await fireEvent.changeText(screen.getByLabelText("Código da carga"), "K7PM4QXR9TWD");
+    await fireEvent.press(screen.getByRole("tab", { name: "Carteira" }));
+    await flush();
+    expect(screen).toHavePathname("/wallet");
+
+    await fromOutside(() => store.signIn(OTHER_DRIVER));
+
+    expect(screen).toHavePathname("/");
+    expect(router.canGoBack()).toBe(false);
+    expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
+    expect(screen.getByLabelText("Código da carga")).toHaveDisplayValue("");
+    expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
+  });
 });
 
 describe("another tab (plan 0013)", () => {

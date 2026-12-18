@@ -40,7 +40,7 @@ function RoleContent({ role, web }: { role: AuthUser["role"]; web: boolean }) {
       );
     case "shipper":
       return web ? (
-        <LoadList />
+        <LoadList filter="active" />
       ) : (
         <Text style={[type.body, { color: colors.label }]}>
           As telas do embarcador ficam no site.

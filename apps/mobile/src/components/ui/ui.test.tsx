@@ -13,6 +13,7 @@ import { CodeChips, codeGroups } from "./code-chips";
 import { ICON_NAMES, Icon } from "./icon";
 import { StepBar } from "./step-bar";
 import { TabBar, TabBarButton } from "./tab-bar";
+import { TopMenu } from "./top-menu";
 import { Totem } from "./totem";
 
 const METRICS = {
@@ -136,6 +137,58 @@ describe("AC-02.10 — tab bar: names, roles, selected state and touch targets",
 
     await fireEvent.press(screen.getByRole("tab", { name: "Início" }));
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AC-02.10 — top menu: names, roles, current section and touch targets", () => {
+  test("AC-02.10 TopMenu is a navigation with named links, aria-current page only on the current item, at least 48 px, and onPress is called", async () => {
+    const onLoads = jest.fn();
+    const onHistory = jest.fn();
+    const onAccount = jest.fn();
+    const onNewLoad = jest.fn();
+    await render(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <TopMenu
+          brand="Rastreio Fácil"
+          items={[
+            { key: "loads", label: "Cargas", current: true, onPress: onLoads },
+            { key: "history", label: "Histórico", current: false, onPress: onHistory },
+            { key: "account", label: "Conta", current: false, onPress: onAccount },
+          ]}
+          action={{ label: "Nova carga", onPress: onNewLoad }}
+        />
+      </SafeAreaProvider>,
+    );
+
+    expect(screen.getByText("Rastreio Fácil")).toBeOnTheScreen();
+    const loads = screen.getByRole("link", { name: "Cargas" });
+    // The menu is a navigation landmark but not one accessible element: on iOS that would hide
+    // its links. Find it as an ancestor of a link.
+    let menu = loads.parent;
+    while (menu !== null && menu.props.accessibilityRole !== "navigation") {
+      menu = menu.parent;
+    }
+    expect(menu?.props.accessibilityRole).toBe("navigation");
+    expect(menu?.props.accessible).toBeUndefined();
+    const history = screen.getByRole("link", { name: "Histórico" });
+    const account = screen.getByRole("link", { name: "Conta" });
+    const action = screen.getByRole("button", { name: "Nova carga" });
+    expect(loads.props["aria-current"]).toBe("page");
+    expect(history.props["aria-current"]).toBeUndefined();
+    expect(account.props["aria-current"]).toBeUndefined();
+    for (const target of [loads, history, account, action]) {
+      const style = StyleSheet.flatten(target.props.style as StyleProp<ViewStyle>);
+      expect(style?.minHeight).toBeGreaterThanOrEqual(48);
+    }
+
+    await fireEvent.press(loads);
+    await fireEvent.press(history);
+    await fireEvent.press(account);
+    await fireEvent.press(action);
+    expect(onLoads).toHaveBeenCalledTimes(1);
+    expect(onHistory).toHaveBeenCalledTimes(1);
+    expect(onAccount).toHaveBeenCalledTimes(1);
+    expect(onNewLoad).toHaveBeenCalledTimes(1);
   });
 });
 

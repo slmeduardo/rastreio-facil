@@ -8,7 +8,7 @@ const TITLE = "Cargas";
 export function HistoryScreen() {
   return (
     <ContentPage title={TITLE}>
-      <LoadList />
+      <LoadList filter="all" />
     </ContentPage>
   );
 }

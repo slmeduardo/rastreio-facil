@@ -6,7 +6,11 @@ describe("AC-02.1 — driver tabs", () => {
     const { store } = createTestStore({ session: DRIVER_SESSION });
     await renderWithAuth(store, { initialUrl: "/" });
 
-    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.getAllByRole("tab").map((tab) => tab.props.accessibilityLabel)).toEqual([
+      "Início",
+      "Carteira",
+      "Conta",
+    ]);
     expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
     expect(screen.getByRole("tab", { name: "Carteira", selected: false })).toBeOnTheScreen();
     expect(screen.getByRole("tab", { name: "Conta", selected: false })).toBeOnTheScreen();

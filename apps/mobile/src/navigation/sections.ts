@@ -2,6 +2,9 @@ import type { UserRole } from "@rastreio/shared";
 import type { Href } from "expo-router";
 import type { IconName } from "@/components/ui/icon";
 
+/** The shipper's wide site starts here: the top menu replaces the tabs. */
+export const WIDE_MIN_WIDTH = 640;
+
 export type TabName = "index" | "wallet" | "history" | "account";
 
 export type SectionTab = {

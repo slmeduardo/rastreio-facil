@@ -233,3 +233,8 @@ Cada etapa termina com `pnpm check` verde e um commit.
   e manda para `/` (`navigation/role-gate.tsx`).
 - **Jest da web** usa o mesmo atalho do Expo para o registro de imagens do `react-native-svg`
   (`apps/mobile/package.json`).
+- **No celular, a tela inicial do embarcador mantém o aviso da regra 1**; o filtro de Cargas ativas é provado no site
+  (`shipper-shell.web.test.tsx`).
+- **O título da aba do navegador fica fixo**, como antes desta parte: nada no roteador o atualiza, e mudá-lo só nas
+  abas o deixava errado nas outras telas.
+- **O menu do topo também não é um elemento acessível só**, como a barra de abas.

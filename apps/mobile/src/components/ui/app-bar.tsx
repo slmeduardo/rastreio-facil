@@ -51,11 +51,10 @@ export function AppBar({ title, subtitle, onBack, trailing, children }: AppBarPr
             accessibilityRole="button"
             accessibilityLabel="Voltar"
             onPress={onBack}
-            hitSlop={4}
             style={({ pressed }) => ({
               ...continuousCorners,
-              width: 40,
-              height: 40,
+              width: TOUCH_TARGET,
+              height: TOUCH_TARGET,
               borderRadius: radius.md,
               backgroundColor: colors.chromeDivider,
               alignItems: "center",

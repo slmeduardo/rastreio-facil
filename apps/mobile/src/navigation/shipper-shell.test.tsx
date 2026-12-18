@@ -18,6 +18,30 @@ const LOAD: Load = {
   pix: null,
 };
 
+const ACTIVE_LOAD: Load = {
+  ...LOAD,
+  id: "2b3c4d5e-6f7a-4b8c-9d0e-2f3a4b5c6d7e",
+  pickup: { address: "Rua Ativa, 10", lat: -23.5, lng: -46.6 },
+};
+const EXPIRED_LOAD: Load = {
+  ...LOAD,
+  id: "3c4d5e6f-7a8b-4c9d-8e0f-3a4b5c6d7e8f",
+  status: "payment_expired",
+  paidAt: null,
+  code: null,
+  pickup: { address: "Rua Vencida, 20", lat: -23.5, lng: -46.6 },
+};
+const CLOSED_LOAD: Load = {
+  ...LOAD,
+  id: "4d5e6f7a-8b9c-4d0e-9f1a-4b5c6d7e8f9a",
+  status: "closed",
+  outcome: "completed",
+  code: null,
+  pickup: { address: "Rua Encerrada, 30", lat: -23.5, lng: -46.6 },
+};
+
+const loadRowText = (load: Load) => `${load.pickup.address} → ${load.dropoff.address}`;
+
 describe("AC-02.5 — shipper tabs in the app (narrow)", () => {
   it("AC-02.5 shows Início, Cargas and Conta in a tablist, with Início selected", async () => {
     const { store } = createTestStore({ session: SHIPPER_SESSION });
@@ -65,5 +89,41 @@ describe("AC-02.5 — shipper tabs in the app (narrow)", () => {
     expect(screen.getByRole("tab", { name: "Cargas", selected: true })).toBeOnTheScreen();
     expect(screen.getByRole("header", { name: "Cargas" })).toBeOnTheScreen();
     expect(screen.getByText("Avenida Paulista, 1000 → Porto de Santos")).toBeOnTheScreen();
+  });
+});
+
+// The active-loads filter is on the site (rule 1: the app shows the shipper a notice on Início):
+// see shipper-shell.web.test.tsx.
+describe("AC-02.6 — a load opened directly, and history", () => {
+  it("AC-02.6 /loads/<id> opened directly shows the load and Voltar leads to / titled Cargas ativas", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    http.script(`GET /loads/${LOAD.id}`, { status: 200, body: LOAD });
+    http.script("GET /loads", { status: 200, body: { loads: [LOAD] } });
+    await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
+
+    expect(screen.getByText("ABCD-EFGH-2345")).toBeOnTheScreen();
+    const headerBack = screen.getAllByRole("button", { name: "Voltar" })[0];
+    if (headerBack === undefined) {
+      throw new Error("no header Voltar");
+    }
+    await fireEvent.press(headerBack);
+    await flush();
+
+    expect(screen).toHavePathname("/");
+    expect(screen.getByRole("header", { name: "Cargas ativas" })).toBeOnTheScreen();
+  });
+
+  it("AC-02.6 Histórico shows every load, including closed and payment-expired ones", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    http.script("GET /loads", {
+      status: 200,
+      body: { loads: [ACTIVE_LOAD, EXPIRED_LOAD, CLOSED_LOAD] },
+    });
+    await renderWithAuth(store, { initialUrl: "/history" });
+
+    expect(screen.getByRole("header", { name: "Cargas" })).toBeOnTheScreen();
+    expect(screen.getByText(loadRowText(ACTIVE_LOAD))).toBeOnTheScreen();
+    expect(screen.getByText(loadRowText(EXPIRED_LOAD))).toBeOnTheScreen();
+    expect(screen.getByText(loadRowText(CLOSED_LOAD))).toBeOnTheScreen();
   });
 });
