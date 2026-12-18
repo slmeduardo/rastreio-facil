@@ -25,6 +25,18 @@ para log). `GET`/`POST /driver/load` (só motorista, sem id na rota); código er
 crédito (Pix devolvido por MED ou estorno: `409`, vai ao suporte). Excluir conta com crédito exige
 `acknowledgeBalanceLoss` (`409 balance_not_acknowledged`). Travas em `drizzle/0015` e `0016`.
 
+## Prévia, interrupção e resultado do motorista
+
+**Prévia, interrupção e resultado** (parte 05, [0053](../decisions/0053-driver-interrupts-trip.md)):
+`POST /driver/load/preview` mostra coleta, entrega, distância em linha reta e prêmio sem vincular; usa
+o mesmo limite `link_code_email` do vínculo e a mesma resposta para código inexistente ou usado. O
+código vai no corpo, nunca na URL. `POST /driver/loads/:id/interrupt` (só o motorista da carga, só em
+`tracking`, `409 not_tracking` fora disso, repetir não muda nada) encerra na hora como entrega não
+comprovada, com `loads.interrupted_at`. A troca de motorista grava `load_codes.revoked_at` e
+`revoked_by`. `lastResult` junta cargas encerradas e códigos revogados, e o fim mais novo vence:
+`completed`, `unproven_delivery`, `interrupted`, `released`, `cancelled` ou `low_coverage` (até a
+parte 14). As colunas novas são imutáveis por gatilho (`drizzle/0028`).
+
 ## Rastreio
 
 **Rastreio na API** (0026): `POST /driver/loads/:id/tracking` (consentimento: versão e hora em
