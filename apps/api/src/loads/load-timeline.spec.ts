@@ -14,9 +14,14 @@ const emptyLoad: TimelineLoad = {
   closedAt: null,
 };
 
-const code = (createdMinutes: number, usedMinutes: number | null = null): TimelineCode => ({
+const code = (
+  createdMinutes: number,
+  usedMinutes: number | null = null,
+  revokedMinutes: number | null = null,
+): TimelineCode => ({
   createdAt: at(createdMinutes),
   usedAt: usedMinutes === null ? null : at(usedMinutes),
+  revokedAt: revokedMinutes === null ? null : at(revokedMinutes),
 });
 
 describe("loadTimeline (rules 5.1 to 6.4)", () => {
@@ -85,6 +90,47 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
       "driver_released",
     ]);
     expect(timeline.at(-1)).toEqual({ kind: "driver_released", at: iso(3) });
+  });
+
+  it("shows the second driver giving up even with no newer code (rule 5.6)", () => {
+    const timeline = loadTimeline({
+      load: { ...emptyLoad, paidAt: at(1) },
+      codes: [code(1, 2, 3), code(3, 4, 6)],
+    });
+
+    expect(timeline).toEqual([
+      { kind: "created", at: iso(0) },
+      { kind: "paid", at: iso(1) },
+      { kind: "driver_linked", at: iso(2) },
+      { kind: "driver_released", at: iso(3) },
+      { kind: "driver_linked", at: iso(4) },
+      { kind: "driver_released", at: iso(6) },
+    ]);
+  });
+
+  it("releases the driver at revokedAt instead of the newer code, only once", () => {
+    const timeline = loadTimeline({
+      load: { ...emptyLoad, paidAt: at(1) },
+      codes: [code(1, 2, 3), code(5)],
+    });
+
+    expect(timeline).toEqual([
+      { kind: "created", at: iso(0) },
+      { kind: "paid", at: iso(1) },
+      { kind: "driver_linked", at: iso(2) },
+      { kind: "driver_released", at: iso(3) },
+    ]);
+  });
+
+  it("legacy rows without revokedAt keep the old release at the newer code", () => {
+    const timeline = loadTimeline({
+      load: { ...emptyLoad, paidAt: at(1) },
+      codes: [code(1, 2), code(3, 4)],
+    });
+
+    expect(timeline.filter(({ kind }) => kind === "driver_released")).toEqual([
+      { kind: "driver_released", at: iso(3) },
+    ]);
   });
 
   it("keeps the fixed order on ties", () => {

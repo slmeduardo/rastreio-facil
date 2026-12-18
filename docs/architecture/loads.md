@@ -13,9 +13,9 @@ telas em [mobile.md](mobile.md).
 **O que a carga traz** (parte 04): `name` opcional (até `RULES.LOAD_NAME_MAX_LENGTH`, coluna `loads.name` com
 `CHECK`, gravado só em `load-payments.service.ts`), `timeline` (eventos em ordem, montados em `load-timeline.ts`
 das horas da carga e dos códigos emitidos, numa consulta só para a lista inteira), `live` nas cargas em rastreio
-e, na encerrada, `coveragePercent` (a cobertura gravada no fechamento). O motorista também vê o nome. Limitação:
-quando o segundo motorista desiste não há código novo nem hora da revogação, e a linha do tempo não mostra a saída
-(exige `load_codes.revoked_at`).
+e, na encerrada, `coveragePercent` (a cobertura gravada no fechamento). O motorista também vê o nome. A saída
+de um motorista (liberado ou desistente) entra na linha do tempo na hora de `load_codes.revoked_at`; códigos antigos,
+sem essa hora, usam a criação do código seguinte.
 
 ## Busca de endereço
 

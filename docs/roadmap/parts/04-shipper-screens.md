@@ -312,7 +312,8 @@ Cada etapa termina com `pnpm check` verde e um commit; as etapas 1 e 2 também c
   (parte 11), quando cada chamada custar.
 - **Etapa 2, limitação conhecida:** `driver_released` só aparece quando um código novo foi emitido depois do usado.
   Quando o segundo motorista desiste, não há código novo nem coluna com a hora da revogação, e a linha do tempo não
-  mostra a saída; o totem "Sem código disponível" já conta o estado. Resolver exige `load_codes.revoked_at`.
+  mostra a saída; o totem "Sem código disponível" já conta o estado. Resolvido depois do merge da `main`: a parte 05
+  criou `load_codes.revoked_at`, e a saída aparece na hora da revogação.
 - **Etapa 2:** os números ao vivo usam os pontos na mesma janela que o envio aceita (do início do rastreio ao relógio
   do banco, com a folga de 5 min do relógio do aparelho); a lista lê os pontos de todas as cargas em rastreio numa
   consulta só.

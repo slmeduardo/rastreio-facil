@@ -1,8 +1,20 @@
 import type { ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, elevation, radius, spacing, type } from "@/theme";
 import { Button } from "./button";
+
+// Window width from which the shipper's website uses its wide layout (navigation/sections.ts).
+const WIDE_MIN_WIDTH = 640;
 
 export type DialogProps = {
   visible: boolean;
@@ -41,23 +53,41 @@ export function Dialog({
   embedded = false,
 }: DialogProps) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isWeb = Platform.OS === "web";
+  const centered = isWeb && width >= WIDE_MIN_WIDTH;
   const cancel = busy ? undefined : onCancel;
   const sheet = (
-    <View style={{ flex: 1, justifyContent: "flex-end" }}>
+    <View
+      style={{
+        flex: 1,
+        justifyContent: centered ? "center" : "flex-end",
+        ...(centered && { alignItems: "center", padding: spacing.md }),
+      }}
+    >
       <Pressable
         accessible={false}
         onPress={cancel}
         style={[StyleSheet.absoluteFill, { backgroundColor: colors.chrome, opacity: 0.55 }]}
       />
       <View
-        accessibilityViewIsModal
-        style={{
-          maxHeight: "92%",
-          backgroundColor: colors.background,
-          borderTopLeftRadius: radius.sheet,
-          borderTopRightRadius: radius.sheet,
-          ...elevation.panel,
-        }}
+        testID="dialog-panel"
+        {...(isWeb
+          ? { role: "dialog" as const, "aria-modal": true, "aria-label": title }
+          : { accessibilityViewIsModal: true })}
+        style={[
+          {
+            maxHeight: "92%",
+            backgroundColor: colors.background,
+            ...elevation.panel,
+          },
+          centered
+            ? { width: "100%", maxWidth: 440, borderRadius: radius.xl }
+            : {
+                borderTopLeftRadius: radius.sheet,
+                borderTopRightRadius: radius.sheet,
+              },
+        ]}
       >
         <ScrollView
           keyboardShouldPersistTaps="handled"

@@ -151,6 +151,7 @@ export class LoadsService {
         loadId: loadCodes.loadId,
         createdAt: loadCodes.createdAt,
         usedAt: loadCodes.usedAt,
+        revokedAt: loadCodes.revokedAt,
       })
       .from(loadCodes)
       .where(inArray(loadCodes.loadId, loadIds))
@@ -158,7 +159,7 @@ export class LoadsService {
     const byLoad = new Map<string, TimelineCode[]>();
     for (const row of rows) {
       const codes = byLoad.get(row.loadId) ?? [];
-      codes.push({ createdAt: row.createdAt, usedAt: row.usedAt });
+      codes.push({ createdAt: row.createdAt, usedAt: row.usedAt, revokedAt: row.revokedAt });
       byLoad.set(row.loadId, codes);
     }
     return byLoad;
