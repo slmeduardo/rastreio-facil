@@ -1,7 +1,9 @@
 import {
   type CreateLoadRequest,
   type DriverActiveLoad,
+  type DriverLoadPreview,
   driverActiveLoadSchema,
+  driverLoadPreviewSchema,
   type Load,
   type LoadList,
   type LoadQuote,
@@ -146,6 +148,21 @@ export function linkLoad(
   });
 }
 
+/** What the code offers before linking it (rule 5.3). */
+export function previewLoad(
+  api: ApiClient,
+  scope: RequestScope,
+  code: string,
+): Promise<ApiResult<DriverLoadPreview>> {
+  return api.request({
+    method: "POST",
+    path: "/driver/load/preview",
+    body: { code },
+    response: driverLoadPreviewSchema,
+    ...inScope(scope),
+  });
+}
+
 // The tracking contracts of the shared package are types only: checked here.
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -256,6 +273,20 @@ export function withdrawFromLoad(
   return api.request({
     method: "POST",
     path: `/driver/loads/${encodeURIComponent(id)}/withdraw`,
+    response: driverActiveLoadSchema,
+    ...inScope(scope),
+  });
+}
+
+/** Ends a tracked trip now as an unproven delivery (rule 5.7, decision 0053). */
+export function interruptTrip(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<DriverActiveLoad>> {
+  return api.request({
+    method: "POST",
+    path: `/driver/loads/${encodeURIComponent(id)}/interrupt`,
     response: driverActiveLoadSchema,
     ...inScope(scope),
   });

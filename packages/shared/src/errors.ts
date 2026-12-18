@@ -3,7 +3,7 @@ import { ACCOUNT_DELETION_BLOCKING_STATUSES, type AccountDeletionBlockingStatus 
 
 /**
  * Stable error codes returned by every API error response. The app translates them to pt-BR.
- * Later plans append codes here (0006 and 0025 append theirs).
+ * Later plans append codes here (0006, 0025 and the driver screens part append theirs).
  */
 export const API_ERROR_CODES = [
   "invalid_body",
@@ -39,6 +39,7 @@ export const API_ERROR_CODES = [
   "withdrawal_pending",
   "cpf_in_use",
   "cpf_locked",
+  "not_tracking",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

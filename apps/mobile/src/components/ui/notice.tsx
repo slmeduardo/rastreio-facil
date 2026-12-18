@@ -4,7 +4,7 @@ import { colors, continuousCorners, elevation, palette, radius, spacing, type } 
 
 export type NoticeProps = {
   message: string;
-  /** Heading above the message, in the title weight of the design system. */
+  /** Heading above the message ("Código não encontrado ou já usado"), in the title weight. */
   title?: string;
   /**
    * `calm`: normal road situations (no signal, stopped), gray edge, never alarm colors.

@@ -47,6 +47,11 @@ function notClosable(): ConflictException {
   return new ConflictException(body);
 }
 
+function notTracking(): ConflictException {
+  const body: ApiError = { code: "not_tracking" };
+  return new ConflictException(body);
+}
+
 function invalidReceipt(): BadRequestException {
   const body: ApiError = { code: "invalid_receipt" };
   return new BadRequestException(body);
@@ -181,6 +186,34 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
       if (load?.status !== "tracking") throw notFound();
       if (!load.shipperClosedAt) throw notClosable();
       await this.decideShipperClose(tx, load as TrackedLoad, true);
+    });
+    return this.driverLoads.current(driverId);
+  }
+
+  /**
+   * The driver ends the trip at once (rule 5.7, decision 0053): `unproven_delivery`, no reward.
+   * Only the driver's load in tracking, and not after the shipper closed it; repeating an
+   * interrupt changes nothing.
+   */
+  async byDriverInterrupt(driverId: string, loadId: string): Promise<DriverActiveLoad> {
+    await this.database.db.transaction(async (tx) => {
+      const load = await this.lockForDriver(tx, driverId, loadId);
+      if (!load) throw notFound();
+      if (load.status === "closed" && load.interruptedAt !== null && load.driverId === driverId) {
+        return;
+      }
+      if (load.status !== "tracking" || load.shipperClosedAt !== null) throw notTracking();
+      const end = new Date(load.now);
+      await this.discardPointsAfter(tx, loadId, end);
+      await tx
+        .update(loads)
+        .set({
+          status: "closed",
+          outcome: "unproven_delivery",
+          closedAt: end,
+          interruptedAt: end,
+        })
+        .where(eq(loads.id, loadId));
     });
     return this.driverLoads.current(driverId);
   }

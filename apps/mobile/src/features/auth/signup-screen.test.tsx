@@ -11,7 +11,7 @@ import {
   renderWithAuth,
 } from "@/test/render-with-auth";
 
-const HOME = /Conclua a carga e receba/;
+const HOME = /Tem um código de carga\?/;
 const SIGNUP = "POST /auth/signup";
 const TERMS_LABEL = "Li e aceito os termos de uso e a política de privacidade";
 const TERMS_TEXT =

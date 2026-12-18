@@ -7,6 +7,8 @@ export type ApiQuery<T> = {
   data: T | null;
   error: ClientError | null;
   reload(): void;
+  /** Adopts an answer already returned by an action (e.g. the wallet after a withdrawal). */
+  replace(data: T): void;
 };
 
 /**
@@ -59,5 +61,10 @@ export function useApiQuery<T>(
   );
 
   const reload = useCallback(() => setRound((current) => current + 1), []);
-  return { data, error, reload };
+  const replace = useCallback((next: T) => {
+    last.current = next;
+    setData(next);
+    setError(null);
+  }, []);
+  return { data, error, reload, replace };
 }

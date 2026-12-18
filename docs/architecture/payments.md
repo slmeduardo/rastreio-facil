@@ -80,7 +80,7 @@ novo; `wallet_password_email`, 5 em 60 min) e `POST /driver/wallet/withdrawals` 
 servidor), o saque debita e a falha devolve; o banco recusa saque acima do disponível e muda o
 desfecho do saque uma única vez. Porta `PayoutProvider`: a simulada segue `PIX_PROVIDER=fake`;
 resultado desconhecido fica `processing` e é reenviado com o mesmo id. CPF e chave só saem
-mascarados e nunca vão para log. Mínimo R$ 14, taxa simulada R$ 1 e bloqueio de 24 h
+mascarados e nunca vão para log. Mínimo R$ 7 ([0049](../decisions/0049-withdrawal-minimum-seven.md)), taxa simulada R$ 1 e bloqueio de 24 h
 após trocar senha ou chave `[A CONFIRMAR]`.
 
 ## Conferência de caixa

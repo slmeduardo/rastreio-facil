@@ -414,6 +414,8 @@ describe("AC-02.5 — narrow shipper and the driver have tabs, not the top menu"
     expect(tabNames()).toEqual(["Início", "Carteira", "Conta"]);
     expect(selectedTabName()).toBe("Início");
     expect(navigation()).toBeNull();
+    // The phone draws the driver's own Início header; the site keeps the shared one.
+    expect(document.body.textContent).toContain(`Você entrou como ${DRIVER_SESSION.user.email}`);
   });
 });
 

@@ -14,8 +14,11 @@ import { endTracking, markClosed, uploadPending } from "./upload-queue";
 /** `"blocked"`: tracking here, but the system does not allow the location "all the time". */
 export type DeviceTracking = "on" | "off" | "blocked";
 
+/** `"checking"`: the first sync of the load has not answered yet. */
+export type TrackingState = DeviceTracking | "checking";
+
 export type StartResult =
-  | { kind: "started" }
+  | { kind: "started"; load: DriverLoad | null }
   | { kind: "permission" }
   | { kind: "api"; error: ClientError }
   | { kind: "device" }
@@ -47,7 +50,7 @@ export async function startTracking(
       await endTracking();
       return { kind: "aborted" };
     }
-    return { kind: "started" };
+    return { kind: "started", load: result.data.load };
   } catch {
     return { kind: "device" };
   }

@@ -172,7 +172,8 @@ describe("Alterar nome: the PATCH (AC-03.3)", () => {
   it("AC-03.3 the new name shows on Início and Minha conta without signing in again", async () => {
     const t = createTestStore({ session: { ...DRIVER_SESSION, user: DRIVER_NAMED } });
     await renderWithAuth(t.store, { initialUrl: "/" });
-    expect(screen.getByText(`Olá, Ricardo\n${DRIVER.email}`)).toBeOnTheScreen();
+    // On the phone the driver's Início draws its own header (spec 05): the name is its title.
+    expect(screen.getByRole("header", { name: "Olá, Ricardo" })).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
     await flush();
@@ -193,8 +194,8 @@ describe("Alterar nome: the PATCH (AC-03.3)", () => {
     await fireEvent.press(screen.getByRole("tab", { name: "Início" }));
     await flush();
     expect(screen).toHavePathname("/");
-    expect(screen.getByText(`Olá, Ana Paula\n${DRIVER.email}`)).toBeOnTheScreen();
-    expect(screen.queryByText(`Olá, Ricardo\n${DRIVER.email}`)).toBeNull();
+    expect(screen.getByRole("header", { name: "Olá, Ana Paula" })).toBeOnTheScreen();
+    expect(screen.queryByText("Olá, Ricardo")).toBeNull();
     expect(t.http.callsTo("POST /auth/login")).toHaveLength(0);
     expect(t.store.getToken()).toBe(DRIVER_SESSION.token);
   });

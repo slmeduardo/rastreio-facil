@@ -69,6 +69,7 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0054](0054-own-tab-bar.md)                      | Barra de abas própria, igual ao protótipo                   | 2026-12-17 |
 | [0055](0055-password-minimum-ten.md)             | Senha de pelo menos 10 caracteres                           | 2026-12-18 |
 | [0056](0056-editable-name.md)                    | O nome da conta pode ser trocado                            | 2026-12-18 |
+| [0057](0057-maplibre-native-openfreemap.md)      | MapLibre no app com blocos do OpenFreeMap                   | 2026-12-18 |
 
 ## Rejeitadas
 

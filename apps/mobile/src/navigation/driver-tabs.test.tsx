@@ -52,7 +52,7 @@ describe("AC-02.1 — driver tabs", () => {
 
     expect(screen).toHavePathname("/");
     expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
-    expect(screen.getByLabelText("Código da carga")).toHaveDisplayValue("K7PM4QXR9TWD");
+    expect(screen.getByLabelText("Código da carga")).toHaveDisplayValue("K7PM 4QXR 9TWD");
   });
 });
 
@@ -73,9 +73,10 @@ describe("AC-03.2 — the name in the header and in Minha conta", () => {
     });
     await renderWithAuth(store, { initialUrl: "/" });
 
-    const line = screen.getByText(`Olá, Ricardo\n${DRIVER.email}`);
-    expect(line.props.numberOfLines).toBeUndefined();
-    expect(screen.queryByText(`Você entrou como ${DRIVER.email}`)).toBeNull();
+    // On the phone the driver's Início draws its own header (spec 05): the name is its title and
+    // the whole email stays on the screen, right below the code field.
+    expect(screen.getByRole("header", { name: "Olá, Ricardo" })).toBeOnTheScreen();
+    expect(screen.getByText(`Você entrou como ${DRIVER.email}`)).toBeOnTheScreen();
   });
 
   it("AC-03.2 a driver without a name still sees Você entrou como {email} on Início", async () => {

@@ -1,16 +1,20 @@
+import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CODE_ALPHABET,
   CURRENT_TRACKING_CONSENT_VERSION,
   type DriverActiveLoad,
   type Load,
   RECEIPT_MAX_BYTES,
+  RULES,
 } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   deliveryReceipts,
   driverWalletEntries,
+  loadCodes,
   loads,
   shipperCreditEntries,
 } from "../db/schema.js";
@@ -52,12 +56,34 @@ const receipt = (extra: object = {}) => ({
 const deliver = (token: string, id: string, body: object = receipt()) =>
   call(token, "POST", `/driver/loads/${id}/receipt`, body);
 const close = (token: string, id: string) => call(token, "POST", `/loads/${id}/close`);
+const interrupt = (token: string, id: string) =>
+  call(token, "POST", `/driver/loads/${id}/interrupt`);
 const row = async (id: string) =>
   (await testApp.db.select().from(loads).where(eq(loads.id, id)))[0];
 const rewards = (id: string) =>
   testApp.db.select().from(driverWalletEntries).where(eq(driverWalletEntries.loadId, id));
+const credits = (id: string) =>
+  testApp.db.select().from(shipperCreditEntries).where(eq(shipperCreditEntries.loadId, id));
 const receipts = (id: string) =>
   testApp.db.select().from(deliveryReceipts).where(eq(deliveryReceipts.loadId, id));
+
+const randomCode = () =>
+  Array.from({ length: RULES.CODE_LENGTH }, () =>
+    CODE_ALPHABET.charAt(randomInt(CODE_ALPHABET.length)),
+  ).join("");
+
+/** A paid load with an active code, ready to be linked via `POST /driver/load`. */
+async function linkableLoad() {
+  const shipper = await newUser("shipper");
+  const id = await insertLoad(testApp.db, { shipperId: shipper.user.id, status: "paid" });
+  const code = randomCode();
+  await testApp.db.insert(loadCodes).values({
+    loadId: id,
+    code,
+    expiresAt: sql`now() + interval '1 day'`,
+  });
+  return { shipper, id, code };
+}
 
 async function trackedLoad() {
   const shipper = await newUser("shipper");
@@ -308,5 +334,142 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
     await expect(
       set({ outcome: "completed", closedBy: "shipper", coveragePercent: 69 }),
     ).rejects.toMatchObject(rejectedBy("loads_coverage_matches_outcome"));
+  });
+});
+
+describe("interrupting a trip (AC-05.7)", () => {
+  async function expectSingleOutcome(id: string) {
+    const closed = await row(id);
+    expect(closed?.status).toBe("closed");
+    expect(["completed", "unproven_delivery"]).toContain(closed?.outcome);
+    const rewardRows = await rewards(id);
+    expect(rewardRows.length).toBeLessThanOrEqual(1);
+    if (closed?.outcome === "completed") {
+      expect(closed.interruptedAt).toBeNull();
+      expect(rewardRows).toHaveLength(1);
+    } else {
+      expect(closed?.interruptedAt).not.toBeNull();
+      expect(rewardRows).toHaveLength(0);
+    }
+  }
+
+  it("AC-05.7 ends a tracked load at once as unproven, keeps the price and frees the driver", async () => {
+    const { driver, id } = await trackedLoad();
+
+    const res = await interrupt(driver.token, id);
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json<DriverActiveLoad>();
+    const closed = await row(id);
+    expect(closed).toMatchObject({
+      status: "closed",
+      outcome: "unproven_delivery",
+      closedBy: null,
+      shipperClosedAt: null,
+    });
+    expect(closed?.interruptedAt).not.toBeNull();
+    expect(closed?.interruptedAt).toEqual(closed?.closedAt);
+    expect(body.load).toBeNull();
+    expect(body.lastResult).toEqual({
+      loadId: id,
+      outcome: "interrupted",
+      endedAt: closed?.closedAt?.toISOString(),
+      rewardCents: 0,
+      dropoffAddress: "Rua B, 2",
+    });
+    // The platform keeps the R$ 15: no credit back to the shipper and no reward to the driver.
+    expect(await rewards(id)).toHaveLength(0);
+    expect(await credits(id)).toHaveLength(0);
+    expect(closed?.priceCents).toBe(RULES.LOAD_PRICE_CENTS);
+
+    const next = await linkableLoad();
+    const linked = await call(driver.token, "POST", "/driver/load", { code: next.code });
+
+    expect(linked.statusCode).toBe(200);
+    expect(linked.json<DriverActiveLoad>().load?.id).toBe(next.id);
+  });
+
+  it("AC-05.7 repeating the interrupt answers the same and changes nothing", async () => {
+    const { driver, id } = await trackedLoad();
+    const first = await interrupt(driver.token, id);
+    expect(first.statusCode).toBe(200);
+    const before = await row(id);
+
+    const again = await interrupt(driver.token, id);
+
+    expect(again.statusCode).toBe(200);
+    expect(again.json<DriverActiveLoad>()).toEqual(first.json<DriverActiveLoad>());
+    expect(await row(id)).toEqual(before);
+    expect(await rewards(id)).toHaveLength(0);
+    expect(await credits(id)).toHaveLength(0);
+  });
+
+  it("AC-05.7 refuses to interrupt a linked load that has not started tracking", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const id = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "linked",
+    });
+
+    expectApiError(await interrupt(driver.token, id), 409, "not_tracking");
+
+    expect(await row(id)).toMatchObject({
+      status: "linked",
+      outcome: null,
+      interruptedAt: null,
+    });
+  });
+
+  it("AC-05.7 refuses to interrupt a load the shipper already closed", async () => {
+    const { shipper, driver, id } = await trackedLoad();
+    expect((await close(shipper.token, id)).statusCode).toBe(200);
+
+    expectApiError(await interrupt(driver.token, id), 409, "not_tracking");
+
+    const current = await row(id);
+    expect(current).toMatchObject({
+      status: "tracking",
+      outcome: null,
+      interruptedAt: null,
+    });
+    expect(current?.shipperClosedAt).not.toBeNull();
+  });
+
+  it("AC-05.7 answers not_found for a load of another driver", async () => {
+    const { id } = await trackedLoad();
+    const other = await newUser("driver");
+
+    expectApiError(await interrupt(other.token, id), 404, "not_found");
+
+    expect(await row(id)).toMatchObject({
+      status: "tracking",
+      outcome: null,
+      interruptedAt: null,
+    });
+  });
+
+  it("AC-05.7 leaves one outcome when the interrupt races the receipt", async () => {
+    const { driver, id } = await trackedLoad();
+
+    await Promise.all([interrupt(driver.token, id), deliver(driver.token, id)]);
+
+    await expectSingleOutcome(id);
+  });
+
+  it("AC-05.7 leaves one outcome when the interrupt races the shipper's close and sync", async () => {
+    const { shipper, driver, id } = await trackedLoad();
+    const sync = () => call(driver.token, "POST", `/driver/loads/${id}/sync-complete`);
+
+    await Promise.all([
+      interrupt(driver.token, id),
+      (async () => {
+        await close(shipper.token, id);
+        await sync();
+      })(),
+    ]);
+
+    await expectSingleOutcome(id);
   });
 });

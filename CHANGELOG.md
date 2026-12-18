@@ -20,6 +20,29 @@ Entrar, criar conta, senha, e-mail, Minha conta e excluir conta no visual novo, 
 - "Esqueci a senha" confirma com o e-mail mascarado; confirmar e-mail não mostra mais de qual conta é o link.
 - Termos de uso dizem que o nome é guardado e apagado na exclusão.
 
+## Parte 05 — Telas do motorista (2026-12-18)
+
+O motorista vê a carga antes de pegar, viaja com o mapa em tela cheia e sabe sempre como a carga terminou.
+
+### Adicionado
+
+- Início novo: campo do código em grupos de 4, "Ver carga" com prévia (coleta, entrega, distância, R$ 7) antes de
+  "Pegar esta carga".
+- Mapa MapLibre no celular com blocos do OpenFreeMap ([0057](docs/decisions/0057-maplibre-native-openfreemap.md));
+  na web e sem rede, a rota desenhada.
+- Consentimento do rastreio em passos e viagem em tela cheia, com km até a entrega, hora da posição e pontos
+  guardados; as abas somem durante a viagem.
+- Interromper a viagem ([0053](docs/decisions/0053-driver-interrupts-trip.md)): termina na hora, sem prêmio.
+- Câmera do canhoto em tela cheia, com tela própria para longe, sem câmera, foto recusada e foto na fila.
+- Resultado da última carga para todos os desfechos, com o valor e quando libera.
+- "Rastreio desligado neste celular" quando a carga está em viagem e o aparelho não rastreia.
+
+### Mudado
+
+- Saque mínimo de R$ 14 para R$ 7 ([0049](docs/decisions/0049-withdrawal-minimum-seven.md)), com Saque − taxa =
+  Você recebe antes de confirmar.
+- Os campos de CPF e chave Pix não recebem mais o e-mail da conta pelo preenchimento do navegador.
+
 ## Parte 02 — Navegação e casca (2026-12-18)
 
 O app e o site ganham lugares fixos: abas, menu e um voltar previsível.

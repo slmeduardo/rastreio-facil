@@ -6,6 +6,7 @@ export const trackingStore: TrackingStore = {
   setActive: async () => {},
   add: async () => {},
   oldest: async () => [],
+  count: async () => 0,
   remove: async () => {},
   setReceipt: async () => {},
   getReceipt: async () => null,

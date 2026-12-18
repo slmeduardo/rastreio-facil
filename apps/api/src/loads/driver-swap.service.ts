@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { type ApiError, RULES } from "@rastreio/shared";
-import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { BATCH_SIZE, drainInBatches } from "../common/drain-in-batches.js";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
@@ -59,7 +59,7 @@ export class DriverSwapService implements OnApplicationBootstrap, BeforeApplicat
       if (load.status === "paid" && load.driverSwaps > 0) return;
       if (load.status !== "linked" || load.driverSwaps > 0) throw notAllowed();
       if (await this.records.wasReturned(tx, loadId)) throw notAllowed();
-      await this.release(tx, load);
+      await this.release(tx, load, "shipper");
     });
   }
 
@@ -70,7 +70,7 @@ export class DriverSwapService implements OnApplicationBootstrap, BeforeApplicat
       const load = await this.lock(tx, and(eq(loads.id, loadId), eq(loads.driverId, driverId)));
       if (load?.status === "tracking") throw notAllowed();
       if (load?.status !== "linked") throw notFound();
-      await this.release(tx, load);
+      await this.release(tx, load, "driver");
     });
   }
 
@@ -94,18 +94,29 @@ export class DriverSwapService implements OnApplicationBootstrap, BeforeApplicat
         if (!driverId) return;
         await this.database.db.transaction(async (tx) => {
           const load = await this.lock(tx, and(eq(loads.id, id), eq(loads.driverId, driverId)));
-          if (load?.status === "linked") await this.release(tx, load);
+          if (load?.status === "linked") await this.release(tx, load, "idle");
         });
       },
       this.logger,
     );
   }
 
-  private async release(tx: DbExecutor, load: { id: string; driverSwaps: number }): Promise<void> {
+  private async release(
+    tx: DbExecutor,
+    load: { id: string; driverSwaps: number; driverId: string | null },
+    revokedBy: "shipper" | "driver" | "idle",
+  ): Promise<void> {
+    if (!load.driverId) throw new Error("linked load without driver");
     await tx
       .update(loadCodes)
-      .set({ status: "revoked" })
-      .where(and(eq(loadCodes.loadId, load.id), inArray(loadCodes.status, ["active", "used"])));
+      .set({ status: "revoked", revokedAt: sql`now()`, revokedBy })
+      .where(
+        and(
+          eq(loadCodes.loadId, load.id),
+          eq(loadCodes.status, "used"),
+          eq(loadCodes.usedBy, load.driverId),
+        ),
+      );
     await tx
       .update(loads)
       .set({ status: "paid", driverId: null, driverSwaps: 1 })
@@ -129,7 +140,12 @@ export class DriverSwapService implements OnApplicationBootstrap, BeforeApplicat
 
   private async lock(tx: DbExecutor, where: ReturnType<typeof and>) {
     const [load] = await tx
-      .select({ id: loads.id, status: loads.status, driverSwaps: loads.driverSwaps })
+      .select({
+        id: loads.id,
+        status: loads.status,
+        driverSwaps: loads.driverSwaps,
+        driverId: loads.driverId,
+      })
       .from(loads)
       .where(where)
       .for("update");

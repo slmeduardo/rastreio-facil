@@ -47,7 +47,7 @@ packages/shared/src/
   auth.ts                          alterado (backend): nameSchema, name no cadastro e no usuário, 10 caracteres
 apps/api/src/
   db/schema.ts                     alterado (database): coluna name e checks
-  drizzle/0028_*.sql               novo (database): gerado por pnpm db:generate
+  drizzle/0029_user_name.sql       novo (database): gerado por pnpm db:generate
   auth/auth-user.ts                alterado (backend): name no usuário
   auth/auth.service.ts             alterado (backend): grava o nome no cadastro
   auth/auth.controller.ts          alterado (backend): PATCH /auth/me
@@ -236,6 +236,9 @@ Cada etapa termina com `pnpm check` verde (e `pnpm test:db` quando a API mudar) 
 - **2026-12-18, etapa 5:** a revisão no navegador achou links de texto e o "Mostrar senha" com 16 a 20 px de
   altura, nome acima de 60 caracteres com a mensagem de nome vazio, erro de campo sem ligação ao campo na web e o
   cartão de tipo de conta com borda de contraste 1,3:1. Os quatro foram corrigidos antes do PR.
-- **2026-12-18, entrega:** a `feat/shipper-ui` e a `feat/driver-ui` também criam uma migration `0028`. Quem for
-  para a `main` depois regenera a sua com `pnpm db:generate`. No banco de dev, a `0028` mais nova faz o drizzle
-  pular a mais antiga; as provas desta parte rodaram num banco só da branch.
+- **2026-12-18, entrega:** a `feat/driver-ui` entrou na `main` antes com a sua `0028`, então a migration desta
+  parte foi gerada de novo como `0029_user_name.sql`, com o mesmo SQL. As provas no navegador rodaram num banco só da
+  branch, porque no banco de dev compartilhado a `0028` mais nova de outra branch fazia o drizzle pular a desta.
+- **2026-12-18, merge da `main`:** a parte 05 deu ao Início do motorista no celular um cabeçalho próprio. O nome
+  virou o título dele ("Olá, {nome}", como a spec 05 previa), e o e-mail completo fica no "Você entrou como" logo
+  abaixo do campo do código. No site, o cabeçalho comum continua com o nome e o e-mail.

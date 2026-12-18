@@ -9,6 +9,7 @@ import { PageTitle } from "@/components/ui/page-title";
 import { TabBar, TabBarButton } from "@/components/ui/tab-bar";
 import { useAuth } from "@/features/auth/auth-context";
 import { tabsFor } from "./sections";
+import { TabChromeProvider, useTabsHidden } from "./tab-chrome";
 import { useWideWeb } from "./use-wide-web";
 
 const HISTORY_HREF: Href = "/history" as string as Href;
@@ -27,7 +28,11 @@ export function AppTabs() {
   if (state.status !== "signedIn") {
     return null; // The guard only mounts the signed-in area.
   }
-  return <SignedInTabs user={state.user} />;
+  return (
+    <TabChromeProvider>
+      <SignedInTabs user={state.user} />
+    </TabChromeProvider>
+  );
 }
 
 /**
@@ -53,6 +58,7 @@ function subtitleFor(user: AuthUser, tab: (typeof ALL_TABS)[number]["name"]): st
 function SignedInTabs({ user }: { user: AuthUser }) {
   const pathname = usePathname();
   const wideWeb = useWideWeb();
+  const tabsHidden = useTabsHidden();
   const tabs = tabsFor(user.role);
   // Above the tabs (a stacked screen) the pathname matches no tab: keep the last tab, so the
   // covered header does not change while that screen opens or is swiped away.
@@ -65,6 +71,10 @@ function SignedInTabs({ user }: { user: AuthUser }) {
   const hidden = user.role === "driver" ? "history" : "wallet";
   const visualOrder = [...tabs.map((tab) => tab.name), hidden];
   const wideShipper = wideWeb && user.role === "shipper";
+  // Only the phone draws the driver's own Início (spec 05); the site keeps the shared header.
+  const ownDriverHeader =
+    user.role === "driver" && active.name === "index" && process.env.EXPO_OS !== "web";
+  const hideTabBar = wideShipper || tabsHidden;
   const title = wideShipper && active.name === "history" ? "Histórico" : active.title;
   const subtitle = subtitleFor(user, active.name);
 
@@ -73,11 +83,11 @@ function SignedInTabs({ user }: { user: AuthUser }) {
       <Tabs>
         {wideShipper ? (
           <PageTitle title={title} subtitle={subtitle} />
-        ) : (
+        ) : ownDriverHeader ? null : (
           <AppBar title={active.title} subtitle={subtitle} subtitleWraps />
         )}
         <TabSlot />
-        {wideShipper ? (
+        {hideTabBar ? (
           // The triggers stay mounted to register the routes, hidden and out of the a11y tree.
           <TabList
             style={{ display: "none" }}
