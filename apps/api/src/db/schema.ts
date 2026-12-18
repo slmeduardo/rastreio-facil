@@ -31,7 +31,8 @@ import {
  * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql; the driver link guards in drizzle/0015_load_code_guards.sql
  * and 0016_load_code_guards_swap.sql; the tracking consent guard in drizzle/0018_tracking_consent_guard.sql; the closing and receipt guards in
  * drizzle/0020_load_closing_guards.sql; the wallet guards (ledger, withdrawals, payout profiles) in
- * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql.
+ * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql,
+ * with the driver interrupt exception in drizzle/0028_driver_trip_end.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -279,6 +280,8 @@ export const loads = pgTable(
     pointsSyncedAt: timestamp({ withTimezone: true }),
     closedAt: timestamp({ withTimezone: true }),
     closedBy: text({ enum: LOAD_CLOSERS }),
+    /** Driver interrupted the trip during tracking: ends at once as unproven_delivery (decision 0053). */
+    interruptedAt: timestamp({ withTimezone: true }),
     /** Tracking coverage at closing (section 7), whole percent rounded down. */
     coveragePercent: integer(),
     createdAt: createdAt(),
@@ -345,6 +348,11 @@ export const loads = pgTable(
       sql`${t.pointsSyncedAt} is null or ${t.shipperClosedAt} is not null`,
     ),
     check("loads_closed_by_valid", sql`${t.closedBy} in ${LOAD_CLOSERS}`.inlineParams()),
+    // An interrupted load closes at once as unproven_delivery, without a shipper close (decision 0053).
+    check(
+      "loads_interrupted_is_unproven",
+      sql`${t.interruptedAt} is null or (${t.status} = 'closed' and ${t.outcome} = 'unproven_delivery' and ${t.trackingStartedAt} is not null and ${t.shipperClosedAt} is null and ${t.closedAt} = ${t.interruptedAt})`,
+    ),
     // The driver is paid only with enough coverage (70 = MIN_COVERAGE_PERCENT; sections 7 and 8).
     check(
       "loads_coverage_matches_outcome",
@@ -365,6 +373,8 @@ export const loads = pgTable(
 );
 
 const LOAD_CODE_STATUSES = ["active", "used", "revoked", "expired"] as const;
+/** Who revoked a load code: the shipper, the driver (swap or interrupt) or the idle-deadline job (section 5.6). */
+export const LOAD_CODE_REVOKERS = ["shipper", "driver", "idle"] as const;
 
 /**
  * Single-use codes that link a driver to a load (section 5.2).
@@ -385,6 +395,9 @@ export const loadCodes = pgTable(
     usedAt: timestamp({ withTimezone: true }),
     /** History only: never use it to authorize access. */
     usedBy: uuid().references(() => users.id),
+    /** When and who revoked the code; both null on codes revoked before this column existed. */
+    revokedAt: timestamp({ withTimezone: true }),
+    revokedBy: text({ enum: LOAD_CODE_REVOKERS }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -395,6 +408,18 @@ export const loadCodes = pgTable(
     check(
       "load_codes_use_matches_status",
       sql`(${t.status} <> 'active' or ${t.usedAt} is null) and (${t.status} <> 'used' or ${t.usedAt} is not null)`,
+    ),
+    check(
+      "load_codes_revoked_by_valid",
+      sql`${t.revokedBy} is null or ${t.revokedBy} in ${LOAD_CODE_REVOKERS}`.inlineParams(),
+    ),
+    check(
+      "load_codes_revoked_fields_together",
+      sql`(${t.revokedAt} is null) = (${t.revokedBy} is null)`,
+    ),
+    check(
+      "load_codes_revoked_matches_status",
+      sql`${t.revokedAt} is null or ${t.status} = 'revoked'`,
     ),
     uniqueIndex("load_codes_code_unique").on(t.code),
     uniqueIndex("load_codes_one_active_per_load").on(t.loadId).where(sql`${t.status} = 'active'`),

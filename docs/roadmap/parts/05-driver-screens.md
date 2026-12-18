@@ -176,7 +176,7 @@ Cada etapa termina com `pnpm check` verde e um commit. Código pelo OpenCode, re
 - **Dado** um código válido
 - **Quando** o motorista toca em "Ver carga" e depois em "Agora não"
 - **Então** a carga continua livre para outro motorista e nenhuma troca foi gasta; "Pegar esta carga" vincula
-- **Prova:** teste `apps/api/src/loads/driver-load.int-spec.ts` e teste `apps/mobile/src/features/driver/load-preview.test.tsx`
+- **Prova:** teste `apps/api/src/loads/driver-loads.int-spec.ts` e teste `apps/mobile/src/features/driver/load-preview.test.tsx`
 
 ### AC-05.3 — Erros do código
 
@@ -212,7 +212,7 @@ Cada etapa termina com `pnpm check` verde e um commit. Código pelo OpenCode, re
 - **Quando** o motorista confirma "Interromper viagem"
 - **Então** a carga termina na hora como entrega não comprovada, R$ 0 para ele, o rastreio desliga e ele pode colar
   outro código; repetir não muda nada
-- **Prova:** teste `apps/api/src/loads/driver-tracking.int-spec.ts` e teste `apps/mobile/src/features/driver/trip-screen.test.tsx`
+- **Prova:** teste `apps/api/src/loads/closing.int-spec.ts` e teste `apps/mobile/src/features/driver/trip-screen.test.tsx`
 
 ### AC-05.8 — Canhoto
 
@@ -226,7 +226,7 @@ Cada etapa termina com `pnpm check` verde e um commit. Código pelo OpenCode, re
 - **Dado** uma carga concluída, confirmada, não comprovada, interrompida, com motorista liberado ou cancelada
 - **Quando** o motorista abre o Início
 - **Então** vê o resultado com o valor e, se ganhou, quando libera para saque
-- **Prova:** teste `apps/api/src/loads/driver-load.int-spec.ts` e teste `apps/mobile/src/features/driver/load-result.test.tsx`
+- **Prova:** teste `apps/api/src/loads/driver-loads.int-spec.ts` e teste `apps/mobile/src/features/driver/load-result.test.tsx`
 
 ### AC-05.10 — Saque de R$ 7
 

@@ -61,6 +61,21 @@ export class DriverTrackingController {
     return this.closing.bySync(auth.user.id, id);
   }
 
+  /**
+   * The driver interrupts a trip in progress (rule 5.7, decision 0053): the load ends now as
+   * `unproven_delivery`. `404` unless this driver's load, `409 not_tracking` outside tracking or
+   * after the shipper closed it. Repeating it changes nothing.
+   */
+  @Post("interrupt")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  interrupt(
+    @CurrentAuth() auth: AuthContext,
+    @Param("id", loadIdPipe) id: string,
+  ): Promise<DriverActiveLoad> {
+    return this.closing.byDriverInterrupt(auth.user.id, id);
+  }
+
   /** `404` unless this driver's load, `409 swap_not_allowed` once tracked (rule 5.6). */
   @Post("withdraw")
   @HttpCode(200)

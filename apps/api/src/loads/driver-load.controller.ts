@@ -1,8 +1,11 @@
 import { Body, Controller, Get, Header, HttpCode, Ip, Post } from "@nestjs/common";
 import {
   type DriverActiveLoad,
+  type DriverLoadPreview,
   type LinkLoadRequest,
   linkLoadRequestSchema,
+  type PreviewLoadRequest,
+  previewLoadRequestSchema,
 } from "@rastreio/shared";
 import { Roles } from "../auth/access.decorators.js";
 import { type AuthContext, CurrentAuth } from "../auth/current-auth.decorator.js";
@@ -31,5 +34,20 @@ export class DriverLoadController {
     @Ip() ip: string,
   ): Promise<DriverActiveLoad> {
     return { load: await this.driverLoads.link(auth.user, body.code, ip) };
+  }
+
+  /**
+   * What the load of `code` offers without linking it (rule 5.3). `404 invalid_code`,
+   * `409 driver_has_active_load`, `429` after too many wrong codes.
+   */
+  @Post("preview")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  preview(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(previewLoadRequestSchema)) body: PreviewLoadRequest,
+    @Ip() ip: string,
+  ): Promise<DriverLoadPreview> {
+    return this.driverLoads.preview(auth.user, body.code, ip);
   }
 }

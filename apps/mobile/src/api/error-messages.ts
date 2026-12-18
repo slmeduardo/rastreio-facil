@@ -98,6 +98,8 @@ function defaultMessage(code: ApiErrorCode): string {
       return "A foto precisa ser tirada a até 2 km do destino.";
     case "invalid_receipt":
       return "A foto não foi aceita. Tire outra.";
+    case "not_tracking":
+      return "A viagem desta carga já terminou ou ainda não começou.";
     case "load_not_closable":
       return "Esta carga só pode ser encerrada durante o rastreio.";
     case "email_not_verified":

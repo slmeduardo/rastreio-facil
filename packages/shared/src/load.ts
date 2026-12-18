@@ -68,6 +68,21 @@ export type LoadList = z.infer<typeof loadListSchema>;
 export const linkLoadRequestSchema = z.object({ code: loadCodeSchema });
 export type LinkLoadRequest = z.infer<typeof linkLoadRequestSchema>;
 
+export const previewLoadRequestSchema = z.object({ code: loadCodeSchema });
+export type PreviewLoadRequest = z.infer<typeof previewLoadRequestSchema>;
+
+/** What the driver sees before taking a load (rule 5.3): nothing of the shipper, the price or the code. */
+export const driverLoadPreviewSchema = z.strictObject({
+  pickup: loadPlaceSchema,
+  dropoff: loadPlaceSchema,
+  /** Straight line, pickup to dropoff. */
+  distanceMeters: z.int().nonnegative(),
+  rewardCents: z.int().nonnegative(),
+  /** The optional load name (rule 5.1); null until the API stores it. */
+  name: z.string().nullable(),
+});
+export type DriverLoadPreview = z.infer<typeof driverLoadPreviewSchema>;
+
 /** A load as its driver sees it (section 5.3): nothing of the shipper, the price or the code. */
 export const driverLoadSchema = z.strictObject({
   id: z.uuid(),
@@ -81,10 +96,29 @@ export const driverLoadSchema = z.strictObject({
 });
 export type DriverLoad = z.infer<typeof driverLoadSchema>;
 
+/**
+ * `low_coverage` goes away when part 14 arrives; `released` is the shipper or the deadline
+ * releasing the driver; `cancelled` is the shipper cancelling with the driver linked.
+ */
+export const DRIVER_LOAD_OUTCOMES = [
+  "completed",
+  "unproven_delivery",
+  "interrupted",
+  "released",
+  "cancelled",
+  "low_coverage",
+] as const;
+
 /** How the last tracked load of the driver ended (section 8). */
 export const driverLoadResultSchema = z.strictObject({
   loadId: z.uuid(),
-  outcome: z.enum(["completed", "low_coverage", "unproven_delivery"]),
+  outcome: z.enum(DRIVER_LOAD_OUTCOMES),
+  /** When it ended for this driver (ISO 8601). */
+  endedAt: z.string(),
+  /** Only on completed: when the reward can be withdrawn (rule 4.4). */
+  availableAt: z.string().optional(),
+  /** Only on completed: the receipt photo or the shipper's confirmation. */
+  closedBy: z.enum(["receipt", "shipper"]).optional(),
   /** Zero unless completed. */
   rewardCents: z.int().nonnegative(),
   dropoffAddress: z.string(),

@@ -100,6 +100,9 @@ const RESULT: Record<DriverLoadResult["outcome"], string> = {
   completed: "concluída",
   low_coverage: "encerrada com cobertura de rastreio abaixo do mínimo; sem prêmio",
   unproven_delivery: "encerrada sem comprovação de entrega; sem prêmio",
+  interrupted: "viagem interrompida; sem prêmio",
+  released: "o embarcador trocou de motorista",
+  cancelled: "cancelada pelo embarcador",
 };
 
 /** How the last tracked load ended (section 8). */
