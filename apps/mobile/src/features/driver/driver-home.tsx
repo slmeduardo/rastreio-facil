@@ -3,10 +3,12 @@ import {
   type DriverLoadPreview,
   formatCents,
   loadCodeSchema,
+  RULES,
   type Wallet,
 } from "@rastreio/shared";
-import { useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { useScrollToTop } from "expo-router";
+import { useCallback, useRef, useState } from "react";
+import { ScrollView, type ScrollViewInstance, Text, View } from "react-native";
 import type { ClientError } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
@@ -18,8 +20,9 @@ import { CodeInput } from "@/components/ui/code-input";
 import { Notice } from "@/components/ui/notice";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
+import { useTrackingSync } from "@/features/tracking/tracking-panel";
 import { useApiQuery } from "@/hooks/use-api-query";
-import { useSubmit } from "@/hooks/use-submit";
+import { type Submit, useSubmit } from "@/hooks/use-submit";
 import { colors, spacing, type } from "@/theme";
 import { ActiveLoad } from "./active-load";
 import { LastResult } from "./last-result";
@@ -32,29 +35,38 @@ import {
   rateLimitedMessage,
 } from "./load-preview";
 
-export const BAD_CODE_FORMAT = "O código tem 12 letras e números.";
+export const BAD_CODE_FORMAT = `O código tem ${RULES.CODE_LENGTH} letras e números.`;
 
 /** While tracked: notices the end of the load and sends what is queued. */
 const pollWhileTracking = ({ load }: DriverActiveLoad) =>
   load?.status === "tracking" ? 60_000 : null;
 
-type PreviewState = { code: string; preview: DriverLoadPreview };
+type CodeAction = Submit<DriverLoadPreview | DriverActiveLoad>;
 
 /** The driver's Início: active load, preview of a code, or the code field, wallet and last result. */
 export function DriverHome() {
   const { state } = useAuth();
   const { data, error, reload } = useApiQuery(loadApi.getDriverLoad, pollWhileTracking);
   const wallet = useApiQuery(walletApi.getWallet);
-  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const tracking = useTrackingSync(data);
+  const [code, setCode] = useState("");
+  const [preview, setPreview] = useState<DriverLoadPreview | null>(null);
+  const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
+  const action = useSubmit<DriverLoadPreview | DriverActiveLoad>();
+  const cancelPreview = useCallback(() => setPreview(null), []);
 
   if (preview !== null) {
     return (
       <LoadPreview
-        code={preview.code}
-        preview={preview.preview}
-        onCancel={() => setPreview(null)}
+        code={code}
+        preview={preview}
+        action={action}
+        rateLimitNotice={rateLimitNotice}
+        onRateLimitNotice={setRateLimitNotice}
+        onCancel={cancelPreview}
         onLinked={() => {
           setPreview(null);
+          setCode("");
           reload();
         }}
         onReload={reload}
@@ -62,7 +74,14 @@ export function DriverHome() {
     );
   }
   if (data?.load) {
-    return <ActiveLoad answer={data} load={data.load} reload={reload} />;
+    return (
+      <ActiveLoad
+        load={data.load}
+        reload={reload}
+        trackingState={tracking.state}
+        onTrackingRecheck={tracking.recheck}
+      />
+    );
   }
   const email = state.status === "signedIn" ? state.user.email : null;
   return (
@@ -71,7 +90,13 @@ export function DriverHome() {
       data={data}
       error={error}
       reload={reload}
+      reloadWallet={wallet.reload}
       wallet={wallet.data}
+      code={code}
+      onChangeCode={setCode}
+      action={action}
+      rateLimitNotice={rateLimitNotice}
+      onRateLimitNotice={setRateLimitNotice}
       onPreview={setPreview}
     />
   );
@@ -82,28 +107,39 @@ function HomeWithoutLoad({
   data,
   error,
   reload,
+  reloadWallet,
   wallet,
+  code,
+  onChangeCode,
+  action,
+  rateLimitNotice,
+  onRateLimitNotice,
   onPreview,
 }: {
   email: string | null;
   data: DriverActiveLoad | null;
   error: ClientError | null;
   reload(): void;
+  reloadWallet(): void;
   wallet: Wallet | null;
-  onPreview(next: PreviewState): void;
+  code: string;
+  onChangeCode(code: string): void;
+  action: CodeAction;
+  rateLimitNotice: string | null;
+  onRateLimitNotice(notice: string | null): void;
+  onPreview(preview: DriverLoadPreview): void;
 }) {
   const { api, accountScope } = useAuth();
-  const [code, setCode] = useState("");
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  useScrollToTop(scrollRef);
   const [fieldError, setFieldError] = useState<string>();
-  const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
-  const previewing = useSubmit<DriverLoadPreview>();
 
   async function send(): Promise<void> {
     const parsed = loadCodeSchema.safeParse(code);
     if (!parsed.success) {
       setFieldError(BAD_CODE_FORMAT); // checked on the device: spends no attempt
-      if (!previewing.coolingDown) {
-        previewing.clearError();
+      if (!action.coolingDown) {
+        action.clearError();
       }
       return;
     }
@@ -111,24 +147,26 @@ function HomeWithoutLoad({
     if (scope === null) {
       return;
     }
-    setRateLimitNotice(null);
-    const result = await previewing.submit(() => loadApi.previewLoad(api, scope, parsed.data));
+    onRateLimitNotice(null);
+    const result = await action.submit(() => loadApi.previewLoad(api, scope, parsed.data));
     if (result === null) {
       return;
     }
     if (result.ok) {
-      onPreview({ code: parsed.data, preview: result.data });
+      if ("pickup" in result.data) {
+        onPreview(result.data);
+      }
       return;
     }
     if (isRateLimited(result.error)) {
-      setRateLimitNotice(rateLimitedMessage(result.error, Date.now()));
+      onRateLimitNotice(rateLimitedMessage(result.error, Date.now()));
     }
     if (isActiveLoadConflict(result.error)) {
       reload();
     }
   }
 
-  const failedRequest = previewing.error;
+  const failedRequest = action.error;
   const notice =
     failedRequest === null
       ? null
@@ -143,20 +181,21 @@ function HomeWithoutLoad({
         <CodeInput
           value={code}
           onChangeText={(text) => {
-            setCode(text);
+            onChangeCode(text);
             setFieldError(undefined);
-            if (!previewing.coolingDown) {
-              previewing.clearError();
+            if (!action.coolingDown) {
+              action.clearError();
             }
           }}
           onSubmit={() => void send()}
           buttonLabel="Ver carga"
-          busy={previewing.busy}
-          disabled={previewing.coolingDown}
+          busy={action.busy}
+          disabled={action.coolingDown}
           error={fieldError}
         />
       </AppBar>
       <ScrollView
+        ref={scrollRef}
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}
       >
@@ -164,7 +203,15 @@ function HomeWithoutLoad({
         {loadError === null ? null : <Notice message={loadError} tone="error" />}
         {data === null && error === null ? <Loading /> : null}
         {data === null && error !== null ? (
-          <Button label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
+          <Button
+            label="Tentar de novo"
+            variant="secondary"
+            busyLabel="Carregando…"
+            onPress={() => {
+              reload();
+              reloadWallet();
+            }}
+          />
         ) : null}
         {email === null ? null : (
           <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
@@ -181,9 +228,6 @@ function HomeWithoutLoad({
             ]}
           />
         )}
-        <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
-          Maiúsculas ou minúsculas, tanto faz. Uma carga ativa por vez.
-        </Text>
         {data?.lastResult === undefined ? null : <LastResult result={data.lastResult} />}
       </ScrollView>
     </View>

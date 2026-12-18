@@ -1,0 +1,188 @@
+import type { DriverLoad } from "@rastreio/shared";
+import { useEffect, useRef, useState } from "react";
+import { BackHandler, Linking, ScrollView, Text, View } from "react-native";
+import { messageForSignedInAction } from "@/api/error-messages";
+import { AppBar } from "@/components/ui/app-bar";
+import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
+import { useAuth } from "@/features/auth/auth-context";
+import { startTracking } from "@/features/tracking/tracking-control";
+import {
+  CONSENT,
+  DEVICE_FAILED_TEXT,
+  PERMISSION_DENIED_TEXT,
+} from "@/features/tracking/tracking-texts";
+import { useHideTabs } from "@/navigation/tab-chrome";
+import { colors, spacing, type } from "@/theme";
+
+const ALL_TIME_TITLE = 'Permita a localização "o tempo todo"';
+const ALL_TIME_TEXT =
+  'Assim o rastreio continua com a tela apagada ou usando outro app. No próximo passo o celular pergunta: escolha "Permitir o tempo todo" (ou "Sempre").';
+
+export type ConsentStepsProps = {
+  load: DriverLoad;
+  onStarted(): void;
+  onCancel(): void;
+};
+
+/** The consent in steps (rule 6.3): what is collected → "all the time" → the system request. */
+export function ConsentSteps({ load, onStarted, onCancel }: ConsentStepsProps) {
+  useHideTabs(true);
+  const { api, accountScope } = useAuth();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [denied, setDenied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const hardwareBack = useRef<() => void>(() => undefined);
+
+  async function start(fromDenied = false): Promise<void> {
+    if (busy) {
+      return;
+    }
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    if (!fromDenied) {
+      setStep(3);
+    }
+    const result = await startTracking(api, scope, load.id);
+    setBusy(false);
+    if (result.kind === "started") {
+      onStarted();
+      return;
+    }
+    if (result.kind === "permission") {
+      setDenied(true);
+      setStep(3);
+      return;
+    }
+    if (result.kind === "api") {
+      setDenied(false);
+      setStep(2);
+      setProblem(messageForSignedInAction(result.error));
+      return;
+    }
+    if (result.kind === "device") {
+      setDenied(false);
+      setStep(2);
+      setProblem(DEVICE_FAILED_TEXT);
+      return;
+    }
+    setDenied(false);
+    setStep(2);
+  }
+
+  function goBack(): void {
+    if (busy) {
+      return;
+    }
+    if (denied) {
+      setDenied(false);
+      setStep(2);
+      setProblem(null);
+      return;
+    }
+    if (step === 2) {
+      setStep(1);
+      setProblem(null);
+      return;
+    }
+    if (step === 1) {
+      onCancel();
+      return;
+    }
+    setStep(2);
+    setProblem(null);
+  }
+
+  useEffect(() => {
+    hardwareBack.current = goBack;
+  });
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      hardwareBack.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const line = [type.body, { color: colors.label }];
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AppBar title="Antes do rastreio" subtitle={`Passo ${step} de 3`} onBack={goBack} />
+      <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}>
+        {denied ? (
+          <>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+              Localização não permitida
+            </Text>
+            <Text style={line}>{PERMISSION_DENIED_TEXT}</Text>
+            {problem === null ? null : <Notice message={problem} tone="error" />}
+            <View style={{ gap: spacing.sm }}>
+              <Button
+                label="Abrir ajustes"
+                busyLabel="Abrindo…"
+                onPress={() => void Linking.openSettings()}
+              />
+              <Button
+                label="Já permiti"
+                variant="secondary"
+                busyLabel="Iniciando…"
+                busy={busy}
+                onPress={() => void start(true)}
+              />
+            </View>
+          </>
+        ) : step === 1 ? (
+          <>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+              O que o app coleta
+            </Text>
+            <Text style={line}>Só durante esta carga.</Text>
+            <View style={{ gap: spacing.sm }}>
+              {CONSENT.map((text) => (
+                <Text key={text} style={[type.callout, { color: colors.label }]}>
+                  {text}
+                </Text>
+              ))}
+            </View>
+            <View style={{ gap: spacing.sm }}>
+              <Button label="Continuar" onPress={() => setStep(2)} />
+              <Button label="Agora não" variant="secondary" onPress={onCancel} />
+            </View>
+          </>
+        ) : (
+          <>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+              {ALL_TIME_TITLE}
+            </Text>
+            <Text style={line}>{ALL_TIME_TEXT}</Text>
+            {problem === null ? null : <Notice message={problem} tone="error" />}
+            <View style={{ gap: spacing.sm }}>
+              <Button
+                label="Permitir e iniciar"
+                busyLabel="Iniciando…"
+                busy={busy}
+                onPress={() => void start()}
+              />
+              <Button
+                label="Voltar"
+                variant="secondary"
+                disabled={busy}
+                onPress={() => {
+                  setStep(1);
+                  setProblem(null);
+                }}
+              />
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}

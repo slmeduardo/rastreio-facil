@@ -3,7 +3,6 @@ import {
   type DriverLoad,
   distanceMeters,
   formatCents,
-  RULES,
 } from "@rastreio/shared";
 import { useState } from "react";
 import { Text, View } from "react-native";
@@ -19,22 +18,27 @@ import { ListRow } from "@/components/ui/list-row";
 import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
-import { TrackingPanel } from "@/features/tracking/tracking-panel";
+import type { DeviceTracking } from "@/features/tracking/tracking-control";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
+import { ConsentSteps } from "./consent-steps";
 import { formatApproxKm } from "./load-preview";
+import { TripScreen } from "./trip-screen";
 
 export type ActiveLoadProps = {
-  answer: DriverActiveLoad;
   load: DriverLoad;
   reload(): void;
+  trackingState: DeviceTracking;
+  onTrackingRecheck(): void;
 };
 
 /** A load linked or tracked by the driver: map, addresses, tracking and giving up. */
-export function ActiveLoad({ answer, load, reload }: ActiveLoadProps) {
-  const { api, accountScope } = useAuth();
-  useHideTabs(load.status === "tracking");
+export function ActiveLoad({ load, reload, trackingState, onTrackingRecheck }: ActiveLoadProps) {
+  const { api, accountScope, state } = useAuth();
+  const email = state.status === "signedIn" ? state.user.email : null;
+  const [consenting, setConsenting] = useState(false);
+  useHideTabs(load.status === "tracking" || consenting);
   const leaving = useSubmit<DriverActiveLoad>();
   const [confirming, setConfirming] = useState(false);
 
@@ -44,40 +48,46 @@ export function ActiveLoad({ answer, load, reload }: ActiveLoadProps) {
       return;
     }
     const result = await leaving.submit(() => loadApi.withdrawFromLoad(api, scope, load.id));
-    if (result !== null) {
+    if (result?.ok) {
       setConfirming(false);
       reload();
     }
   }
 
-  const shipperClosed =
-    load.shipperClosedAt === undefined ? null : (
-      <Text style={[type.body, { color: colors.label }]}>
-        O embarcador encerrou a carga: resultado em análise. Deixe o app aberto com internet para
-        enviar os dados do celular. Sem envio, o resultado sai em até {RULES.SYNC_DEADLINE_HOURS}{" "}
-        horas com o que já chegou.
-      </Text>
+  if (load.status === "tracking" && load.shipperClosedAt !== undefined) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <AppBar title="Carga encerrada pelo embarcador" />
+        <View style={{ padding: spacing.md }}>
+          <Text style={[type.body, { color: colors.label }]}>
+            O embarcador encerrou a carga. Enviando os últimos dados…
+          </Text>
+        </View>
+      </View>
     );
+  }
 
   if (load.status === "tracking") {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <AppBar
-          title="Carga em rastreio"
-          subtitle={`${formatCents(load.rewardCents)} se você concluir`}
-        />
-        <View style={{ flex: 1 }}>
-          <DriverMap pickup={load.pickup} dropoff={load.dropoff} />
-          <Panel maxHeight="70%">
-            {shipperClosed}
-            <Card padded={false}>
-              <ListRow title="Coleta" detail={load.pickup.address} />
-              <ListRow title="Entrega" detail={load.dropoff.address} divided />
-            </Card>
-            <TrackingPanel answer={answer} reload={reload} />
-          </Panel>
-        </View>
-      </View>
+      <TripScreen
+        load={load}
+        trackingState={trackingState}
+        onRecheck={onTrackingRecheck}
+        reload={reload}
+      />
+    );
+  }
+
+  if (consenting) {
+    return (
+      <ConsentSteps
+        load={load}
+        onStarted={() => {
+          setConsenting(false);
+          reload();
+        }}
+        onCancel={() => setConsenting(false)}
+      />
     );
   }
 
@@ -86,7 +96,12 @@ export function ActiveLoad({ answer, load, reload }: ActiveLoadProps) {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <AppBar
         title="Carga vinculada"
-        subtitle={`${formatCents(load.rewardCents)} se você concluir`}
+        subtitle={
+          email === null
+            ? `${formatCents(load.rewardCents)} se você concluir`
+            : `Você entrou como ${email}`
+        }
+        subtitleWraps
       />
       <View style={{ flex: 1 }}>
         <DriverMap pickup={load.pickup} dropoff={load.dropoff} />
@@ -103,15 +118,14 @@ export function ActiveLoad({ answer, load, reload }: ActiveLoadProps) {
             />
           }
         >
-          {shipperClosed}
           <Card padded={false}>
             <ListRow title="Coleta" detail={load.pickup.address} />
             <ListRow title="Entrega" detail={load.dropoff.address} divided />
           </Card>
-          <TrackingPanel answer={answer} reload={reload} />
           <FormAlert
             message={leaving.error === null ? null : messageForSignedInAction(leaving.error)}
           />
+          <Button label="Iniciar rastreio agora" onPress={() => setConsenting(true)} />
           <View
             style={{
               gap: spacing.sm,
@@ -136,10 +150,10 @@ export function ActiveLoad({ answer, load, reload }: ActiveLoadProps) {
         title="Desistir da carga?"
         message="Você sai desta carga e não recebe nada por ela. O embarcador recebe um código novo para outro motorista."
         confirmLabel="Confirmar desistência"
-        busyLabel="Desistindo…"
+        busyLabel={leaving.busy ? "Desistindo…" : undefined}
         cancelLabel="Voltar"
         destructive
-        busy={leaving.busy}
+        busy={leaving.busy || leaving.coolingDown}
         onConfirm={() => void leave()}
         onCancel={() => setConfirming(false)}
       />

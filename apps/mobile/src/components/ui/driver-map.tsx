@@ -6,16 +6,18 @@ import {
   Marker,
 } from "@maplibre/maplibre-react-native";
 import type { Feature, LineString } from "geojson";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { useState } from "react";
+import { useWindowDimensions, View } from "react-native";
 import { MAP_STYLE_URL } from "@/components/ui/map-style";
 import { colors, spacing } from "@/theme";
 import { type DriverMapProps, RouteStrip, routeBounds } from "./route-strip";
 
 export type { DriverMapProps } from "./route-strip";
 
-/** Full-screen MapLibre map of the driver (decision 0057); the drawn route sits underneath. */
+/** Full-screen MapLibre map of the driver (decision 0057); network failure falls back to the route. */
 export function DriverMap({ pickup, dropoff, truck, path = [], testID }: DriverMapProps) {
   const { height } = useWindowDimensions();
+  const [failed, setFailed] = useState(false);
   const points = [
     pickup,
     dropoff,
@@ -37,88 +39,90 @@ export function DriverMap({ pickup, dropoff, truck, path = [], testID }: DriverM
 
   return (
     <View testID={testID} style={{ flex: 1, backgroundColor: colors.chrome, overflow: "hidden" }}>
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {failed ? (
         <RouteStrip pickup={pickup} dropoff={dropoff} truck={truck} path={path} />
-      </View>
-      <MapLibreMap
-        mapStyle={MAP_STYLE_URL}
-        attribution
-        attributionPosition={{ top: spacing.sm, right: spacing.sm }}
-        logo={false}
-        compass={false}
-        touchRotate={false}
-        touchPitch={false}
-        style={{ flex: 1, backgroundColor: "transparent" }}
-      >
-        <Camera
-          initialViewState={{
-            bounds: routeBounds(points),
-            bearing: 0,
-            pitch: 0,
-            padding: {
-              top: spacing.xl,
-              left: spacing.lg,
-              right: spacing.lg,
-              bottom: bottomPadding,
-            },
-          }}
-        />
-        {pathData === null ? null : (
-          <GeoJSONSource id="driver-map-path" data={pathData}>
-            <Layer
-              id="driver-map-path-line"
-              source="driver-map-path"
-              type="line"
-              paint={{
-                "line-color": colors.signal,
-                "line-width": 4,
-              }}
-              layout={{
-                "line-cap": "round",
-                "line-join": "round",
-              }}
-            />
-          </GeoJSONSource>
-        )}
-        <Marker id="driver-map-pickup" lngLat={[pickup.lng, pickup.lat]}>
-          <View
-            style={{
-              width: 18,
-              height: 18,
-              borderRadius: 9,
-              backgroundColor: colors.onChrome,
-              borderWidth: 2,
-              borderColor: colors.chrome,
+      ) : (
+        <MapLibreMap
+          mapStyle={MAP_STYLE_URL}
+          attribution
+          attributionPosition={{ top: spacing.sm, right: spacing.sm }}
+          logo={false}
+          compass={false}
+          touchRotate={false}
+          touchPitch={false}
+          onDidFailLoadingMap={() => setFailed(true)}
+          style={{ flex: 1, backgroundColor: "transparent" }}
+        >
+          <Camera
+            initialViewState={{
+              bounds: routeBounds(points),
+              bearing: 0,
+              pitch: 0,
+              padding: {
+                top: spacing.xl,
+                left: spacing.lg,
+                right: spacing.lg,
+                bottom: bottomPadding,
+              },
             }}
           />
-        </Marker>
-        <Marker id="driver-map-dropoff" lngLat={[dropoff.lng, dropoff.lat]}>
-          <View
-            style={{
-              width: 18,
-              height: 18,
-              borderRadius: 9,
-              backgroundColor: colors.signal,
-              borderWidth: 2,
-              borderColor: colors.chrome,
-            }}
-          />
-        </Marker>
-        {truck === null || truck === undefined ? null : (
-          <Marker id="driver-map-truck" lngLat={[truck.lng, truck.lat]}>
+          {pathData === null ? null : (
+            <GeoJSONSource id="driver-map-path" data={pathData}>
+              <Layer
+                id="driver-map-path-line"
+                source="driver-map-path"
+                type="line"
+                paint={{
+                  "line-color": colors.signal,
+                  "line-width": 4,
+                }}
+                layout={{
+                  "line-cap": "round",
+                  "line-join": "round",
+                }}
+              />
+            </GeoJSONSource>
+          )}
+          <Marker id="driver-map-pickup" lngLat={[pickup.lng, pickup.lat]}>
             <View
               style={{
-                width: 22,
-                height: 14,
-                borderRadius: 4,
+                width: 18,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: colors.onChrome,
+                borderWidth: 2,
+                borderColor: colors.chrome,
+              }}
+            />
+          </Marker>
+          <Marker id="driver-map-dropoff" lngLat={[dropoff.lng, dropoff.lat]}>
+            <View
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 9,
                 backgroundColor: colors.signal,
                 borderWidth: 2,
                 borderColor: colors.chrome,
               }}
             />
           </Marker>
-        )}
-      </MapLibreMap>
+          {truck === null || truck === undefined ? null : (
+            <Marker id="driver-map-truck" lngLat={[truck.lng, truck.lat]}>
+              <View
+                style={{
+                  width: 22,
+                  height: 14,
+                  borderRadius: 4,
+                  backgroundColor: colors.signal,
+                  borderWidth: 2,
+                  borderColor: colors.chrome,
+                }}
+              />
+            </Marker>
+          )}
+        </MapLibreMap>
+      )}
     </View>
   );
 }

@@ -1,0 +1,201 @@
+import type { DriverActiveLoad, Wallet } from "@rastreio/shared";
+import { fireEvent, screen } from "expo-router/testing-library";
+import * as updates from "@/features/tracking/location-updates";
+import { trackingStore } from "@/features/tracking/tracking-store";
+import { createTestStore, DRIVER_SESSION, flush, renderWithAuth } from "@/test/render-with-auth";
+
+jest.mock("@/features/tracking/location-updates", () => ({
+  requestLocationPermission: jest.fn(async () => true),
+  hasLocationPermission: jest.fn(async () => true),
+  startLocationUpdates: jest.fn(async () => {}),
+  stopLocationUpdates: jest.fn(async () => {}),
+  currentPosition: jest.fn(async () => ({ lat: -23.9, lng: -46.3, isMocked: false })),
+}));
+
+jest.mock("@/features/tracking/tracking-control", () => ({
+  ...jest.requireActual("@/features/tracking/tracking-control"),
+  syncTracking: jest.fn(
+    async (
+      _api: unknown,
+      _scope: unknown,
+      load: { shipperClosedAt?: string } | null,
+    ): Promise<"on" | "off"> =>
+      load !== null && load.shipperClosedAt === undefined ? "on" : "off",
+  ),
+}));
+
+jest.mock("@/features/tracking/tracking-store", () => ({
+  trackingStore: {
+    getActive: jest.fn(async () => null),
+    setActive: jest.fn(async () => {}),
+    add: jest.fn(async () => {}),
+    oldest: jest.fn(async () => []),
+    remove: jest.fn(async () => {}),
+    setReceipt: jest.fn(async () => {}),
+    getReceipt: jest.fn(async () => null),
+    removeReceipt: jest.fn(async () => {}),
+    setClosed: jest.fn(async () => {}),
+    getClosedAt: jest.fn(async () => null),
+    clear: jest.fn(async () => {}),
+    count: jest.fn(async () => 0),
+  },
+}));
+
+type StoreMock = {
+  getReceipt: jest.Mock;
+  count: jest.Mock;
+};
+
+const store = trackingStore as unknown as StoreMock;
+
+const LOAD_ID = "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d";
+const DROPOFF = { address: "Porto de Santos", lat: -23.9, lng: -46.3 };
+const POSITION = { lat: DROPOFF.lat + 0.02878, lng: DROPOFF.lng, isMocked: false };
+
+const TRACKING_LOAD = {
+  id: LOAD_ID,
+  status: "tracking" as const,
+  pickup: { address: "Avenida Paulista, 1000", lat: -23.5, lng: -46.6 },
+  dropoff: DROPOFF,
+  rewardCents: 700,
+};
+
+const NONE: DriverActiveLoad = { load: null };
+const TRACKING: DriverActiveLoad = { load: TRACKING_LOAD };
+
+const CLOSED: DriverActiveLoad = {
+  load: {
+    ...TRACKING_LOAD,
+    shipperClosedAt: "2026-12-18T15:00:00.000Z",
+  },
+};
+
+const WALLET: Wallet = {
+  availableCents: 700,
+  pendingCents: 1200,
+  expectedCents: 0,
+  emailVerified: true,
+  payout: null,
+  blockedUntil: null,
+  feeCents: 100,
+  history: [],
+};
+
+const INTERRUPTED: DriverActiveLoad = {
+  load: null,
+  lastResult: {
+    loadId: LOAD_ID,
+    outcome: "interrupted",
+    rewardCents: 0,
+    dropoffAddress: DROPOFF.address,
+    endedAt: "2026-12-18T17:32:00.000Z",
+  },
+};
+
+const RECEIPT = {
+  takenAt: "2026-12-18T17:30:00.000Z",
+  lat: -23.87,
+  lng: -46.3,
+  photoBase64: "/9j/",
+};
+
+const INTERRUPT_ROUTE = `POST /driver/loads/${LOAD_ID}/interrupt`;
+const ok = (body: unknown) => ({ status: 200, body });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  store.count.mockResolvedValue(0);
+  store.getReceipt.mockResolvedValue(null);
+  jest.mocked(updates.currentPosition).mockResolvedValue(POSITION);
+});
+
+async function openTracking(load: DriverActiveLoad = TRACKING) {
+  const { store: sessionStore, http } = createTestStore({ session: DRIVER_SESSION });
+  http.script("GET /driver/load", ok(load), ok(NONE), ok(NONE));
+  http.script("GET /driver/wallet", ok(WALLET), ok(WALLET));
+  await renderWithAuth(sessionStore, { initialUrl: "/" });
+  await flush();
+  return { sessionStore, http };
+}
+
+describe("AC-05.6 — Viagem em tela cheia", () => {
+  it("AC-05.6 shows the trip full screen without tabs, with the distance, position time and queued points", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 18, 14, 32, 0));
+    store.count.mockResolvedValue(38);
+
+    await openTracking();
+
+    expect(screen.getAllByText("Entrega").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(DROPOFF.address).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Rastreio ligado/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/até a entrega/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/guardados/).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Siga viagem. Sem sinal, o app guarda os pontos e envia depois."),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Interromper a viagem" })).toBeOnTheScreen();
+
+    expect(screen.getAllByText("3,2 km").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("posição de 14:32").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("38").length).toBeGreaterThan(0);
+
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+  });
+});
+
+describe("AC-05.7 — Interromper a viagem", () => {
+  it("AC-05.7 Voltar closes the confirmation without calling the API", async () => {
+    const { http } = await openTracking();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper a viagem" }));
+    await flush();
+
+    expect(screen.getByText("Interromper a viagem?")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Interromper viagem" })).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Voltar" })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
+    await flush();
+
+    expect(screen.queryByText("Interromper a viagem?")).toBeNull();
+    expect(http.callsTo(INTERRUPT_ROUTE)).toHaveLength(0);
+  });
+
+  it("AC-05.7 Interromper viagem posts the interrupt and returns to Início with the tabs", async () => {
+    const { http } = await openTracking();
+    http.script(INTERRUPT_ROUTE, ok(INTERRUPTED));
+
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper a viagem" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper viagem" }));
+    await flush();
+    await flush();
+
+    expect(http.callsTo(INTERRUPT_ROUTE)).toHaveLength(1);
+    expect(screen.getByText(/Tem um código de carga\?/)).toBeOnTheScreen();
+    expect(screen.getAllByRole("tab").map((tab) => tab.props.accessibilityLabel)).toEqual([
+      "Início",
+      "Carteira",
+      "Conta",
+    ]);
+  });
+
+  it("AC-05.7 hides Interromper a viagem while a receipt is queued", async () => {
+    store.getReceipt.mockResolvedValue(RECEIPT);
+
+    await openTracking();
+    await flush();
+
+    expect(screen.queryByRole("button", { name: "Interromper a viagem" })).toBeNull();
+  });
+
+  it("AC-05.7 shows the shipper-closed message without resultado em análise", async () => {
+    await openTracking(CLOSED);
+
+    expect(
+      screen.getByText("O embarcador encerrou a carga. Enviando os últimos dados…"),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/resultado em análise/)).toBeNull();
+  });
+});

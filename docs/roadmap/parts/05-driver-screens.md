@@ -25,7 +25,7 @@ Aprovadas pelo dono em 2026-12-18: as recomendações das perguntas 1, 2, 4 e 5,
 | Abas                   | Somem enquanto a carga está em rastreio (a viagem é tela cheia); voltam ao fim                                                                                                                                                                                                                             |
 | Consentimento          | Três passos: o que o app coleta → por que "o tempo todo" → pedido do sistema. Negado, explica e oferece "Abrir ajustes"                                                                                                                                                                                    |
 | Início automático      | Fica na parte 07. Aqui, "Iniciar rastreio agora" é o botão principal; o lugar do "liga sozinho" e do "Rastreamento precisa de ajuste" fica reservado                                                                                                                                                       |
-| Números da viagem      | Km aproximados até a entrega (linha reta), último envio e pontos guardados, todos do celular. Cobertura não aparece para o motorista nesta parte                                                                                                                                                           |
+| Números da viagem      | Km aproximados até a entrega (linha reta), hora da posição e pontos guardados, todos do celular. Cobertura não aparece para o motorista nesta parte                                                                                                                                                        |
 | Canhoto                | Câmera de hoje (`expo-camera`) em tela cheia com moldura; trava a mais de 2 km; foto recusada, sem permissão e na fila têm tela própria                                                                                                                                                                    |
 | Interromper a viagem   | Só em rastreio, com confirmação que diz "você não recebe nada por esta carga"; termina na hora como entrega não comprovada ([0053](../../decisions/0053-driver-interrupts-trip.md))                                                                                                                        |
 | Saque                  | Mínimo de R$ 7 ([0049](../../decisions/0049-withdrawal-minimum-seven.md)); confirmação com Saque − taxa = Você recebe                                                                                                                                                                                      |
@@ -130,13 +130,13 @@ closedBy?: "receipt" | "shipper";      // só em completed
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cabeçalho do Início | Olá, {nome} · Tem um código de carga?                                                                                                                                     |
 | Campo               | Código da carga · botão "Ver carga" · nota: Maiúsculas ou minúsculas, tanto faz. Uma carga ativa por vez.                                                                 |
-| Código errado       | **Código não encontrado ou já usado** · Confira as letras e os números. Depois de muitos erros seguidos, o app pausa por 15 minutos.                                      |
+| Código errado       | **Código não encontrado ou já usado** · Confira as letras e os números. Depois de muitos erros seguidos, o app pausa por um tempo.                                        |
 | Muitos erros        | **Muitos códigos errados** · Tente de novo às {hora}.                                                                                                                     |
 | Já tem carga        | **Você já tem uma carga ativa** · Conclua ou desista dela para pegar outra.                                                                                               |
 | Prévia              | Você ganha se concluir · R$ 7 · Agora nenhum dinheiro se move · Pegar esta carga · Agora não                                                                              |
 | Consentimento 1     | O que o app coleta · Só durante esta carga.                                                                                                                               |
 | Consentimento 2     | Permita a localização "o tempo todo" · Assim o rastreio continua com a tela apagada.                                                                                      |
-| Em rastreio         | Rastreio ligado · Siga viagem. Sem sinal, o app guarda os pontos e envia depois.                                                                                          |
+| Em rastreio         | Rastreio ligado · posição de {HH:MM} · {km} até a entrega · {n} guardados · Siga viagem. Sem sinal, o app guarda os pontos e envia depois.                                |
 | Interromper         | **Interromper a viagem?** · A carga termina agora e você não recebe nada por ela. Use se o caminhão quebrou ou a entrega não vai acontecer. · Interromper viagem · Voltar |
 | Perto do destino    | Entregou? Envie o canhoto. · Fotografar canhoto                                                                                                                           |
 | Longe               | A foto precisa ser tirada a até 2 km do destino.                                                                                                                          |
@@ -265,5 +265,10 @@ Cada etapa termina com `pnpm check` verde e um commit. Código pelo OpenCode, re
 - **A migration 0028 foi corrigida antes de publicar** (imutabilidade das colunas novas e índice em
   `load_codes.used_by`), por pedido da revisão. As partes 03 e 04 também criaram uma 0028: quem entrar depois
   renumera no rebase.
+- **"Pausa por um tempo", sem número:** a API bloqueia por 60 minutos depois de 10 códigos errados (`link_code_email`); o aviso do 429 já mostra a hora exata da volta.
 - **A entrega não comprovada não lança dinheiro**: só a carga `completed` credita o motorista (gatilho da 0022);
   a interrupção só fecha a carga.
+- **Hora da posição em vez de último envio:** o último envio pediria gravar mais dados no `tracking.db`, que a
+  parte 07 reescreve; a tela mostra a hora da posição lida agora, e a fila vem de `trackingStore.count()`.
+- **O sincronismo do rastreio fica no Início:** `useTrackingSync` roda em qualquer estado, para parar o celular
+  quando a carga acaba fora da tela da viagem.

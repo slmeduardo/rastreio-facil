@@ -20,6 +20,9 @@ export function HomeScreen() {
 /** `platform` is `process.env.EXPO_OS`, a prop so the tests cover the four combinations. */
 export function HomeContent({ user, platform }: { user: AuthUser; platform: string | undefined }) {
   const web = platform === "web";
+  if (user.role === "driver" && !web) {
+    return <DriverHome />;
+  }
   return (
     <ContentPage title={TITLE}>
       <RoleContent role={user.role} web={web} />
@@ -30,13 +33,11 @@ export function HomeContent({ user, platform }: { user: AuthUser; platform: stri
 function RoleContent({ role, web }: { role: AuthUser["role"]; web: boolean }) {
   switch (role) {
     case "driver":
-      return web ? (
+      return (
         // Store links come with plan 0032.
         <Text style={[type.body, { color: colors.label }]}>
           O rastreio funciona no app do celular.
         </Text>
-      ) : (
-        <DriverHome />
       );
     case "shipper":
       return web ? (

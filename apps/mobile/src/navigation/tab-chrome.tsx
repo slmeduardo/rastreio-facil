@@ -1,4 +1,5 @@
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 
 type Hold = { token: symbol };
 
@@ -42,17 +43,19 @@ export function useTabsHidden(): boolean {
 }
 
 /**
- * Asks the tab shell to hide its bar while `hidden` is true. Turning it false or unmounting shows
- * the bar again.
+ * Asks the tab shell to hide its bar while `hidden` is true and this screen has focus. Turning it
+ * false or unmounting shows the bar again; leaving the tab also releases it.
  */
 export function useHideTabs(hidden: boolean): void {
   const actions = useContext(ChromeActionsContext);
-  useEffect(() => {
-    if (!hidden || actions === null) {
-      return;
-    }
-    const token = Symbol("tabs-hidden");
-    actions.hold(token);
-    return () => actions.release(token);
-  }, [hidden, actions]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!hidden || actions === null) {
+        return;
+      }
+      const token = Symbol("tabs-hidden");
+      actions.hold(token);
+      return () => actions.release(token);
+    }, [hidden, actions]),
+  );
 }

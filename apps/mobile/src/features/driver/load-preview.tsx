@@ -1,6 +1,6 @@
 import { type DriverActiveLoad, type DriverLoadPreview, formatCents } from "@rastreio/shared";
-import { useState } from "react";
-import { View } from "react-native";
+import { useEffect, useRef } from "react";
+import { BackHandler, View } from "react-native";
 import type { ClientError } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
@@ -14,7 +14,7 @@ import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
-import { useSubmit } from "@/hooks/use-submit";
+import type { Submit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing } from "@/theme";
 
@@ -72,25 +72,52 @@ export function codeActionErrorMessage(error: ClientError, nowMs = Date.now()): 
 export type LoadPreviewProps = {
   code: string;
   preview: DriverLoadPreview;
+  action: Submit<DriverLoadPreview | DriverActiveLoad>;
+  rateLimitNotice: string | null;
+  onRateLimitNotice(notice: string | null): void;
   onCancel(): void;
   onLinked(): void;
   onReload(): void;
 };
 
 /** "Ver carga" before linking: pickup, dropoff, distance and reward, without taking the load. */
-export function LoadPreview({ code, preview, onCancel, onLinked, onReload }: LoadPreviewProps) {
+export function LoadPreview({
+  code,
+  preview,
+  action,
+  rateLimitNotice,
+  onRateLimitNotice,
+  onCancel,
+  onLinked,
+  onReload,
+}: LoadPreviewProps) {
   useHideTabs(true);
   const { api, accountScope } = useAuth();
-  const linking = useSubmit<DriverActiveLoad>();
-  const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
+  const busy = useRef(action.busy);
+  const cancel = useRef(onCancel);
+
+  useEffect(() => {
+    busy.current = action.busy;
+    cancel.current = onCancel;
+  });
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!busy.current) {
+        cancel.current();
+      }
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
 
   async function take(): Promise<void> {
     const scope = accountScope();
     if (scope === null) {
       return;
     }
-    setRateLimitNotice(null);
-    const result = await linking.submit(() => loadApi.linkLoad(api, scope, code));
+    onRateLimitNotice(null);
+    const result = await action.submit(() => loadApi.linkLoad(api, scope, code));
     if (result === null) {
       return;
     }
@@ -99,14 +126,14 @@ export function LoadPreview({ code, preview, onCancel, onLinked, onReload }: Loa
       return;
     }
     if (isRateLimited(result.error)) {
-      setRateLimitNotice(rateLimitedMessage(result.error, Date.now()));
+      onRateLimitNotice(rateLimitedMessage(result.error, Date.now()));
     }
     if (isActiveLoadConflict(result.error)) {
       onReload();
     }
   }
 
-  const failedLink = linking.error;
+  const failedLink = action.error;
   const notice =
     failedLink === null
       ? null
@@ -116,7 +143,15 @@ export function LoadPreview({ code, preview, onCancel, onLinked, onReload }: Loa
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <AppBar title="Carga encontrada" subtitle={codeGroups(code).join(" ")} onBack={onCancel} />
+      <AppBar
+        title="Carga encontrada"
+        subtitle={codeGroups(code).join(" ")}
+        onBack={() => {
+          if (!action.busy) {
+            onCancel();
+          }
+        }}
+      />
       <View style={{ flex: 1 }}>
         <DriverMap pickup={preview.pickup} dropoff={preview.dropoff} />
         <Panel
@@ -144,14 +179,14 @@ export function LoadPreview({ code, preview, onCancel, onLinked, onReload }: Loa
             <Button
               label="Pegar esta carga"
               busyLabel="Pegando…"
-              busy={linking.busy}
-              disabled={linking.coolingDown}
+              busy={action.busy}
+              disabled={action.coolingDown}
               onPress={() => void take()}
             />
             <Button
               label="Agora não"
               variant="secondary"
-              disabled={linking.busy}
+              disabled={action.busy}
               onPress={onCancel}
             />
           </View>

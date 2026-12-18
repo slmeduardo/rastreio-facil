@@ -13,7 +13,7 @@ function outcomeText(result: DriverLoadResult): string {
     case "low_coverage":
       return "encerrada sem prêmio";
     case "released":
-      return "o embarcador trocou de motorista";
+      return "você saiu desta carga";
     case "cancelled":
       return "cancelada pelo embarcador";
     default: {

@@ -278,6 +278,20 @@ export function withdrawFromLoad(
   });
 }
 
+/** Ends a tracked trip now as an unproven delivery (rule 5.7, decision 0053). */
+export function interruptTrip(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+): Promise<ApiResult<DriverActiveLoad>> {
+  return api.request({
+    method: "POST",
+    path: `/driver/loads/${encodeURIComponent(id)}/interrupt`,
+    response: driverActiveLoadSchema,
+    ...inScope(scope),
+  });
+}
+
 /** Closes the load (section 6.4). */
 export function sendReceipt(
   api: ApiClient,
