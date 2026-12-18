@@ -8,6 +8,25 @@ import {
   renderWithAuth,
 } from "@/test/render-with-auth";
 
+const mockGetActive = jest.fn(async (): Promise<{ loadId: string; userId: string } | null> => null);
+
+jest.mock("@/features/tracking/tracking-store", () => ({
+  trackingStore: {
+    getActive: () => mockGetActive(),
+    setActive: jest.fn(async () => {}),
+    add: jest.fn(async () => {}),
+    oldest: jest.fn(async () => []),
+    remove: jest.fn(async () => {}),
+    setReceipt: jest.fn(async () => {}),
+    getReceipt: jest.fn(async () => null),
+    removeReceipt: jest.fn(async () => {}),
+    setClosed: jest.fn(async () => {}),
+    getClosedAt: jest.fn(async () => null),
+    clear: jest.fn(async () => {}),
+    count: jest.fn(async () => 0),
+  },
+}));
+
 const NONE: DriverActiveLoad = { load: null };
 const LINKED: DriverActiveLoad = {
   load: {
@@ -55,6 +74,11 @@ const LAST_INTERRUPTED: DriverActiveLoad = {
 };
 
 const ok = (body: unknown): Reply => ({ status: 200, body });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockGetActive.mockResolvedValue(null);
+});
 
 async function openHome(load: DriverActiveLoad = NONE) {
   const { store, http } = createTestStore({ session: DRIVER_SESSION });
@@ -109,6 +133,48 @@ describe("AC-05.1 — Início sem carga", () => {
     expect(http.callsTo("GET /driver/wallet").length).toBeGreaterThanOrEqual(1);
   });
 
+  it("AC-05.1 offline cold start with active tracking shows the continuity state and no code field", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", "network");
+    http.script("GET /driver/wallet", ok(WALLET));
+    mockGetActive.mockResolvedValue({
+      loadId: "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+      userId: DRIVER_SESSION.user.id,
+    });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+
+    expect(screen.getByRole("header", { name: "Sua carga continua" })).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "Sem internet agora. O rastreio segue neste celular e envia os pontos depois.",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByLabelText("Código da carga")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ver carga" })).toBeNull();
+    const retry = screen.getByRole("button", { name: "Tentar de novo" });
+    expect(retry).toBeOnTheScreen();
+
+    await fireEvent.press(retry);
+    await flush();
+    expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("AC-05.1 offline cold start with active tracking of another account still shows the code field", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", "network");
+    http.script("GET /driver/wallet", ok(WALLET));
+    mockGetActive.mockResolvedValue({
+      loadId: "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+      userId: "0b7d4c2e-1a3f-4e5d-8c9b-2a1b3c4d5e6f",
+    });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+
+    expect(screen.getByLabelText("Código da carga")).toBeOnTheScreen();
+    expect(screen.queryByText("Sua carga continua")).toBeNull();
+  });
+
   it("AC-05.1 shows an interrupted last result without a reward", async () => {
     await openHome(LAST_INTERRUPTED);
 
@@ -132,7 +198,12 @@ describe("AC-05.3 — Erros do código", () => {
   it("AC-05.3 preview 404 invalid_code shows the single not-found message", async () => {
     await openPreviewWith({ status: 404, body: { code: "invalid_code" } });
 
-    expect(screen.getByText(/^Código não encontrado ou já usado\./)).toBeOnTheScreen();
+    expect(screen.getByText("Código não encontrado ou já usado")).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "Confira as letras e os números. Depois de muitos erros seguidos, o app pausa por um tempo.",
+      ),
+    ).toBeOnTheScreen();
   });
 
   it("AC-05.3 preview 429 with Retry-After shows the wait and disables Ver carga", async () => {
@@ -142,16 +213,16 @@ describe("AC-05.3 — Erros do código", () => {
       headers: { "Retry-After": "900" },
     });
 
-    expect(screen.getByText(/^Muitos códigos errados\. Tente de novo às/)).toBeOnTheScreen();
+    expect(screen.getByText("Muitos códigos errados")).toBeOnTheScreen();
+    expect(screen.getByText(/^Tente de novo às \d{2}:\d{2}\.$/)).toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "Ver carga" })).toBeDisabled();
   });
 
   it("AC-05.3 preview 409 driver_has_active_load explains the active load", async () => {
     await openPreviewWith({ status: 409, body: { code: "driver_has_active_load" } });
 
-    expect(
-      screen.getByText("Você já tem uma carga ativa. Conclua ou desista dela para pegar outra."),
-    ).toBeOnTheScreen();
+    expect(screen.getByText("Você já tem uma carga ativa")).toBeOnTheScreen();
+    expect(screen.getByText("Conclua ou desista dela para pegar outra.")).toBeOnTheScreen();
   });
 });
 

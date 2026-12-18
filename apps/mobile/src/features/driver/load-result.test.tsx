@@ -135,7 +135,7 @@ describe("AC-05.9 — Resultado", () => {
 
     expect(screen.getByRole("header", { name: "Você saiu desta carga" })).toBeOnTheScreen();
     expect(
-      screen.getByText("O embarcador trocou de motorista. O código que você usou não vale mais."),
+      screen.getByText("O código que você usou não vale mais. Você já pode pegar outra carga."),
     ).toBeOnTheScreen();
     expect(screen.queryByText(/R\$/)).toBeNull();
     expectFooter();

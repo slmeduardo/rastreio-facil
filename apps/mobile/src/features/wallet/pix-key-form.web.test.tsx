@@ -43,6 +43,19 @@ describe("PixKeyForm ARIA states on the web", () => {
     await click(byLabel("E-mail"));
     expect(states()).toEqual(["false", "true", "false", "false"]);
   });
+
+  it("does not mention CPF in the validation error when askCpf is false", async () => {
+    const { container } = await mount(<PixKeyForm askCpf={false} onSaved={() => {}} />);
+    const save = Array.from(container.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (item) => item.textContent === "Salvar chave Pix",
+    );
+    if (save === undefined) throw new Error("no save button");
+
+    await click(save);
+
+    expect(container.textContent).toContain("Confira a chave Pix e a senha.");
+    expect(container.textContent).not.toContain("Confira o CPF");
+  });
 });
 
 describe("AC-05.11 — Chave Pix sem preenchimento do navegador", () => {

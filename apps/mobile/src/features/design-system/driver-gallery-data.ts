@@ -239,6 +239,7 @@ export function galleryReceiptFlow(overrides: Partial<ReceiptFlow> = {}): Receip
     busy: false,
     opening: false,
     problem: null,
+    stillQueued: false,
     openCamera: noopAsync,
     closeCamera: () => {},
     takePhoto: noopAsync,

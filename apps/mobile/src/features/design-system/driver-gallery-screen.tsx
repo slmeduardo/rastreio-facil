@@ -70,6 +70,28 @@ function HomeEmptyFrame() {
   );
 }
 
+function HomeOfflineTrackingFrame() {
+  return (
+    <GalleryAuth api={GALLERY_API_EMPTY}>
+      <HomeWithoutLoad
+        email={GALLERY_USER.email}
+        data={null}
+        error={{ kind: "network" }}
+        offlineTracking
+        reload={() => {}}
+        reloadWallet={() => {}}
+        wallet={GALLERY_WALLET}
+        code=""
+        onChangeCode={() => {}}
+        action={staticSubmit<DriverLoadPreview | DriverActiveLoad>()}
+        rateLimitNotice={null}
+        onRateLimitNotice={() => {}}
+        onPreview={() => {}}
+      />
+    </GalleryAuth>
+  );
+}
+
 function HomeCodeErrorFrame() {
   return (
     <GalleryAuth api={GALLERY_API_EMPTY}>
@@ -193,14 +215,16 @@ function TripFrame({
 function ReceiptStateFrame({
   problem,
   queuedAt = null,
+  distanceToDropoff = null,
 }: {
   problem: ReceiptCameraProps["flow"]["problem"];
   queuedAt?: string | null;
+  distanceToDropoff?: number | null;
 }) {
   const flow = useMemo(() => galleryReceiptFlow({ problem, queuedAt }), [problem, queuedAt]);
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing.md }}>
-      <ReceiptCamera flow={flow} />
+      <ReceiptCamera flow={flow} distanceToDropoff={distanceToDropoff} />
     </View>
   );
 }
@@ -269,6 +293,11 @@ const ENTRIES: readonly GalleryEntry[] = [
     render: () => <HomeEmptyFrame />,
   },
   {
+    id: "home-offline-tracking",
+    caption: "Início sem internet com rastreio ativo neste celular: a carga continua",
+    render: () => <HomeOfflineTrackingFrame />,
+  },
+  {
     id: "home-code-error",
     caption: "Início com código não encontrado ou já usado",
     render: () => <HomeCodeErrorFrame />,
@@ -317,6 +346,11 @@ const ENTRIES: readonly GalleryEntry[] = [
     id: "trip-near",
     caption: "Viagem perto do destino com o canhoto disponível",
     render: () => <TripFrame trackingState="on" position={GALLERY_TRIP_NEAR_POSITION} queued={0} />,
+  },
+  {
+    id: "trip-far-receipt",
+    caption: "Viagem longe do destino: o canhoto fica travado até 2 km",
+    render: () => <TripFrame trackingState="on" position={GALLERY_TRIP_FAR_POSITION} queued={0} />,
   },
   {
     id: "trip-off",

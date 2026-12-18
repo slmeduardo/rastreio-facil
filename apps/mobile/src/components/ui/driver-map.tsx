@@ -17,7 +17,8 @@ export type { DriverMapProps } from "./route-strip";
 
 /** Full-screen MapLibre map of the driver (decision 0057); network failure falls back to the route. */
 export function DriverMap({ pickup, dropoff, truck, path = [], testID }: DriverMapProps) {
-  const { height } = useWindowDimensions();
+  const { height: windowHeight } = useWindowDimensions();
+  const [mapHeight, setMapHeight] = useState(0);
   const [failed, setFailed] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -41,10 +42,20 @@ export function DriverMap({ pickup, dropoff, truck, path = [], testID }: DriverM
           },
         }
       : null;
-  const bottomPadding = Math.round(height * 0.45);
+  // The bottom Panel takes at most 55% of the map: keep the route above it.
+  const bottomPadding = Math.round((mapHeight > 0 ? mapHeight : windowHeight) * 0.55);
 
   return (
-    <View testID={testID} style={{ flex: 1, backgroundColor: colors.chrome, overflow: "hidden" }}>
+    <View
+      testID={testID}
+      onLayout={(event) => {
+        const next = event.nativeEvent.layout.height;
+        if (next > 0) {
+          setMapHeight(next);
+        }
+      }}
+      style={{ flex: 1, backgroundColor: colors.chrome, overflow: "hidden" }}
+    >
       {failed ? (
         <RouteStrip pickup={pickup} dropoff={dropoff} truck={truck} path={path} />
       ) : (
@@ -106,7 +117,7 @@ export function DriverMap({ pickup, dropoff, truck, path = [], testID }: DriverM
               style={{
                 width: 18,
                 height: 18,
-                borderRadius: 9,
+                borderRadius: 2,
                 backgroundColor: colors.signal,
                 borderWidth: 2,
                 borderColor: colors.chrome,

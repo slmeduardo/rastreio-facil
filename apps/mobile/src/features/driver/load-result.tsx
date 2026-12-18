@@ -36,7 +36,7 @@ function resultView(result: DriverLoadResult): ResultView {
     case "released":
       return {
         title: "Você saiu desta carga",
-        text: "O embarcador trocou de motorista. O código que você usou não vale mais.",
+        text: "O código que você usou não vale mais. Você já pode pegar outra carga.",
       };
     case "cancelled":
       return {

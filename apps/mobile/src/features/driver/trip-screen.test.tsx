@@ -144,12 +144,21 @@ describe("AC-05.6 — Viagem em tela cheia", () => {
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
   });
 
+  it("AC-05.6 shows 'Verificando o rastreio…' while the first sync is still checking", async () => {
+    jest.mocked(syncTracking).mockImplementationOnce(() => new Promise<"on" | "off">(() => {}));
+    await openTracking();
+
+    expect(screen.getAllByText(/Verificando o rastreio…/).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/Rastreio ligado/)).toHaveLength(0);
+  });
+
   it("AC-05.6 shows the tracking-off section when the phone has no active tracking and opens consent", async () => {
     jest.mocked(syncTracking).mockResolvedValueOnce("off");
 
     await openTracking();
     await flush();
 
+    expect(updates.currentPosition).not.toHaveBeenCalled();
     expect(screen.getByText("Rastreio desligado neste celular")).toBeOnTheScreen();
     expect(
       screen.getByText("Para continuar esta carga, ligue o rastreio de novo."),
@@ -162,6 +171,26 @@ describe("AC-05.6 — Viagem em tela cheia", () => {
 
     expect(screen.getByText("O que o app coleta")).toBeOnTheScreen();
     expect(screen.getByText("Passo 1 de 3")).toBeOnTheScreen();
+  });
+
+  it("AC-05.6 Já permiti says the location is still not allowed when permission is still denied", async () => {
+    jest.mocked(syncTracking).mockResolvedValueOnce("blocked");
+    jest.mocked(syncTracking).mockResolvedValueOnce("blocked");
+    await openTracking();
+    await flush();
+
+    expect(
+      screen.getByText(
+        'Para o rastreio, permita a localização "o tempo todo" (ou "sempre") nos ajustes do celular.',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Já permiti" })).toBeOnTheScreen();
+    jest.mocked(updates.hasLocationPermission).mockResolvedValueOnce(false);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Já permiti" }));
+    await flush();
+
+    expect(screen.getByText("A localização ainda não está permitida.")).toBeOnTheScreen();
   });
 });
 
@@ -211,12 +240,24 @@ describe("AC-05.7 — Interromper a viagem", () => {
     expect(screen.queryByRole("button", { name: "Interromper a viagem" })).toBeNull();
   });
 
-  it("AC-05.7 shows the shipper-closed message without resultado em análise", async () => {
+  it("AC-05.7 shows the shipper-closed failure text, Tentar de novo and keeps the tabs", async () => {
     await openTracking(CLOSED);
 
     expect(
       screen.getByText("O embarcador encerrou a carga. Enviando os últimos dados…"),
     ).toBeOnTheScreen();
+    expect(screen.getByText("Sem internet, enviamos depois.")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeOnTheScreen();
+    expect(screen.getAllByRole("tab").map((tab) => tab.props.accessibilityLabel)).toEqual([
+      "Início",
+      "Carteira",
+      "Conta",
+    ]);
     expect(screen.queryByText(/resultado em análise/)).toBeNull();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Tentar de novo" }));
+    await flush();
+
+    expect(screen.getByText("Sem internet, enviamos depois.")).toBeOnTheScreen();
   });
 });

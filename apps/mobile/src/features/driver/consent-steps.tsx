@@ -2,6 +2,7 @@ import type { DriverLoad } from "@rastreio/shared";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Linking, ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { messageForSignedInAction } from "@/api/error-messages";
 import { AppBar } from "@/components/ui/app-bar";
 import { Button } from "@/components/ui/button";
@@ -50,12 +51,19 @@ export function ConsentView({
   onStart,
   onBackToFirst,
 }: ConsentViewProps) {
+  const insets = useSafeAreaInsets();
   const line = [type.body, { color: colors.label }];
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <AppBar title="Antes do rastreio" subtitle={`Passo ${step} de 3`} onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}>
+      <ScrollView
+        contentContainerStyle={{
+          padding: spacing.md,
+          paddingBottom: insets.bottom + spacing.md,
+          gap: spacing.md,
+        }}
+      >
         {denied ? (
           <>
             <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
@@ -154,6 +162,9 @@ export function ConsentSteps({ load, onStarted, onCancel }: ConsentStepsProps) {
     if (result.kind === "permission") {
       setDenied(true);
       setStep(3);
+      if (fromDenied) {
+        setProblem("A localização ainda não está permitida.");
+      }
       return;
     }
     if (result.kind === "api") {

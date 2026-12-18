@@ -19,11 +19,22 @@ import type { Submit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing } from "@/theme";
 
-export const INVALID_CODE_TEXT =
-  "Código não encontrado ou já usado. Confira as letras e os números; depois de muitos erros seguidos, o app pausa por um tempo.";
-export const ACTIVE_LOAD_TEXT =
-  "Você já tem uma carga ativa. Conclua ou desista dela para pegar outra.";
-export const RATE_LIMITED_LATER_TEXT = "Muitos códigos errados. Tente de novo mais tarde.";
+/** A notice with an optional bold title (the code errors of part 05, AC-05.3). */
+export type CodeNotice = { title?: string; message: string };
+
+export const INVALID_CODE_NOTICE: CodeNotice = {
+  title: "Código não encontrado ou já usado",
+  message:
+    "Confira as letras e os números. Depois de muitos erros seguidos, o app pausa por um tempo.",
+};
+export const ACTIVE_LOAD_NOTICE: CodeNotice = {
+  title: "Você já tem uma carga ativa",
+  message: "Conclua ou desista dela para pegar outra.",
+};
+export const RATE_LIMITED_NOTICE: CodeNotice = {
+  title: "Muitos códigos errados",
+  message: "Tente de novo mais tarde.",
+};
 
 export function formatApproxKm(meters: number): string {
   const km = Math.round(meters / 1000);
@@ -42,42 +53,42 @@ export function isActiveLoadConflict(error: ClientError): boolean {
  * The wait comes from the client's `retryAfterSeconds`, already parsed from `Retry-After` by
  * `parseRetryAfter`. The target clock time is fixed once, when the answer arrives.
  */
-export function rateLimitedMessage(error: ClientError, nowMs: number): string {
+export function rateLimitedNotice(error: ClientError, nowMs: number): CodeNotice {
   if (error.kind !== "api" || error.retryAfterSeconds === null) {
-    return RATE_LIMITED_LATER_TEXT;
+    return RATE_LIMITED_NOTICE;
   }
   const at = new Date(nowMs + error.retryAfterSeconds * 1000);
   const hh = String(at.getHours()).padStart(2, "0");
   const mm = String(at.getMinutes()).padStart(2, "0");
-  return `Muitos códigos errados. Tente de novo às ${hh}:${mm}.`;
+  return { title: "Muitos códigos errados", message: `Tente de novo às ${hh}:${mm}.` };
 }
 
-/** The error texts of previewing/linking a code (part 05, AC-05.3). */
-export function codeActionErrorMessage(error: ClientError, nowMs = Date.now()): string {
+/** The error notices of previewing/linking a code (part 05, AC-05.3). */
+export function codeActionNotice(error: ClientError, nowMs = Date.now()): CodeNotice {
   if (isRateLimited(error)) {
-    return rateLimitedMessage(error, nowMs);
+    return rateLimitedNotice(error, nowMs);
   }
   if (error.kind === "api") {
     switch (error.error.code) {
       case "invalid_code":
-        return INVALID_CODE_TEXT;
+        return INVALID_CODE_NOTICE;
       case "driver_has_active_load":
-        return ACTIVE_LOAD_TEXT;
+        return ACTIVE_LOAD_NOTICE;
       default:
         break;
     }
   }
-  return messageForSignedInAction(error);
+  return { message: messageForSignedInAction(error) };
 }
 
 export type LoadPreviewProps = {
   code: string;
   preview: DriverLoadPreview;
   action: Submit<DriverLoadPreview | DriverActiveLoad>;
-  rateLimitNotice: string | null;
-  onRateLimitNotice(notice: string | null): void;
+  rateLimitNotice: CodeNotice | null;
+  onRateLimitNotice(notice: CodeNotice | null): void;
   onCancel(): void;
-  onLinked(): void;
+  onLinked(load: DriverActiveLoad): void;
   onReload(): void;
 };
 
@@ -125,11 +136,13 @@ export function LoadPreview({
       return;
     }
     if (result.ok) {
-      onLinked();
+      if ("load" in result.data) {
+        onLinked(result.data);
+      }
       return;
     }
     if (isRateLimited(result.error)) {
-      onRateLimitNotice(rateLimitedMessage(result.error, Date.now()));
+      onRateLimitNotice(rateLimitedNotice(result.error, Date.now()));
     }
     if (isActiveLoadConflict(result.error)) {
       onReload();
@@ -141,8 +154,8 @@ export function LoadPreview({
     failedLink === null
       ? null
       : isRateLimited(failedLink)
-        ? (rateLimitNotice ?? RATE_LIMITED_LATER_TEXT)
-        : codeActionErrorMessage(failedLink);
+        ? (rateLimitNotice ?? RATE_LIMITED_NOTICE)
+        : codeActionNotice(failedLink);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -158,7 +171,7 @@ export function LoadPreview({
       <View style={{ flex: 1 }}>
         <DriverMap pickup={preview.pickup} dropoff={preview.dropoff} />
         <Panel
-          maxHeight="72%"
+          maxHeight="55%"
           header={
             <Totem
               title="Você ganha se concluir"
@@ -172,12 +185,14 @@ export function LoadPreview({
         >
           <Card padded={false}>
             <ListRow title="Coleta" detail={preview.pickup.address} />
-            <ListRow title="Entrega" detail={preview.dropoff.address} divided />
+            <ListRow title="Entrega" detail={preview.dropoff.address} selectable divided />
             {preview.name === null ? null : (
               <ListRow title="Nome da carga" detail={preview.name} divided />
             )}
           </Card>
-          {notice === null ? null : <Notice message={notice} tone="error" />}
+          {notice === null ? null : (
+            <Notice title={notice.title} message={notice.message} tone="error" />
+          )}
           <View style={{ gap: spacing.sm }}>
             <Button
               label="Pegar esta carga"

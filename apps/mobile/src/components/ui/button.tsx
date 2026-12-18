@@ -27,7 +27,7 @@ export function buttonStyle(variant: ButtonVariant, state: { pressed: boolean; o
   const look = LOOKS[variant];
   return {
     ...continuousCorners,
-    minHeight: variant === "outline" ? TOUCH_TARGET - 2 : TOUCH_TARGET + 4,
+    minHeight: variant === "outline" ? TOUCH_TARGET : TOUCH_TARGET + 4,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

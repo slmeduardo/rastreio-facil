@@ -45,7 +45,7 @@ export type CodeInputProps = {
   error?: string;
 };
 
-/** The load code over the graphite of the AppBar, with the action beside it. */
+/** The load code over the graphite of the AppBar, with the action below the field. */
 export function CodeInput({
   value,
   onChangeText,
@@ -91,49 +91,45 @@ export function CodeInput({
       <Text style={[type.footnote, { color: colors.onChrome, fontWeight: "600" }]}>
         Código da carga
       </Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <TextInput
-          accessibilityLabel="Código da carga"
-          accessibilityHint={error}
-          value={shown}
-          selection={selection}
-          onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
-          onChangeText={handleChangeText}
-          onSubmitEditing={off ? undefined : onSubmit}
-          editable={!off}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          spellCheck={false}
-          autoComplete="off"
-          textContentType="none"
-          importantForAutofill="no"
-          returnKeyType="go"
-          style={[
-            type.route,
-            continuousCorners,
-            {
-              flex: 1,
-              minWidth: 0,
-              minHeight: 48,
-              paddingHorizontal: spacing.md - 4,
-              borderRadius: radius.md,
-              borderWidth: 1,
-              borderColor: error === undefined ? colors.fieldBorder : colors.signal,
-              backgroundColor: colors.fieldBackground,
-              color: colors.label,
-              fontWeight: "700",
-              letterSpacing: 1.2,
-            },
-          ]}
-        />
-        <Button
-          label={buttonLabel}
-          busy={busy}
-          busyLabel="Abrindo…"
-          disabled={disabled}
-          onPress={onSubmit}
-        />
-      </View>
+      <TextInput
+        accessibilityLabel="Código da carga"
+        accessibilityHint={error}
+        value={shown}
+        selection={selection}
+        onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
+        onChangeText={handleChangeText}
+        onSubmitEditing={off ? undefined : onSubmit}
+        editable={!off}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        spellCheck={false}
+        autoComplete="off"
+        textContentType="none"
+        importantForAutofill="no"
+        returnKeyType="go"
+        style={[
+          type.route,
+          continuousCorners,
+          {
+            minHeight: 48,
+            paddingHorizontal: spacing.md - 4,
+            borderRadius: radius.md,
+            borderWidth: 1,
+            borderColor: error === undefined ? colors.fieldBorder : colors.signal,
+            backgroundColor: colors.fieldBackground,
+            color: colors.label,
+            fontWeight: "700",
+            letterSpacing: 1.2,
+          },
+        ]}
+      />
+      <Button
+        label={buttonLabel}
+        busy={busy}
+        busyLabel="Abrindo…"
+        disabled={disabled}
+        onPress={onSubmit}
+      />
       <Text style={[type.footnote, { color: colors.onChromeMuted }]}>{CODE_NOTE}</Text>
       {error === undefined ? null : (
         <Text

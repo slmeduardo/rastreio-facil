@@ -26,6 +26,8 @@ const LOCAL_DATA_SOURCES: Record<string, readonly string[]> = {
 
 const EXCEPTIONS: Record<string, string> = {
   "features/auth/install-marker.ts": "install marker only: no account data",
+  "features/tracking/receipt-flow.ts":
+    "only deletes the camera's cached photo file; keeps nothing on the device",
 };
 
 /**

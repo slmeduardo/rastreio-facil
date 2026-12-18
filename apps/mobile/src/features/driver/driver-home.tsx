@@ -7,7 +7,7 @@ import {
   type Wallet,
 } from "@rastreio/shared";
 import { useScrollToTop } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, type ScrollViewInstance, Text, View } from "react-native";
 import type { ClientError } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -21,17 +21,19 @@ import { Notice } from "@/components/ui/notice";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
 import { useTrackingSync } from "@/features/tracking/tracking-panel";
+import { trackingStore } from "@/features/tracking/tracking-store";
 import { useApiQuery } from "@/hooks/use-api-query";
 import { type Submit, useSubmit } from "@/hooks/use-submit";
 import { colors, spacing, type } from "@/theme";
 import { ActiveLoad } from "./active-load";
 import {
-  codeActionErrorMessage,
+  type CodeNotice,
+  codeActionNotice,
   isActiveLoadConflict,
   isRateLimited,
   LoadPreview,
-  RATE_LIMITED_LATER_TEXT,
-  rateLimitedMessage,
+  RATE_LIMITED_NOTICE,
+  rateLimitedNotice,
 } from "./load-preview";
 import { LoadResult } from "./load-result";
 
@@ -46,15 +48,46 @@ type CodeAction = Submit<DriverLoadPreview | DriverActiveLoad>;
 /** The driver's Início: active load, preview of a code, or the code field, wallet and last result. */
 export function DriverHome() {
   const { state } = useAuth();
+  const userId = state.status === "signedIn" ? state.user.id : null;
   const { data, error, reload, replace } = useApiQuery(loadApi.getDriverLoad, pollWhileTracking);
   const wallet = useApiQuery(walletApi.getWallet);
   const tracking = useTrackingSync(data);
   const [code, setCode] = useState("");
   const [preview, setPreview] = useState<DriverLoadPreview | null>(null);
-  const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
+  const [rateLimitNotice, setRateLimitNotice] = useState<CodeNotice | null>(null);
+  const [offlineTracking, setOfflineTracking] = useState<{
+    userId: string;
+    active: boolean;
+  } | null>(null);
   const action = useSubmit<DriverLoadPreview | DriverActiveLoad>();
   const cancelPreview = useCallback(() => setPreview(null), []);
 
+  const needsOfflineCheck = data === null && error?.kind === "network" && userId !== null;
+  useEffect(() => {
+    if (!needsOfflineCheck || userId === null) {
+      return;
+    }
+    let active = true;
+    void trackingStore
+      .getActive()
+      .then((tracking) => {
+        if (active) {
+          setOfflineTracking({ userId, active: tracking !== null && tracking.userId === userId });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setOfflineTracking({ userId, active: false });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [needsOfflineCheck, userId]);
+
+  if (needsOfflineCheck && offlineTracking?.userId !== userId) {
+    return <Loading />;
+  }
   if (preview !== null) {
     return (
       <LoadPreview
@@ -64,9 +97,10 @@ export function DriverHome() {
         rateLimitNotice={rateLimitNotice}
         onRateLimitNotice={setRateLimitNotice}
         onCancel={cancelPreview}
-        onLinked={() => {
+        onLinked={(linked) => {
           setPreview(null);
           setCode("");
+          replace(linked);
           reload();
         }}
         onReload={reload}
@@ -95,6 +129,9 @@ export function DriverHome() {
       email={email}
       data={data}
       error={error}
+      offlineTracking={
+        needsOfflineCheck && offlineTracking?.userId === userId && offlineTracking.active
+      }
       reload={reload}
       reloadWallet={wallet.reload}
       wallet={wallet.data}
@@ -112,6 +149,7 @@ export function HomeWithoutLoad({
   email,
   data,
   error,
+  offlineTracking = false,
   reload,
   reloadWallet,
   wallet,
@@ -125,20 +163,41 @@ export function HomeWithoutLoad({
   email: string | null;
   data: DriverActiveLoad | null;
   error: ClientError | null;
+  /** Network failure with an active tracking for this account on the phone. */
+  offlineTracking?: boolean;
   reload(): void;
   reloadWallet(): void;
   wallet: Wallet | null;
   code: string;
   onChangeCode(code: string): void;
   action: CodeAction;
-  rateLimitNotice: string | null;
-  onRateLimitNotice(notice: string | null): void;
+  rateLimitNotice: CodeNotice | null;
+  onRateLimitNotice(notice: CodeNotice | null): void;
   onPreview(preview: DriverLoadPreview): void;
 }) {
   const { api, accountScope } = useAuth();
   const scrollRef = useRef<ScrollViewInstance>(null);
   useScrollToTop(scrollRef);
   const [fieldError, setFieldError] = useState<string>();
+
+  if (offlineTracking) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <AppBar title="Sua carga continua" />
+        <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}>
+          <Text style={[type.body, { color: colors.label }]}>
+            Sem internet agora. O rastreio segue neste celular e envia os pontos depois.
+          </Text>
+          <Button
+            label="Tentar de novo"
+            variant="secondary"
+            busyLabel="Carregando…"
+            onPress={reload}
+          />
+        </ScrollView>
+      </View>
+    );
+  }
 
   async function send(): Promise<void> {
     const parsed = loadCodeSchema.safeParse(code);
@@ -165,7 +224,7 @@ export function HomeWithoutLoad({
       return;
     }
     if (isRateLimited(result.error)) {
-      onRateLimitNotice(rateLimitedMessage(result.error, Date.now()));
+      onRateLimitNotice(rateLimitedNotice(result.error, Date.now()));
     }
     if (isActiveLoadConflict(result.error)) {
       reload();
@@ -173,12 +232,12 @@ export function HomeWithoutLoad({
   }
 
   const failedRequest = action.error;
-  const notice =
+  const notice: CodeNotice | null =
     failedRequest === null
       ? null
       : isRateLimited(failedRequest)
-        ? (rateLimitNotice ?? RATE_LIMITED_LATER_TEXT)
-        : codeActionErrorMessage(failedRequest);
+        ? (rateLimitNotice ?? RATE_LIMITED_NOTICE)
+        : codeActionNotice(failedRequest);
   const loadError = data === null && error !== null ? messageForSignedInAction(error) : null;
 
   return (
@@ -205,7 +264,9 @@ export function HomeWithoutLoad({
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}
       >
-        {notice === null ? null : <Notice message={notice} tone="error" />}
+        {notice === null ? null : (
+          <Notice title={notice.title} message={notice.message} tone="error" />
+        )}
         {loadError === null ? null : <Notice message={loadError} tone="error" />}
         {data === null && error === null ? <Loading /> : null}
         {data === null && error !== null ? (

@@ -15,7 +15,7 @@ import { TextField } from "@/components/text-field";
 import { Notice } from "@/components/ui/notice";
 import { useAuth } from "@/features/auth/auth-context";
 import { useSubmit } from "@/hooks/use-submit";
-import { colors, radius, spacing, type } from "@/theme";
+import { colors, radius, spacing, TOUCH_TARGET, type } from "@/theme";
 
 export const PIX_KEY_LABEL: Record<PixKeyType, string> = {
   cpf: "CPF",
@@ -42,7 +42,9 @@ export function PixKeyForm({ askCpf, onSaved }: { askCpf: boolean; onSaved(): vo
   async function send(): Promise<void> {
     const body = { password, cpf: askCpf ? cpf : undefined, pixKeyType, pixKey };
     if (!setPixKeyRequestSchema.safeParse(body).success) {
-      setInvalid("Confira o CPF, a chave Pix e a senha.");
+      setInvalid(
+        askCpf ? "Confira o CPF, a chave Pix e a senha." : "Confira a chave Pix e a senha.",
+      );
       return;
     }
     setInvalid(null);
@@ -96,7 +98,7 @@ export function PixKeyForm({ askCpf, onSaved }: { askCpf: boolean; onSaved(): vo
             aria-checked={option === pixKeyType}
             onPress={() => setPixKeyType(option)}
             style={{
-              minHeight: 44,
+              minHeight: TOUCH_TARGET,
               justifyContent: "center",
               paddingHorizontal: spacing.md,
               borderRadius: radius.md,

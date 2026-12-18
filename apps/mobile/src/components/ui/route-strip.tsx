@@ -59,7 +59,7 @@ export function routeBounds(
 }
 
 /**
- * The route drawn over graphite: pickup (white circle), dropoff (amber circle), the path already
+ * The route drawn over graphite: pickup (white circle), dropoff (amber square), the path already
  * done in amber and what is left dashed, with the truck when there is one. Decorative: it is the
  * web/test fallback and sits under the native map when the tiles cannot load.
  */
@@ -114,10 +114,12 @@ export function RouteStrip({ pickup, dropoff, truck, path = [], testID }: Driver
           stroke={colors.chrome}
           strokeWidth={2}
         />
-        <Circle
-          cx={dropoffPoint.x}
-          cy={dropoffPoint.y}
-          r={8}
+        <Rect
+          x={dropoffPoint.x - 8}
+          y={dropoffPoint.y - 8}
+          width={16}
+          height={16}
+          rx={2}
           fill={colors.signal}
           stroke={colors.chrome}
           strokeWidth={2}

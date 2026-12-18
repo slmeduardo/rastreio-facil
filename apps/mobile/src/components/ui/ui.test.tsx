@@ -31,10 +31,12 @@ describe("Button", () => {
 
   test("outline has no fill, for isolated destructive actions", async () => {
     await render(<Button label="Encerrar carga" variant="outline" />);
-    expect(screen.getByRole("button", { name: "Encerrar carga" })).toHaveStyle({
+    const button = screen.getByRole("button", { name: "Encerrar carga" });
+    expect(button).toHaveStyle({
       backgroundColor: "transparent",
       borderColor: palette.border,
     });
+    expect(StyleSheet.flatten(button.props.style as StyleProp<ViewStyle>)?.minHeight).toBe(48);
   });
 
   test("busy shows the busy label and blocks presses", async () => {

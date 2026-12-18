@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, elevation, radius, spacing, type } from "@/theme";
 import { Button } from "./button";
 
@@ -39,6 +40,7 @@ export function Dialog({
   onCancel,
   embedded = false,
 }: DialogProps) {
+  const insets = useSafeAreaInsets();
   const cancel = busy ? undefined : onCancel;
   const sheet = (
     <View style={{ flex: 1, justifyContent: "flex-end" }}>
@@ -50,32 +52,39 @@ export function Dialog({
       <View
         accessibilityViewIsModal
         style={{
+          maxHeight: "92%",
           backgroundColor: colors.background,
           borderTopLeftRadius: radius.sheet,
           borderTopRightRadius: radius.sheet,
-          paddingHorizontal: spacing.md,
-          paddingTop: spacing.lg,
-          paddingBottom: spacing.xl,
-          gap: spacing.md,
           ...elevation.panel,
         }}
       >
-        <Text accessibilityRole="header" style={[type.headline, { color: colors.label }]}>
-          {title}
-        </Text>
-        <Text style={[type.body, { color: colors.label }]}>{message}</Text>
-        {children}
-        <View style={{ gap: spacing.sm }}>
-          <Button
-            label={confirmLabel}
-            variant={destructive ? "danger" : "primary"}
-            busy={busy}
-            busyLabel={busyLabel}
-            disabled={confirmDisabled}
-            onPress={onConfirm}
-          />
-          <Button label={cancelLabel} variant="secondary" disabled={busy} onPress={onCancel} />
-        </View>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            paddingHorizontal: spacing.md,
+            paddingTop: spacing.lg,
+            paddingBottom: insets.bottom + spacing.xl,
+            gap: spacing.md,
+          }}
+        >
+          <Text accessibilityRole="header" style={[type.headline, { color: colors.label }]}>
+            {title}
+          </Text>
+          <Text style={[type.body, { color: colors.label }]}>{message}</Text>
+          {children}
+          <View style={{ gap: spacing.sm }}>
+            <Button
+              label={confirmLabel}
+              variant={destructive ? "danger" : "primary"}
+              busy={busy}
+              busyLabel={busyLabel}
+              disabled={confirmDisabled}
+              onPress={onConfirm}
+            />
+            <Button label={cancelLabel} variant="secondary" disabled={busy} onPress={onCancel} />
+          </View>
+        </ScrollView>
       </View>
     </View>
   );

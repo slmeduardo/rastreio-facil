@@ -202,4 +202,21 @@ describe("AC-05.10 — Saque de R$ 7", () => {
 
     expect(screen.getByText("Nada por aqui ainda.")).toBeOnTheScreen();
   });
+
+  it("AC-05.10 Trocar chave Pix opens the form and Cancelar returns to the saved key view", async () => {
+    await openWallet(WALLET);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Trocar chave Pix" }));
+    await flush();
+
+    expect(screen.getByLabelText("Chave Pix")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
+    await flush();
+
+    expect(screen.queryByLabelText("Chave Pix")).toBeNull();
+    expect(screen.getByText("Chave Pix")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Trocar chave Pix" })).toBeOnTheScreen();
+  });
 });

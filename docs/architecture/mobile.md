@@ -478,6 +478,13 @@ a cada 5 s enquanto aguarda o pagamento; "Simular pagamento" só com `__DEV__`.
 pede os blocos a um terceiro, que vê o IP, a origem do app e a região olhada; a política de uso
 desses blocos não garante serviço em produção. Provedor e aviso de privacidade `[A CONFIRMAR]`.
 
+## Mapa do motorista
+
+**Mapa do motorista** (só nativo): MapLibre nativo (`@maplibre/maplibre-react-native` 11.5.2) com
+blocos gratuitos do `tiles.openfreemap.org`, sem chave ([0057](../decisions/0057-maplibre-native-openfreemap.md)).
+O provedor vê o IP e a região olhada. Sem rede ou nos testes e na web, a rota desenhada em
+`RouteStrip` substitui o mapa. Exige build de desenvolvimento: não roda no Expo Go.
+
 ## Rastreio no celular
 
 **Rastreio no app** (0027, `features/tracking`): nada de localização antes do consentimento e do

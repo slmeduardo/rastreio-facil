@@ -11,7 +11,20 @@ import { ReceiptCamera } from "./receipt-camera";
 
 const mockTakePictureAsync = jest.fn();
 const mockRequestPermission = jest.fn();
+const mockFileDelete = jest.fn();
 const mockPermission: { granted: boolean } = { granted: true };
+
+jest.mock("expo-file-system", () => ({
+  File: class {
+    uri: string;
+    constructor(uri: string) {
+      this.uri = uri;
+    }
+    delete(): void {
+      mockFileDelete(this.uri);
+    }
+  },
+}));
 
 jest.mock("expo-camera", () => {
   const React = jest.requireActual<typeof import("react")>("react");
@@ -88,6 +101,7 @@ function makeFlow(overrides: Partial<ReceiptFlow> = {}): ReceiptFlow {
     busy: false,
     opening: false,
     problem: null,
+    stillQueued: false,
     openCamera: jest.fn(async () => {}),
     closeCamera: jest.fn(),
     takePhoto: jest.fn(async () => {}),
@@ -97,10 +111,13 @@ function makeFlow(overrides: Partial<ReceiptFlow> = {}): ReceiptFlow {
   return { ...base, ...overrides };
 }
 
-async function renderCamera(flow: ReceiptFlow): Promise<void> {
+async function renderCamera(
+  flow: ReceiptFlow,
+  distanceToDropoff: number | null = null,
+): Promise<void> {
   await render(
     <SafeAreaProvider initialMetrics={METRICS}>
-      <ReceiptCamera flow={flow} />
+      <ReceiptCamera flow={flow} distanceToDropoff={distanceToDropoff} />
     </SafeAreaProvider>,
   );
 }
@@ -111,7 +128,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPermission.granted = true;
   mockRequestPermission.mockResolvedValue({ granted: true });
-  mockTakePictureAsync.mockResolvedValue({ base64: "/9j/" });
+  mockFileDelete.mockClear();
+  mockTakePictureAsync.mockResolvedValue({ base64: "/9j/", uri: "file:///cache/photo.jpg" });
   mockCurrentPosition.mockResolvedValue({ lat: -23.9, lng: -46.3, isMocked: false });
   mockUploadPending.mockResolvedValue("sent");
   mockStoredReceipt = null;
@@ -173,6 +191,28 @@ describe("AC-05.8 — Canhoto", () => {
     expect(clearProblem).toHaveBeenCalledTimes(1);
   });
 
+  it("locks the idle receipt state when the known distance is over 2 km, with no primary button", async () => {
+    await renderCamera(makeFlow(), 2500);
+
+    expect(screen.getByText("A foto precisa ser tirada a até 2 km do destino.")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
+  });
+
+  it("gps problem explains the missing position and Tentar de novo clears it", async () => {
+    const clearProblem = jest.fn();
+    await renderCamera(makeFlow({ problem: "gps", clearProblem }));
+
+    expect(screen.getByRole("header", { name: "Sem localização agora" })).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "Não conseguimos saber onde você está. Vá para um lugar aberto e tente de novo.",
+      ),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(clearProblem).toHaveBeenCalledTimes(1);
+  });
+
   it("no_permission explains the settings, Abrir ajustes opens them and Voltar exists", async () => {
     const clearProblem = jest.fn();
     await renderCamera(makeFlow({ problem: "no_permission", clearProblem }));
@@ -219,6 +259,14 @@ describe("AC-05.8 — Canhoto", () => {
 
     await fireEvent.press(screen.getByRole("button", { name: "Enviar agora" }));
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("queued still shows the photo and the warning when the send kept it queued", async () => {
+    const takenAt = new Date(2026, 11, 18, 14, 5).toISOString();
+    await renderCamera(makeFlow({ queuedAt: takenAt, stillQueued: true }));
+
+    expect(screen.getByText("Ainda sem internet. O canhoto continua salvo.")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Enviar agora" })).toBeOnTheScreen();
   });
 });
 
@@ -296,6 +344,7 @@ describe("AC-05.8 — useReceipt distance check and queued photo time", () => {
     await settle();
 
     const takenAt = photoTime.toISOString();
+    expect(mockFileDelete).toHaveBeenCalledWith("file:///cache/photo.jpg");
     expect(mockSetReceipt).toHaveBeenCalledTimes(1);
     expect(mockSetReceipt).toHaveBeenCalledWith(LOAD_ID, {
       ...NEAR_POSITION,
@@ -307,5 +356,49 @@ describe("AC-05.8 — useReceipt distance check and queued photo time", () => {
     ).toBeOnTheScreen();
     expect(mockUploadPending).toHaveBeenCalledTimes(1);
     expect(onSent).not.toHaveBeenCalled();
+  });
+
+  it("shows the gps problem when the position cannot be read at photo time", async () => {
+    jest.useFakeTimers();
+    mockCurrentPosition.mockRejectedValueOnce(new Error("no location"));
+    const { onSent } = await renderHarness(LOAD);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Fotografar canhoto" }));
+    await settle();
+    await fireEvent.press(screen.getByRole("button", { name: "Tirar foto e enviar" }));
+    await settle();
+    await settle();
+
+    expect(screen.getByRole("header", { name: "Sem localização agora" })).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "Não conseguimos saber onde você está. Vá para um lugar aberto e tente de novo.",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeOnTheScreen();
+    expect(mockFileDelete).toHaveBeenCalledWith("file:///cache/photo.jpg");
+    expect(mockSetReceipt).not.toHaveBeenCalled();
+    expect(mockUploadPending).not.toHaveBeenCalled();
+    expect(onSent).not.toHaveBeenCalled();
+  });
+
+  it("Enviar agora says the photo is still queued when it could not be sent", async () => {
+    jest.useFakeTimers();
+    mockStoredReceipt = {
+      ...NEAR_POSITION,
+      takenAt: new Date(2026, 11, 18, 14, 5, 0).toISOString(),
+      photoBase64: "/9j/",
+    };
+    mockUploadPending.mockResolvedValueOnce("kept");
+    await renderHarness(LOAD);
+    await settle();
+
+    expect(screen.getByRole("header", { name: "Canhoto salvo no celular" })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Enviar agora" }));
+    await settle();
+    await settle();
+
+    expect(screen.getByText("Ainda sem internet. O canhoto continua salvo.")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Enviar agora" })).toBeOnTheScreen();
   });
 });

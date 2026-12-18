@@ -1,12 +1,13 @@
 import { type DriverLoad, distanceMeters, RECEIPT_MAX_BYTES, RULES } from "@rastreio/shared";
 import { type CameraView, useCameraPermissions } from "expo-camera";
+import { File } from "expo-file-system";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/features/auth/auth-context";
 import { currentPosition } from "./location-updates";
 import { trackingStore } from "./tracking-store";
 import { uploadPending } from "./upload-queue";
 
-export type ReceiptProblem = "too_far" | "no_permission" | "refused" | "failed";
+export type ReceiptProblem = "too_far" | "no_permission" | "refused" | "failed" | "gps";
 
 export type ReceiptFlow = {
   cameraRef: RefObject<CameraView | null>;
@@ -15,12 +16,25 @@ export type ReceiptFlow = {
   busy: boolean;
   opening: boolean;
   problem: ReceiptProblem | null;
+  /** The last "Enviar agora" kept the photo queued (still without internet). */
+  stillQueued: boolean;
   openCamera(): Promise<void>;
   closeCamera(): void;
   takePhoto(): Promise<void>;
   send(): Promise<void>;
   clearProblem(): void;
 };
+
+function deleteCachedPhoto(uri: string | undefined): void {
+  if (uri === undefined) {
+    return;
+  }
+  try {
+    new File(uri).delete();
+  } catch {
+    // Best effort: never log a file path.
+  }
+}
 
 /** Native only: permission, photo, distance check, queue and upload of the delivery receipt. */
 export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
@@ -32,6 +46,7 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
   const [problem, setProblem] = useState<ReceiptProblem | null>(null);
+  const [stillQueued, setStillQueued] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -60,6 +75,7 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
       return;
     }
     setBusy(true);
+    setStillQueued(false);
     // A run already past the points may not carry this photo: it stays for the next one.
     const result = await uploadPending(api, scope).catch(() => "kept" as const);
     setBusy(false);
@@ -69,6 +85,8 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
       // Refused, now or by a background run.
       setQueuedAt(null);
       setProblem("refused");
+    } else {
+      setStillQueued(true);
     }
   }
 
@@ -102,12 +120,20 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
       const picture = await cameraRef.current?.takePictureAsync({ base64: true, quality: 0.4 });
       const takenAt = new Date().toISOString();
       const photoBase64 = picture?.base64;
+      deleteCachedPhoto(picture?.uri);
       if (!photoBase64 || photoBase64.length > Math.ceil(RECEIPT_MAX_BYTES / 3) * 4) {
         setCameraOpen(false);
         setProblem("failed");
         return;
       }
-      const position = await currentPosition();
+      let position: { lat: number; lng: number; isMocked: boolean };
+      try {
+        position = await currentPosition();
+      } catch {
+        setCameraOpen(false);
+        setProblem("gps");
+        return;
+      }
       if (distanceMeters(position, load.dropoff) > RULES.RECEIPT_MAX_DISTANCE_METERS) {
         setCameraOpen(false);
         setProblem("too_far");
@@ -133,6 +159,7 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
     busy,
     opening,
     problem,
+    stillQueued,
     openCamera,
     closeCamera,
     takePhoto,

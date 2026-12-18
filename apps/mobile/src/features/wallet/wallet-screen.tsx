@@ -215,13 +215,16 @@ function WalletContent({
             <Button label="Trocar chave Pix" variant="secondary" onPress={() => onEditKey(true)} />
           ) : null}
           {editingKey ? (
-            <PixKeyForm
-              askCpf={false}
-              onSaved={() => {
-                onEditKey(false);
-                reload();
-              }}
-            />
+            <View style={{ gap: spacing.sm }}>
+              <PixKeyForm
+                askCpf={false}
+                onSaved={() => {
+                  onEditKey(false);
+                  reload();
+                }}
+              />
+              <Button label="Cancelar" variant="secondary" onPress={() => onEditKey(false)} />
+            </View>
           ) : null}
         </View>
       )}

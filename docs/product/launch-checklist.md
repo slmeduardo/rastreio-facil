@@ -13,6 +13,7 @@ completa do deploy está em [Pré-requisitos do primeiro deploy](#6-pré-requisi
 - [ ] Provedor de busca de endereço (custo, qualidade no Brasil, permissão de guardar coordenadas).
 - [ ] Provedor de e-mail, armazenamento privado das fotos de canhoto e hospedagem.
 - [ ] Uso dos mapas do OpenStreetMap em produção (política de uso dos tiles) ou outro provedor.
+- [ ] Citar o OpenFreeMap (blocos do mapa no app do motorista) no texto de privacidade: o serviço vê o IP e a região olhada.
 
 ## 2. Jurídico e contábil (antes de receber dinheiro real)
 
@@ -86,7 +87,7 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
 - [ ] `TRUST_PROXY` com os IPs/CIDRs do proxy real ou `loopback`/`linklocal`/`uniquelocal` (nunca número,
       `true` nem CIDR mais largo que /8 ou /7; a API recusa). **Verificado no deploy real:** um login
       errado feito pelo proxy grava a linha `login_ip` com `throttleKeyHash(segredo, "login_ip", <IP
-    público de quem testou>)`, e não com a do IP do proxy.
+  público de quem testou>)`, e não com a do IP do proxy.
 - [ ] `THROTTLE_KEY_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -base64 32`), guardado
       como segredo do provedor, nunca no repositório.
 - [ ] **Log do Postgres sem dado pessoal:** `log_error_verbosity = terse` (tira o
@@ -109,10 +110,10 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       prazos do inventário da exclusão de conta ([auth.md](../architecture/auth.md#exclusão-de-conta)).
 - [ ] **CSP e `Referrer-Policy` do site** (headers do servidor estático; o token da sessão fica no
       `localStorage`, plano 0009, Em aberto 3, `[A CONFIRMAR]`): `Content-Security-Policy: default-src
-    'self'; script-src 'self'; connect-src 'self' <API_ORIGIN>; img-src 'self' data:; style-src 'self'
-    'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
+  'self'; script-src 'self'; connect-src 'self' <API_ORIGIN>; img-src 'self' data:; style-src 'self'
+  'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
       (`'unsafe-inline'` em estilos porque o `react-native-web` injeta `<style>`) e `Referrer-Policy:
-    no-referrer`, validados com `npx expo export -p web` (plano 0014, Testes manuais 4). Nenhum script de terceiros no
+  no-referrer`, validados com `npx expo export -p web` (plano 0014, Testes manuais 4). Nenhum script de terceiros no
       site; o primeiro que entrar reabre a decisão do cookie `HttpOnly`.
 - [ ] `SUPPORT_EMAIL` com uma caixa **monitorada** (a API não sobe em produção sem ele): é o endereço
       que o aviso de exclusão de conta dá a quem não pediu a exclusão (plano 0008).

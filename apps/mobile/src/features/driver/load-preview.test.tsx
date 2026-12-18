@@ -79,6 +79,24 @@ describe("AC-05.2 — Prévia não vincula", () => {
     expect(http.callsTo("POST /driver/load")).toHaveLength(0);
   });
 
+  it("AC-05.2 Pegar esta carga adopts the linked load before the background reload answers", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", ok(NONE), "hold");
+    http.script("GET /driver/wallet", ok(WALLET));
+    http.script("POST /driver/load/preview", ok(PREVIEW));
+    http.script("POST /driver/load", ok(LINKED));
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    await fireEvent.changeText(screen.getByLabelText("Código da carga"), "abcd-efgh-2345");
+    await fireEvent.press(screen.getByRole("button", { name: "Ver carga" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Pegar esta carga" }));
+    await flush();
+
+    expect(screen.getByText("Carga vinculada")).toBeOnTheScreen();
+    expect(http.callsTo("GET /driver/load")).toHaveLength(2);
+  });
+
   it("AC-05.2 Pegar esta carga posts the code, reloads the linked load and restores the tabs", async () => {
     const { store, http } = createTestStore({ session: DRIVER_SESSION });
     http.script("GET /driver/load", ok(NONE), ok(LINKED));

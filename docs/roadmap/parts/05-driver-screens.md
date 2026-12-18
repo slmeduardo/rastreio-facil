@@ -148,7 +148,7 @@ closedBy?: "receipt" | "shipper";      // só em completed
 | Confirmada          | O embarcador confirmou a entrega · R$ 7,00 seu prêmio                                                                                                                     |
 | Interrompida        | Viagem interrompida · R$ 0 nesta carga · Você já pode pegar outra carga.                                                                                                  |
 | Não comprovada      | **Entrega não comprovada** · O canhoto não chegou a tempo. Você já pode pegar outra carga.                                                                                |
-| Liberado            | Você saiu desta carga · O embarcador trocou de motorista. O código que você usou não vale mais.                                                                           |
+| Liberado            | Você saiu desta carga · O código que você usou não vale mais. Você já pode pegar outra carga.                                                                             |
 | Cancelada           | **Carga cancelada** · O embarcador cancelou esta carga. Você já pode pegar outra.                                                                                         |
 | Carteira            | Disponível para saque · {R$ x} em espera · libera {dd/mm} · Saque mínimo de R$ 7,00                                                                                       |
 | Saque               | Sacar {valor}? · Saque · Taxa do Pix · Você recebe                                                                                                                        |
@@ -250,16 +250,17 @@ Cada etapa termina com `pnpm check` verde e um commit. Código pelo OpenCode, re
 
 ## Riscos e em aberto
 
-| Risco ou pergunta                                                                                                                 | Padrão se ninguém responder                                                           |
-| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Partes 03, 04 e 05 andam juntas e todas mexem em `shared/load.ts`                                                                 | Mudanças só aditivas; quem entra depois faz rebase                                    |
-| A parte 14 pode mudar `lastResult` de novo                                                                                        | Ela só remove `low_coverage`; a tela já trata a ausência                              |
-| A prévia abre uma porta para adivinhar códigos                                                                                    | Mesmo limite de tentativas do vínculo, testado                                        |
-| Parte 07 mexe em `features/tracking`                                                                                              | Aqui só se move a tela para `features/driver`; a lógica fica                          |
-| Câmera, abas e permissão só se conferem em aparelho                                                                               | Testes e navegador; o dono confere no iPhone e no Samsung antes do merge              |
-| Interromper com o canhoto ainda na fila do celular tira o prêmio de uma entrega real                                              | A tela não oferece "Interromper" enquanto houver canhoto na fila (etapa 3, com teste) |
-| O embarcador ainda não vê que a viagem foi interrompida (0053)                                                                    | A API guarda `interrupted_at`; mostrar no site fica com a parte 04 ou a 14            |
-| O resultado `released` mostra o endereço atual da carga; com a correção de endereços da parte 06, o motorista antigo veria o novo | A parte 06 congela ou omite o endereço desse resultado                                |
+| Risco ou pergunta                                                                                                                                       | Padrão se ninguém responder                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Partes 03, 04 e 05 andam juntas e todas mexem em `shared/load.ts`                                                                                       | Mudanças só aditivas; quem entra depois faz rebase                                    |
+| A parte 14 pode mudar `lastResult` de novo                                                                                                              | Ela só remove `low_coverage`; a tela já trata a ausência                              |
+| A prévia abre uma porta para adivinhar códigos                                                                                                          | Mesmo limite de tentativas do vínculo, testado                                        |
+| Parte 07 mexe em `features/tracking`                                                                                                                    | Aqui só se move a tela para `features/driver`; a lógica fica                          |
+| Câmera, abas e permissão só se conferem em aparelho                                                                                                     | Testes e navegador; o dono confere no iPhone e no Samsung antes do merge              |
+| Interromper com o canhoto ainda na fila do celular tira o prêmio de uma entrega real                                                                    | A tela não oferece "Interromper" enquanto houver canhoto na fila (etapa 3, com teste) |
+| O embarcador ainda não vê que a viagem foi interrompida (0053)                                                                                          | A API guarda `interrupted_at`; mostrar no site fica com a parte 04 ou a 14            |
+| O resultado `released` mostra o endereço atual da entrega; quando a edição de endereço (regra 5.4) existir, um motorista liberado veria o endereço novo | Guardar o endereço do momento da liberação ou omiti-lo, na parte que trouxer a edição |
+| Ao abrir o app sem internet, a carga vem de `tracking.db` só se o rastreio estiver ativo; uma carga só vinculada some até voltar a rede                 | Parte 07 (cache da carga no aparelho)                                                 |
 
 ## Decisões tomadas na execução
 

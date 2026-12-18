@@ -173,4 +173,23 @@ describe("AC-05.5 — Permissão negada", () => {
     expect(mockStartTracking.mock.calls[1]?.[2]).toBe(LOAD_ID);
     expect(http.callsTo(TRACKING_ROUTE)).toHaveLength(0);
   });
+
+  it("AC-05.5 Já permiti says the location is still not allowed when permission is still denied", async () => {
+    mockStartTracking.mockResolvedValue({ kind: "permission" });
+    await openLinked();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Iniciar rastreio agora" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Continuar" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Permitir e iniciar" }));
+    await flush();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Já permiti" }));
+    await flush();
+    await flush();
+
+    expect(screen.getByText("A localização ainda não está permitida.")).toBeOnTheScreen();
+    expect(screen.getByText("Localização não permitida")).toBeOnTheScreen();
+  });
 });

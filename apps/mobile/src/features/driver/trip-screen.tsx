@@ -1,4 +1,4 @@
-import type { DriverActiveLoad, DriverLoad } from "@rastreio/shared";
+import { type DriverActiveLoad, type DriverLoad, distanceMeters } from "@rastreio/shared";
 import { useEffect, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -11,7 +11,7 @@ import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
-import { currentPosition } from "@/features/tracking/location-updates";
+import { currentPosition, hasLocationPermission } from "@/features/tracking/location-updates";
 import type { ReceiptFlow } from "@/features/tracking/receipt-flow";
 import { useReceipt } from "@/features/tracking/receipt-flow";
 import type { TrackingState } from "@/features/tracking/tracking-control";
@@ -53,6 +53,8 @@ export type TripScreenViewProps = {
   onCancelInterrupt(): void;
   onStartTracking(): void;
   onRecheck(): void;
+  /** "Já permiti" was pressed and the location permission is still denied. */
+  recheckMessage?: string | null;
   /** Dev gallery frames only: draws the interrupt dialog inside the parent instead of a modal. */
   embeddedDialog?: boolean;
 };
@@ -73,15 +75,18 @@ export function TripScreenView({
   onCancelInterrupt,
   onStartTracking,
   onRecheck,
+  recheckMessage = null,
   embeddedDialog = false,
 }: TripScreenViewProps) {
   const showTotem = trackingState === "checking" || trackingState === "on";
+  const distanceToDropoff = position === null ? null : distanceMeters(position, load.dropoff);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <AppBar
         title="Entrega"
         subtitle={load.dropoff.address}
+        subtitleWraps
         trailing={
           <Text style={[type.listNumber, { color: colors.signal, fontVariant: ["tabular-nums"] }]}>
             {numbers.remaining ?? "—"}
@@ -95,11 +100,11 @@ export function TripScreenView({
           truck={position === null ? null : { lat: position.lat, lng: position.lng }}
         />
         <Panel
-          maxHeight="72%"
+          maxHeight="55%"
           header={
             showTotem ? (
               <Totem
-                title="Rastreio ligado"
+                title={trackingState === "checking" ? "Verificando o rastreio…" : "Rastreio ligado"}
                 aside={numbers.positionAt === null ? undefined : `posição de ${numbers.positionAt}`}
                 items={[
                   {
@@ -128,6 +133,7 @@ export function TripScreenView({
           {trackingState === "blocked" ? (
             <>
               <Notice message={PERMISSION_DENIED_TEXT} tone="error" />
+              {recheckMessage === null ? null : <Notice message={recheckMessage} tone="error" />}
               <View style={{ gap: spacing.sm }}>
                 <Button
                   label="Abrir ajustes"
@@ -138,7 +144,9 @@ export function TripScreenView({
               </View>
             </>
           ) : null}
-          {trackingState === "on" ? <ReceiptCamera flow={receipt} /> : null}
+          {trackingState === "on" ? (
+            <ReceiptCamera flow={receipt} distanceToDropoff={distanceToDropoff} />
+          ) : null}
           {hasReceipt || receipt.queuedAt !== null || receipt.busy ? null : (
             <View
               style={{
@@ -184,6 +192,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
   const [confirming, setConfirming] = useState(false);
   const [consenting, setConsenting] = useState(false);
   const interrupting = useSubmit<DriverActiveLoad>();
+  const [recheckMessage, setRecheckMessage] = useState<string | null>(null);
   const receipt = useReceipt(load, reload);
 
   useEffect(() => {
@@ -206,6 +215,9 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
       } catch {
         // Keep the last count.
       }
+      if (trackingState !== "on") {
+        return;
+      }
       try {
         const current = await currentPosition();
         if (active) {
@@ -221,7 +233,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
       active = false;
       clearInterval(timer);
     };
-  }, [load.id]);
+  }, [load.id, trackingState]);
 
   const numbers = tripNumbers({ position, dropoff: load.dropoff, queued });
 
@@ -279,8 +291,25 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
   const message =
     interrupting.error === null ? INTERRUPT_MESSAGE : messageForSignedInAction(interrupting.error);
 
+  async function recheckPermission(): Promise<void> {
+    setRecheckMessage(null);
+    onRecheck();
+    try {
+      if (!(await hasLocationPermission())) {
+        setRecheckMessage("A localização ainda não está permitida.");
+      }
+    } catch {
+      setRecheckMessage("A localização ainda não está permitida.");
+    }
+  }
+
   if (receipt.cameraOpen && trackingState === "on") {
-    return <ReceiptCamera flow={receipt} />;
+    return (
+      <ReceiptCamera
+        flow={receipt}
+        distanceToDropoff={position === null ? null : distanceMeters(position, load.dropoff)}
+      />
+    );
   }
   if (consenting) {
     return (
@@ -313,7 +342,8 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
         interrupting.clearError();
       }}
       onStartTracking={() => setConsenting(true)}
-      onRecheck={onRecheck}
+      onRecheck={() => void recheckPermission()}
+      recheckMessage={recheckMessage}
     />
   );
 }
