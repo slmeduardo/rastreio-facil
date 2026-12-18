@@ -1,6 +1,6 @@
 # 0042 — Exclusão de conta com saldo
 
-- **Status:** proposta
+- **Status:** aceita
 - **Data:** 2026-11-18
 - **Origem:** [business-rules.md](../product/business-rules.md) §15, item 9
 
@@ -15,3 +15,5 @@ Sacar antes ou aceitar perder o saldo, conforme os termos.
 ## Consequências
 
 O código já exige o aceite (`acknowledgeBalanceLoss`). Depende da revisão jurídica.
+
+Confirmada pelo dono em 2026-12-17, na revisão do fluxo.

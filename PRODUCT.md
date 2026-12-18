@@ -22,8 +22,8 @@ do celular e desktop, só com as telas que existem na web).
 ## Product Purpose
 
 Rastrear uma carga do início ao fim sem contrato, sem rastreador instalado e sem burocracia
-(REGRAS 1 e 2). O embarcador paga R$ 15 por carga via Pix; o motorista que concluir com canhoto e
-rastreio mínimo de 70% recebe R$ 7 (REGRAS 4, 7 e 8). Sucesso: o embarcador para de perguntar
+(REGRAS 1 e 2). O embarcador paga R$ 15 por carga via Pix; o motorista recebe
+R$ 7 quando a carga chega, com o canhoto ou a confirmação do embarcador (REGRAS 4 e 8). Sucesso: o embarcador para de perguntar
 "onde você está?" e recebe a entrega comprovada no mesmo dia.
 
 ## Positioning
@@ -70,7 +70,7 @@ só em frota própria).
 
 ## Product Principles
 
-1. **Simples para começar:** só e-mail e senha, nada de CNPJ ou contrato.
+1. **Simples para começar:** só nome, e-mail e senha, nada de CNPJ ou contrato.
 2. **Transparência antes de agir:** valor, taxas e o que se ganha ou perde aparecem antes do toque.
 3. **O dinheiro de cada carga tem um destino só,** e a interface sempre mostra qual.
 4. **Calma, não alarme:** sem sinal é normal na estrada e nunca é tratado como falha.

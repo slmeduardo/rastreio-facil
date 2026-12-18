@@ -1,6 +1,6 @@
 # 0023 — Saque mínimo de R$ 14 e carência de 7 dias
 
-- **Status:** aceita
+- **Status:** substituída por [0049](0049-withdrawal-minimum-seven.md)
 - **Data:** 2026-12-10
 - **Origem:** [business-rules.md](../product/business-rules.md) §4.5 e §15, itens 3 e 4
 

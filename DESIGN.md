@@ -78,8 +78,8 @@ do totem e o número principal de cada carga na lista. Algarismos sempre tabular
 
 ### Hierarchy
 
-- **Totem** (Archivo Narrow 700, 38 px no desktop, 32 pt no celular): km restantes, previsão,
-  cobertura.
+- **Totem** (Archivo Narrow 700, 38 px no desktop, 32 pt no celular): km aproximados que
+  faltam e cobertura. Sem previsão de chegada na primeira versão.
 - **Número da lista** (Archivo Narrow 700, 30 px): o número principal de cada carga, à direita.
 - **Título** (sistema 800, 24 px): "Cargas ativas" e títulos de tela.
 - **Rota** (sistema 700, 17 px; 20 px no painel): "Campinas → Ribeirão Preto".

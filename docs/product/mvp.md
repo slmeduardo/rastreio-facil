@@ -8,16 +8,16 @@ O andamento está no [ROADMAP](../roadmap/ROADMAP.md).
 Validar, com cargas e dinheiro reais, as duas apostas do negócio:
 
 1. **Embarcador paga R$ 15 por carga** para ver o rastreio, sem cadastro burocrático.
-2. **Motorista aceita ser rastreado por R$ 7** e conclui a carga com qualidade (risco 6 da seção 14).
+2. **Motorista aceita ser rastreado por R$ 7** e conclui a carga (risco 6 da seção 14).
 
 O MVP é o **menor ciclo completo da regra 9**: criar e pagar → código → colar → rastrear (inclusive
-offline) → canhoto → cobertura → R$ 7 ao motorista → saque. Tudo o que não for necessário para esse
+offline) → canhoto → R$ 7 ao motorista → saque. Tudo o que não for necessário para esse
 ciclo, ou para entrar nas lojas, fica para depois.
 
 ## Critério de sucesso (proposta)
 
 - **Funciona:** 20 cargas reais de ponta a ponta, com pelo menos 5 embarcadores e 10 motoristas.
-- **Motorista topa:** pelo menos 60 % das cargas vinculadas terminam "concluída com qualidade".
+- **Motorista topa:** pelo menos 60 % das cargas vinculadas terminam "concluída".
 - **Embarcador volta:** pelo menos 3 embarcadores criam uma segunda carga.
 - **Dinheiro fecha:** em toda carga, a soma dos destinos é exatamente R$ 15 (conferido por consulta).
 
@@ -25,14 +25,14 @@ ciclo, ou para entrar nas lojas, fica para depois.
 
 | #   | Bloco                    | O que entra                                                                                                                                                         | Regras             |
 | --- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| 1   | Contas                   | Cadastro e login com e-mail e senha, um papel por conta, recuperação de senha, **excluir conta** (exigência das lojas), limite de tentativas de login               | 3, 11              |
+| 1   | Contas                   | Cadastro com nome, e-mail e senha, login, um papel por conta, recuperação de senha, **excluir conta** (exigência das lojas), limite de tentativas de login          | 3, 11              |
 | 2   | Criar e pagar carga      | Coleta e entrega por busca de endereço, preço com a taxa antes de pagar, Pix com validade de 30 min, webhook do provedor, pagar com crédito                         | 4.1, 4.2, 4.3, 5.1 |
 | 3   | Código e vínculo         | Código de 12 caracteres liberado após o pagamento, copiar/compartilhar no WhatsApp, colar no app, 1 carga ativa por motorista, bloqueio por códigos errados         | 5.2, 5.3           |
 | 4   | Cancelar                 | Embarcador cancela antes do rastreio → R$ 15 de crédito                                                                                                             | 5.5                |
 | 5   | Consentimento e rastreio | Tela de consentimento, área de 500 m na coleta que liga o rastreio sozinha, botão "Iniciar rastreio agora", gravação em segundo plano, fila offline, envio em lotes | 6.1, 6.2, 6.3      |
 | 6   | Mapa do embarcador       | Mapa da carga com a rota e as mensagens calmas ("Parado desde…", "Aguardando sinal…"); só daquela carga e só durante o rastreio                                     | 6.2, 6.3           |
 | 7   | Canhoto                  | Foto a até 2 km do destino, funciona offline, envia os pontos pendentes antes; embarcador pode "Encerrar carga" durante o rastreio                                  | 6.4                |
-| 8   | Fechamento               | Cálculo da cobertura (70 %, paradas, 30 min sem GPS, horário de gravação) e os 5 desfechos da seção 8, decididos uma única vez                                      | 7, 8               |
+| 8   | Fechamento               | Os 4 desfechos da seção 8, decididos uma única vez; cobertura calculada só como informação; motorista pode interromper a viagem                                     | 7, 8               |
 | 9   | Carteira e saque         | Disponível / "A receber se concluir" / histórico, saque por Pix com e-mail verificado e CPF, mínimo e carência, valor volta se o envio falhar                       | 4.4, 4.5           |
 | 10  | Rotinas                  | Expirar Pix (30 min), código sem uso (30 dias), entrega não comprovada (96 h) e apagar pontos brutos (90 dias)                                                      | 4.2, 5.2, 6.3, 6.4 |
 | 11  | Termos e privacidade     | Termos e política de privacidade aceitos no cadastro, com a tabela dos R$ 15 e os dados coletados                                                                   | 13                 |

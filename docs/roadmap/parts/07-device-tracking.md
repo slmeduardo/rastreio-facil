@@ -16,21 +16,22 @@ Substitui o [rascunho 0037](../../archive/plans/0037-auto-start.md), do início 
 
 Aprovadas pelo dono em 2026-12-17.
 
-| Tema                | Decisão                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Execução            | Guardada para o futuro: só quando o dono pedir. Aí, as etapas 1 a 3 podem vir antes das telas; as outras, depois da parte 06               |
-| Custo               | Só bibliotecas gratuitas: `expo-location`, já em uso ([0020](../../decisions/0020-expo-location-tracking.md))                              |
-| Dependências novas  | `expo-notifications`, `expo-background-task` e `expo-battery`                                                                              |
-| Cadência            | 1 ponto a cada 5 min em movimento e a cada 10 min parado, escolhido pelo app ([0046](../../decisions/0046-tracking-cadence.md))            |
-| Regra 7             | O tempo em movimento é limitado pela distância, a 20 km/h ([0047](../../decisions/0047-moving-time-from-distance.md))                      |
-| Prazo do rastreio   | 7 dias, em vez de 96 h ([0048](../../decisions/0048-seven-day-tracking-limit.md))                                                          |
-| Offline             | Gravar primeiro, enviar depois. Vale a hora do celular; sem internet nunca é falha ([0022](../../decisions/0022-offline-first-closing.md)) |
-| Início sem internet | A API aceita a hora informada pelo celular, entre o vínculo do motorista e agora                                                           |
-| Rastreio parado     | Notificação local, sem servidor: 45 min sem posição em movimento, 12 h parado                                                              |
-| Guia de bateria     | Fica nesta parte, porque só dá para conferir em aparelho; a parte 05 reserva o lugar na tela                                               |
-| Destino             | "Entregou? Envie o canhoto" sai da posição já recebida, sem outra área armada                                                              |
-| Se o app morrer     | A volta automática é melhor esforço; a garantia é o aviso "O rastreio parou"                                                               |
-| Aparelhos de teste  | iPhone e Samsung, do dono                                                                                                                  |
+| Tema                | Decisão                                                                                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Execução            | Guardada para o futuro: só quando o dono pedir. Aí, as etapas 1 a 3 podem vir antes das telas; as outras, depois da parte 06                 |
+| Custo               | Só bibliotecas gratuitas: `expo-location`, já em uso ([0020](../../decisions/0020-expo-location-tracking.md))                                |
+| Dependências novas  | `expo-notifications`, `expo-background-task` e `expo-battery`                                                                                |
+| Cadência            | 1 ponto a cada 5 min em movimento e a cada 10 min parado, escolhido pelo app ([0046](../../decisions/0046-tracking-cadence.md))              |
+| Regra 7             | O tempo em movimento é limitado pela distância, a 20 km/h ([0047](../../decisions/0047-moving-time-from-distance.md))                        |
+| Prêmio              | Não depende mais da cobertura ([0050](../../decisions/0050-pay-on-arrival.md)): a regra 7 só corrige o número mostrado                       |
+| Prazo do rastreio   | 7 dias, em vez de 96 h ([0048](../../decisions/0048-seven-day-tracking-limit.md))                                                            |
+| Offline             | Gravar primeiro, enviar depois. Vale a hora do celular; sem internet nunca é falha ([regra 6.2](../../product/business-rules.md#62-durante)) |
+| Início sem internet | A API aceita a hora informada pelo celular, entre o vínculo do motorista e agora                                                             |
+| Rastreio parado     | Notificação local, sem servidor: 45 min sem posição em movimento, 12 h parado                                                                |
+| Guia de bateria     | Fica nesta parte, porque só dá para conferir em aparelho; a parte 05 reserva o lugar na tela                                                 |
+| Destino             | "Entregou? Envie o canhoto" sai da posição já recebida, sem outra área armada                                                                |
+| Se o app morrer     | A volta automática é melhor esforço; a garantia é o aviso "O rastreio parou"                                                                 |
+| Aparelhos de teste  | iPhone e Samsung, do dono                                                                                                                    |
 
 ## Fora do escopo
 

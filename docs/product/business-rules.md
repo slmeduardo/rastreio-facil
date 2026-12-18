@@ -3,7 +3,11 @@
 > Todas as regras do negócio, de ponta a ponta, em linguagem simples e sem detalhes técnicos.
 > Valores entre parênteses são os padrões atuais e podem ser ajustados.
 > Itens marcados **[A CONFIRMAR]** ainda não foram decididos; o padrão proposto está escrito ao lado.
-> Última revisão: 2026-11-18.
+> Última revisão: 2026-12-17, com a [revisão do fluxo pelo dono](../decisions/README.md) (decisões 0036 a 0042 e 0049 a 0053).
+>
+> **O código ainda não segue** estas mudanças de 2026-12-17: nome no cadastro (3), nome da carga (5.1), interromper a
+> viagem (5.7), números ao vivo (6.2), pagamento sem cobertura mínima (7 e 8) e saque mínimo de R$ 7 (4.5). Cada uma
+> tem a parte em que entra no [ROADMAP](../roadmap/ROADMAP.md).
 
 ---
 
@@ -13,8 +17,8 @@ Um jeito simples de rastrear cargas, sem burocracia.
 
 | Quem | Como usa | Cadastro |
 |---|---|---|
-| **Embarcador** (quem manda a carga) | Site gratuito | só e-mail e senha |
-| **Motorista** (quem transporta) | App gratuito de celular | só e-mail e senha |
+| **Embarcador** (quem manda a carga) | Site gratuito | nome da empresa, e-mail e senha |
+| **Motorista** (quem transporta) | App gratuito de celular | primeiro nome, e-mail e senha |
 | **Suporte** (equipe da plataforma) | Painel SUPERADMIN | criado pela plataforma, com autenticação forte |
 
 Embarcador e motorista **não ficam vinculados**. O vínculo existe só dentro de cada carga, por meio de um **código**.
@@ -34,11 +38,12 @@ Embarcador e motorista **não ficam vinculados**. O vínculo existe só dentro d
 
 ## 3. Contas
 
-- Cadastro **só com e-mail e senha**. Uma conta tem **um papel** (embarcador **ou** motorista). Quem quiser os dois usa dois e-mails.
+- Cadastro **só com nome, e-mail e senha**. O nome é o **primeiro nome** do motorista ou o **nome da empresa** do embarcador. O embarcador vê o primeiro nome de quem leva a carga, e nada mais.
+- Uma conta tem **um papel** (embarcador **ou** motorista). Quem quiser os dois usa dois e-mails.
 - Recuperação de senha por e-mail.
 - **Verificação de e-mail:** o login é livre; a verificação só é exigida para **sacar dinheiro**.
-- **CPF:** pedido **só no primeiro saque**, junto com a chave Pix. **Um CPF por conta** (impede várias contas para a mesma pessoa). **[A CONFIRMAR]**
-- **Excluir conta:** permitido no próprio app/site. Dados pessoais são apagados ou anonimizados; registros financeiros obrigatórios são mantidos. O que fazer com saldo disponível ao excluir: **[A CONFIRMAR]** (padrão: sacar antes ou aceitar a perda, conforme os termos).
+- **CPF:** pedido **só no primeiro saque**, junto com a chave Pix. **Um CPF por conta** (impede várias contas para a mesma pessoa).
+- **Excluir conta:** permitido no próprio app/site. Dados pessoais são apagados ou anonimizados; registros financeiros obrigatórios são mantidos. Quem tem saldo ou crédito **é avisado e precisa aceitar a perda** antes de excluir. O texto final depende da revisão jurídica.
 - **Banimento:** a equipe pode banir uma conta, um aparelho ou um CPF, com motivo registrado.
 
 ---
@@ -51,7 +56,7 @@ Embarcador e motorista **não ficam vinculados**. O vínculo existe só dentro d
 |---|---|
 | Preço da carga | **R$ 15,00** |
 | Prêmio do motorista | **R$ 7,00** (sai dos R$ 15) |
-| Fica com a plataforma | **R$ 8,00** (quando a carga é concluída com qualidade) |
+| Fica com a plataforma | **R$ 8,00** (quando a carga é concluída) |
 | Taxa do Pix de entrada | paga pelo **embarcador**, somada no pagamento, **não reembolsável** |
 | Taxa do Pix de saque | paga pelo **motorista**, descontada do que ele saca |
 
@@ -60,24 +65,24 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 ### 4.2 Como o embarcador paga
 - Pagamento por **Pix** (QR code ou "copia e cola"), válido por **30 minutos**. Se não pagar, a carga expira sem nenhuma cobrança.
 - Pode pagar com **crédito** que já tenha. Se o crédito não cobrir tudo, completa com Pix; a taxa incide **só sobre a parte paga em Pix**.
-- Pagamento que chega **depois** de o Pix expirar, ou pagamento em duplicidade: vira **crédito** de R$ 15 (o excedente). **[A CONFIRMAR]**
+- Pagamento que chega **depois** de o Pix expirar, ou pagamento em duplicidade: **o suporte resolve caso a caso**. Não vira crédito sozinho, e a tela não promete isso.
 
 ### 4.3 Crédito do embarcador
 - **Só nasce** de: (a) cancelamento pelo embarcador, (b) código que expirou sem ser usado.
 - Vale **exatamente R$ 15** por carga (a taxa de pagamento não volta).
 - **Não expira.** **Não pode ser sacado.** Só serve para pagar outras cargas.
-- **Nunca** é gerado por falha de rastreio ou de qualidade.
+- **Nunca** é gerado por falha de rastreio.
 
 ### 4.4 Prêmio do motorista
 - O R$ 7 **pertence à carga**, não ao motorista.
 - **Colar o código não gera dinheiro.** O app mostra apenas: "R$ 7 **se você concluir** esta carga".
-- O prêmio só é pago quando a carga é **concluída com qualidade** (regras 9 e 10) e **só ao motorista que concluiu**.
+- O prêmio é pago quando a carga **chega**: foto do canhoto aceita ou confirmação do embarcador (regra 8). Só recebe **o motorista que concluiu**, com qualquer cobertura.
 - Depois de pago, o valor fica **disponível para saque** após um período de segurança de **7 dias** a partir da conclusão, para cobrir contestações de Pix.
 
 ### 4.5 Saque do motorista
 - Por **Pix**, para a chave informada (o CPF da chave deve ser do dono da conta).
 - Exige **e-mail verificado** e **CPF** (regra 3).
-- **Valor mínimo de saque:** **R$ 14**.
+- **Valor mínimo de saque:** **R$ 7**, para que uma carga concluída já possa ser sacada.
 - A tela mostra: *Saque − taxa do Pix = Você recebe*, antes de confirmar.
 - Se o envio falhar, o valor **volta integral** para o saldo.
 - O motorista vê na carteira: **Disponível**, **A receber se concluir** (promessa, não saldo) e histórico.
@@ -88,8 +93,9 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 
 ### 5.1 Criação (embarcador)
 1. Informa o **ponto de coleta** e o **ponto de entrega** (busca de endereço ou marcando no mapa).
-2. Vê o preço: R$ 15 + taxa do Pix.
-3. Paga. Só depois do pagamento confirmado a carga fica **paga** e o **código** é liberado.
+2. Se quiser, dá um **nome à carga** (por exemplo, "NF 4821"). É opcional e aparece para ele e para o motorista.
+3. Vê o preço: R$ 15 + taxa do Pix.
+4. Paga. Só depois do pagamento confirmado a carga fica **paga** e o **código** é liberado.
 
 ### 5.2 O código
 - 12 caracteres, fácil de ler e de digitar (sem letras e números que se confundem), **não diferencia maiúsculas de minúsculas**.
@@ -119,8 +125,14 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - **Só 1 troca por carga.** Tanto liberar quanto desistir **contam** como a troca.
 - Na troca, a carga volta a "paga" com **código novo** (o antigo deixa de valer). O motorista anterior **não recebe nada**.
 - O **motorista novo herda o mesmo R$ 7**; a plataforma não paga nada a mais.
-- **Se o segundo motorista também falhar, não há segunda troca:** se desistir ou não rastrear, o embarcador pode **cancelar** (recebe R$ 15 de crédito) ou o código expira (crédito); se entregar sem qualidade, vale a regra 10.
-- **Prazo máximo** de uma carga vinculada sem iniciar o rastreio (padrão: 7 dias): depois disso o motorista é desvinculado e conta como a troca. **[A CONFIRMAR]**
+- **Se o segundo motorista também falhar, não há segunda troca:** se desistir ou não rastrear, o embarcador pode **cancelar** (recebe R$ 15 de crédito) ou o código expira (crédito).
+- **Prazo máximo** de uma carga vinculada sem iniciar o rastreio (padrão: 7 dias): depois disso o motorista é desvinculado e conta como a troca.
+
+### 5.7 Interromper a viagem
+- Depois que o rastreio começa, **o motorista** pode avisar que a carga não vai chegar (caminhão quebrado, por exemplo).
+- A carga termina **na hora** como entrega não comprovada (regra 8): o motorista não recebe e fica livre para outra carga.
+- O app mostra isso e pede confirmação antes.
+- O embarcador não pode interromper: ele poderia encerrar uma entrega real e tirar o prêmio do motorista.
 
 ---
 
@@ -136,7 +148,8 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - O app registra a posição de tempos em tempos e **envia em lotes**.
 - **Sem internet:** o celular **continua gravando** e envia tudo depois. Estar sem internet **nunca** é tratado como falha.
 - **Parado / pernoite:** o app entra em modo econômico e grava um **sinal de vida a cada ~10 min** automaticamente, sem ação do motorista.
-- O embarcador vê o mapa ao vivo. Se não há pontos novos, vê mensagens **calmas**, sem alarme: *"Parado desde 21:40"* ou *"Aguardando sinal do motorista; os dados serão sincronizados depois"*.
+- O embarcador vê o mapa ao vivo, os **km aproximados** que faltam (em linha reta, sem serviço externo) e a **cobertura** até ali. Previsão de chegada e nome da estrada ficam para depois.
+- Se não há pontos novos, vê mensagens **calmas**, sem alarme: *"Parado desde 21:40"* ou *"Aguardando sinal do motorista; os dados serão sincronizados depois"*.
 
 ### 6.3 Limites de privacidade
 - Só rastreia **entre o início do rastreio e o fim da carga**.
@@ -150,28 +163,24 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - A foto precisa ser tirada **a até 2 km do destino** (impede finalizar de longe).
 - Funciona **offline**: a foto fica salva e é enviada quando houver sinal. O **horário da foto** é o fim oficial da carga.
 - Antes de finalizar, o app envia **todos os pontos pendentes**.
-- **Embarcador pode "Encerrar carga"** como confirmação de recebimento (por exemplo, endereço impreciso ou motorista sem canhoto). Só vale **durante o rastreio**. O motorista continua sendo avaliado pela cobertura. Se o rastreio durou **menos de 10 min**, o motorista **não é prejudicado** e recebe o prêmio mesmo assim. **[A CONFIRMAR]** (padrão: manter).
-- **Sem canhoto e sem confirmação do embarcador até o prazo máximo** (padrão: **96 h** de rastreio): entrega não comprovada; o motorista recebe R$ 0 e a plataforma fica com os R$ 15. **[A CONFIRMAR]**
+- **Embarcador pode "Encerrar carga"** como confirmação de recebimento (por exemplo, endereço impreciso ou motorista sem canhoto). Só vale **durante o rastreio**. O motorista recebe o prêmio, e o resultado sai **na hora**.
+- **Sem canhoto e sem confirmação do embarcador até o prazo máximo** (padrão: **96 h** de rastreio): entrega não comprovada; o motorista recebe R$ 0 e a plataforma fica com os R$ 15.
 
 ---
 
-## 7. Qualidade do rastreio ("cobertura")
+## 7. Cobertura do rastreio
 
-Mede se o celular acompanhou bem a viagem. **O mínimo exigido é 70 %** do tempo.
+Mostra quanto da viagem o celular acompanhou, em % do tempo. É **só informação** para o embarcador e para o
+motorista: **não existe mínimo e ela não decide o pagamento**. Se a carga chegou, o motorista recebe (regra 8).
 
-**O motorista NÃO é punido por:**
-- **Paradas e pernoites:** se o caminhão ficou no mesmo lugar (menos de 300 m), todo o intervalo conta como coberto, **por mais longo que seja**.
+**Conta como coberto:**
+- **Paradas e pernoites:** se o caminhão ficou no mesmo lugar (menos de 300 m), todo o intervalo conta, **por mais longo que seja**.
 - **Zonas sem internet:** o que vale é a hora em que o celular **gravou** o ponto, não a hora em que chegou ao servidor.
-- **Zonas sem GPS** (túnel, serra): até **30 min** em movimento sem ponto contam como cobertos.
-- **Falhas do nosso sistema:** períodos em que o servidor esteve fora do ar são descontados.
+- **Zonas sem GPS** (túnel, serra): até **30 min** em movimento sem ponto.
 
-**O que conta como falta de cobertura:**
-- Mais de 30 min em **movimento** sem nenhum ponto (só o **excesso** acima de 30 min).
-- Celular desligado, app fechado, GPS desligado ou permissão retirada enquanto o caminhão **se move**.
-- Deixar o celular parado na coleta e seguir viagem: é detectado pela posição do canhoto.
-- Localização simulada (aplicativo de GPS falso): **marcada** e analisada pela equipe.
+**Conta como falta:** mais de 30 min em **movimento** sem nenhum ponto (só o **excesso**), por celular desligado, app fechado, GPS desligado ou permissão retirada.
 
-O motivo da falta **não importa**: o resultado é o mesmo para todos (regra 8). O app ajuda o motorista com um aviso "Rastreamento pronto / precisa de ajuste" e orientações de bateria.
+Localização simulada (aplicativo de GPS falso) é **marcada** e analisada pela equipe. O app ajuda o motorista com um aviso "Rastreamento pronto / precisa de ajuste" e orientações de bateria.
 
 ---
 
@@ -181,16 +190,15 @@ Cada carga termina em **exatamente um** destes resultados:
 
 | # | Situação | Motorista | Embarcador | Plataforma |
 |---|---|---|---|---|
-| 1 | **Concluída com qualidade** (canhoto enviado + cobertura ≥ 70 %) | **R$ 7** | R$ 0 | R$ 8 |
+| 1 | **Concluída** (canhoto aceito ou embarcador confirmou, com qualquer cobertura) | **R$ 7** | R$ 0 | R$ 8 |
 | 2 | **Embarcador cancela** (antes do rastreio) | R$ 0 | **R$ 15 em crédito** | R$ 0 |
 | 3 | **Código expirou sem uso** | — | **R$ 15 em crédito** | R$ 0 |
-| 4 | **Qualidade insuficiente** (cobertura < 70 %, por qualquer causa) | R$ 0 | R$ 0 | R$ 15 |
-| 5 | **Entrega não comprovada** (sem canhoto nem confirmação até o prazo) | R$ 0 | R$ 0 | R$ 15 **[A CONFIRMAR]** |
+| 4 | **Entrega não comprovada** (sem canhoto nem confirmação até o prazo, ou motorista interrompeu a viagem) | R$ 0 | R$ 0 | R$ 15 |
 
 Valem sempre:
 - **Nunca** existe resultado em que motorista **e** embarcador recebem juntos.
 - **Não há reembolso parcial** por falha de rastreio. O embarcador só recebe de volta (em crédito) se **cancelar** ou o código **expirar**.
-- O motorista que **desiste, é liberado ou falha** não recebe nada; o prêmio segue para o próximo motorista da carga, se a carga continuar viva.
+- O motorista que **desiste, é liberado ou interrompe a viagem** não recebe nada; o prêmio segue para o próximo motorista da carga, se a carga continuar viva.
 - A decisão é tomada **uma única vez** por carga e não pode ser sobrescrita; correções só acontecem por revisão registrada do suporte, **sem nunca gerar dinheiro**.
 
 ---
@@ -205,7 +213,7 @@ Valem sempre:
 | 4 | Motorista chega perto da coleta | Rastreio liga sozinho |
 | 5 | Viagem (paradas e pernoites normais) | — |
 | 6 | Motorista envia o canhoto perto do destino | Rastreio desliga |
-| 7 | Plataforma confere a cobertura (≥ 70 %) | R$ 7 ao motorista, R$ 8 à plataforma |
+| 7 | A carga é concluída | R$ 7 ao motorista, R$ 8 à plataforma |
 | 8 | Após o período de segurança, o motorista saca | Pix − taxa |
 
 ---
@@ -220,14 +228,15 @@ Valem sempre:
 | O endereço estava errado | Edita até 2 vezes, antes do rastreio |
 | Embarcador se arrependeu depois de o motorista colar | Cancela antes do rastreio → R$ 15 de crédito; motorista R$ 0 |
 | Embarcador quer cancelar durante a viagem | Não pode; só "Encerrar carga" como confirmação de recebimento |
-| Motorista dormiu 10 h no caminho | Normal; sem prejuízo de cobertura |
+| Motorista dormiu 10 h no caminho | Normal; conta como coberto |
 | Estrada sem internet por horas | Celular grava; envia depois; sem prejuízo |
-| Celular descarregou com o caminhão andando | Esse trecho conta como falta de cobertura |
+| Celular descarregou com o caminhão andando | O trecho aparece como falta de cobertura; se a carga chegar, ele recebe |
+| Caminhão quebrou no meio da viagem | O motorista interrompe a viagem; R$ 0 para ele, R$ 15 para a plataforma |
 | Motorista esqueceu de enviar o canhoto | Embarcador pode encerrar a carga; senão vale a regra de entrega não comprovada |
 | Motorista 2 também falhou | Sem segunda troca; cancelar (crédito) ou expirar (crédito) |
-| Embarcador pagou duas vezes / pagou atrasado | Valor extra vira crédito **[A CONFIRMAR]** |
+| Embarcador pagou duas vezes / pagou atrasado | O suporte resolve caso a caso |
 | Motorista tem R$ 7 e quer sacar | Respeita o mínimo, a carência e o CPF; a taxa do Pix é dele |
-| O próprio sistema ficou fora do ar | Esse período não prejudica o motorista |
+| O próprio sistema ficou fora do ar | Não muda o pagamento |
 
 ---
 
@@ -261,11 +270,11 @@ Valem sempre:
 ## 13. Privacidade (LGPD) e termos de uso
 
 Os termos devem dizer, com clareza, **antes** do pagamento e do cadastro:
-- A garantia é de **tentativa de rastreio**, não de resultado. Se a cobertura ficar abaixo de 70 %, **não há reembolso**.
+- A garantia é de **tentativa de rastreio**, não de resultado. Cobertura baixa **não dá reembolso** nem tira o prêmio do motorista.
 - A tabela de destinos dos R$ 15 (seção 8).
 - A taxa do Pix **não é reembolsável**; crédito **não expira nem é sacável**.
-- O motorista **só recebe os R$ 7 se concluir com qualidade**.
-- Que dados de localização, aparelho e versão do app são coletados, para quê, por quanto tempo (90 dias) e quem vê.
+- O motorista **só recebe os R$ 7 se a carga chegar**, com a foto do canhoto ou a confirmação do embarcador.
+- Que dados de nome, localização, aparelho e versão do app são coletados, para quê, por quanto tempo (90 dias) e quem vê.
 - Como exportar e excluir os dados.
 
 ---
@@ -276,24 +285,25 @@ Os termos devem dizer, com clareza, **antes** do pagamento e do cadastro:
 2. **Pix contestado** depois de o motorista ser pago pode gerar prejuízo de até R$ 7 + taxas. Mitigação: período de segurança maior e fundo de reserva **[A CONFIRMAR]**.
 3. **Guardar saldo de terceiros** (crédito e prêmios a pagar) pode ter implicações regulatórias. **Consultar advogado.**
 4. **Impostos** (nota fiscal dos R$ 15 e tratamento dos R$ 7 pagos): **consultar contador.**
-5. **Conflito de incentivo:** quando o serviço falha, a plataforma fica com R$ 15 (mais do que os R$ 8 de quando funciona). Pode gerar reclamação e questionamento jurídico; por isso a regra precisa estar clara nos termos.
+5. **Conflito de incentivo:** quando a entrega não é comprovada, a plataforma fica com R$ 15 (mais do que os R$ 8 de quando funciona). Pode gerar reclamação e questionamento jurídico; por isso a regra precisa estar clara nos termos.
 6. **Valor para o motorista:** R$ 7 pode não ser suficiente para convencer motoristas profissionais a serem rastreados. Validar com motoristas reais.
+7. **Rastreio desligado sem consequência:** sem cobertura mínima, um motorista pode desligar o rastreio no meio, entregar e receber. O embarcador paga e não vê a viagem. Acompanhar quantas cargas terminam com cobertura baixa (regra 11).
 
 ---
 
-## 15. Decisões ainda em aberto (com o padrão proposto)
+## 15. Decisões e o que ainda está em aberto
 
 Cada uma tem um registro em [decisions/](../decisions/README.md), com o que falta para fechar.
 
 | # | Decisão | Padrão proposto | Registro |
 |---|---|---|---|
-| 1 | Sem canhoto e sem confirmação até o prazo | Motorista R$ 0, plataforma R$ 15 | [0036](../decisions/0036-unproven-delivery-outcome.md) |
-| 2 | "Encerrar carga" pelo embarcador sem canhoto | Manter, só durante o rastreio | [0037](../decisions/0037-shipper-closes-without-receipt.md) |
-| 3 | Valor mínimo de saque | R$ 14 (decidido) | [0023](../decisions/0023-withdrawal-minimum-and-hold.md) |
-| 4 | Período de segurança antes do saque | 7 dias (decidido) | [0023](../decisions/0023-withdrawal-minimum-and-hold.md) |
+| 1 | Sem canhoto e sem confirmação até o prazo | Motorista R$ 0, plataforma R$ 15 (decidido) | [0036](../decisions/0036-unproven-delivery-outcome.md) |
+| 2 | "Encerrar carga" pelo embarcador sem canhoto | Manter, só durante o rastreio (decidido) | [0037](../decisions/0037-shipper-closes-without-receipt.md) |
+| 3 | Valor mínimo de saque | R$ 7 (decidido) | [0049](../decisions/0049-withdrawal-minimum-seven.md) |
+| 4 | Período de segurança antes do saque | 7 dias (decidido) | [0049](../decisions/0049-withdrawal-minimum-seven.md) |
 | 5 | Fundo de reserva sobre a margem | Sim, pequeno | [0038](../decisions/0038-reserve-fund.md) |
-| 6 | Prazo máximo de carga vinculada sem rastreio | 7 dias | [0039](../decisions/0039-linked-load-deadline.md) |
-| 7 | CPF obrigatório, um por conta, no primeiro saque | Sim | [0040](../decisions/0040-one-cpf-per-account.md) |
-| 8 | Pagamento duplicado ou atrasado | Vira crédito | [0041](../decisions/0041-late-or-duplicate-payment.md) |
-| 9 | Exclusão de conta com saldo disponível | Sacar antes, ou perder conforme os termos | [0042](../decisions/0042-deleted-account-balance.md) |
+| 6 | Prazo máximo de carga vinculada sem rastreio | 7 dias (decidido) | [0039](../decisions/0039-linked-load-deadline.md) |
+| 7 | CPF obrigatório, um por conta, no primeiro saque | Sim (decidido) | [0040](../decisions/0040-one-cpf-per-account.md) |
+| 8 | Pagamento duplicado ou atrasado | O suporte resolve (decidido) | [0041](../decisions/0041-late-or-duplicate-payment.md) |
+| 9 | Exclusão de conta com saldo disponível | Perde, com aviso e aceite (decidido; falta o advogado) | [0042](../decisions/0042-deleted-account-balance.md) |
 | 10 | Segundo administrador, papel de suporte restrito e restrição por IP | Sim para os três | [0043](../decisions/0043-support-admin-approval.md) |
