@@ -1,16 +1,21 @@
-import type { AuthUser } from "@rastreio/shared";
+import type { AccountExport, AuthUser } from "@rastreio/shared";
 import { type Href, Link, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import * as authApi from "@/api/auth-api";
+import { ACCOUNT_EXPORT_LIMIT_MESSAGE, messageForSignedInAction } from "@/api/error-messages";
 import { ContentPage } from "@/components/content-page";
+import { FormAlert } from "@/components/form-alert";
 import { LinkRow } from "@/components/link-row";
 import { Chip } from "@/components/ui/chip";
 import { useAuth } from "@/features/auth/auth-context";
 import { LogoutButton } from "@/features/auth/logout-button";
+import { useSubmit } from "@/hooks/use-submit";
 import { useWideWeb } from "@/navigation/use-wide-web";
 import { colors, continuousCorners, radius, spacing, type } from "@/theme";
 import { emailVerificationOf } from "./email-verification";
 import { EmailVerificationSection } from "./email-verification-section";
+import { saveAccountExport } from "./export-data";
 
 /** Header title; on the web, the tab title. */
 const TITLE = "Minha conta";
@@ -61,6 +66,7 @@ function AccountContent({ user }: { user: AuthUser }) {
         <LinkRow href={CREDITS_HREF} label="Créditos" />
       ) : null}
       <LinkRow href="/terms" label="Termos de uso e privacidade" />
+      <ExportDataAction />
       {/* Plan 0018: pushed, so "back" returns here. */}
       <LinkRow href="/delete-account" label="Excluir conta" destructive />
       <LogoutButton />
@@ -128,6 +134,79 @@ function EmailVerificationStatus({ user }: { user: AuthUser }) {
       return _exhaustive;
     }
   }
+}
+
+const EXPORT_LABEL = "Baixar meus dados";
+const EXPORT_BUSY_LABEL = "Baixando…";
+/** Said under the action for both roles (plan 0010, "Onde fica o botão"). */
+export const EXPORT_CAPTION = "Um arquivo com tudo o que guardamos sobre você.";
+
+/**
+ * "Baixar meus dados" (plan 0010, rule 13; AC-10.5): the same row look as the other account
+ * actions, with the caption below the label. The export is the account's own, in the account
+ * scope like the other authenticated actions; the 429 keeps the button off while `useSubmit`
+ * waits the `Retry-After`, and the next tap saves the file the platform chose (share sheet on
+ * the phone, download on the web).
+ */
+function ExportDataAction() {
+  const { api, accountScope } = useAuth();
+  const submit = useSubmit<AccountExport>();
+
+  async function download(): Promise<void> {
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    const result = await submit.submit(() => authApi.exportAccount(api, scope));
+    if (result?.ok) {
+      await saveAccountExport(result.data);
+    }
+  }
+
+  const busy = submit.busy;
+  const off = busy || submit.coolingDown;
+  const failure =
+    submit.error === null
+      ? null
+      : messageForSignedInAction(submit.error, {
+          too_many_attempts: ACCOUNT_EXPORT_LIMIT_MESSAGE,
+        });
+
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={busy ? EXPORT_BUSY_LABEL : EXPORT_LABEL}
+        aria-busy={busy}
+        disabled={off}
+        onPress={() => void download()}
+        style={({ pressed }) => ({
+          ...continuousCorners,
+          minHeight: 48,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: spacing.sm,
+          paddingHorizontal: spacing.md,
+          paddingVertical: spacing.sm,
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: colors.separator,
+          backgroundColor: colors.surface,
+          opacity: off ? 0.45 : pressed ? 0.82 : 1,
+        })}
+      >
+        <View style={{ flex: 1, gap: spacing.xxs }}>
+          <Text style={[type.body, { color: colors.label }]}>
+            {busy ? EXPORT_BUSY_LABEL : EXPORT_LABEL}
+          </Text>
+          <Text style={[type.footnote, { color: colors.secondaryLabel }]}>{EXPORT_CAPTION}</Text>
+        </View>
+        {busy ? <ActivityIndicator color={colors.secondaryLabel} /> : null}
+      </Pressable>
+      <FormAlert message={failure} />
+    </View>
+  );
 }
 
 function Item({ label, children }: { label: string; children: ReactNode }) {

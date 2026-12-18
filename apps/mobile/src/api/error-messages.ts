@@ -59,6 +59,13 @@ export function tooManyAttemptsAnnouncement(seconds: number): string {
 export const SIGNED_IN_ACTION_FAILED = "Não foi possível concluir. Tente de novo.";
 
 /**
+ * `429 too_many_attempts` of the account export (5 per hour; plan 0010, AC-10.5): the login's
+ * generic wait would invite a retry before the hour; this screen says when to come back.
+ */
+export const ACCOUNT_EXPORT_LIMIT_MESSAGE =
+  "Você já baixou seus dados várias vezes. Tente de novo em uma hora.";
+
+/**
  * The text of a failed authenticated action of a screen (plan 0017): `messageForError` with the
  * `unauthorized` always neutral, applied last. The session store decides the session (it adopts a
  * newer one or ends it, and the guard shows "Sua sessão terminou"), so the screen never says it
@@ -122,6 +129,8 @@ function defaultMessage(code: ApiErrorCode): string {
       return "A foto não foi aceita. Tire outra.";
     case "not_tracking":
       return "A viagem desta carga já terminou ou ainda não começou.";
+    case "receipt_expired":
+      return "A foto foi apagada 90 dias depois do fim da carga, como dizem os termos.";
     case "load_not_closable":
       return "Esta carga só pode ser encerrada durante o rastreio.";
     case "email_not_verified":

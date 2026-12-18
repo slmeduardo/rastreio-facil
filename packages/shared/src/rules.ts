@@ -31,6 +31,8 @@ export const RULES = {
   UNPROVEN_SYNC_HOURS: 96,
   /** Raw tracking points are deleted this long after the load ends (section 6.3). */
   POINTS_RETENTION_DAYS: 90,
+  /** Receipt photos are deleted this long after the load ends (rule 13). */
+  RECEIPT_PHOTO_RETENTION_DAYS: 90,
   /** Pix payment validity (section 4.2). */
   PIX_VALID_MINUTES: 30,
   /** Safety period between the conclusion and the withdrawal (section 4.4) [A CONFIRMAR]. */

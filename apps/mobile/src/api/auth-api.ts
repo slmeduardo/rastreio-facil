@@ -1,6 +1,8 @@
 import {
   type AccountDeletionRequest,
+  type AccountExport,
   type AuthResponse,
+  accountExportSchema,
   authResponseSchema,
   type EmailVerificationConfirm,
   type LoginRequest,
@@ -132,6 +134,20 @@ export function updateName(
     path: "/auth/me",
     body,
     response: meResponseSchema,
+    auth: { token: scope.token },
+    signal: scope.signal,
+  });
+}
+
+/** `GET /auth/account/export` (plan 0010, rule 13; AC-10.5): everything the account holds about itself. */
+export function exportAccount(
+  api: ApiClient,
+  scope: RequestScope,
+): Promise<ApiResult<AccountExport>> {
+  return api.request({
+    method: "GET",
+    path: "/auth/account/export",
+    response: accountExportSchema,
     auth: { token: scope.token },
     signal: scope.signal,
   });

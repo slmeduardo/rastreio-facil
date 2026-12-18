@@ -42,6 +42,7 @@ export const API_ERROR_CODES = [
   "cpf_in_use",
   "cpf_locked",
   "not_tracking",
+  "receipt_expired",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

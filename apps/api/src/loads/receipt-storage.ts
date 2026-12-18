@@ -10,6 +10,7 @@ export abstract class ReceiptStorage {
   abstract put(key: string, photo: Buffer): Promise<void>;
   /** `null` when there is no photo under the key. */
   abstract get(key: string): Promise<Buffer | null>;
+  /** Deleting a key with no photo is not an error (retention retries are idempotent). */
   abstract delete(key: string): Promise<void>;
 }
 

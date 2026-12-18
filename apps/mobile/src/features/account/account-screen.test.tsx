@@ -1,4 +1,4 @@
-import type { AuthResponse, AuthUser } from "@rastreio/shared";
+import type { AccountExport, AuthResponse, AuthUser } from "@rastreio/shared";
 import { act, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
@@ -20,9 +20,36 @@ import {
   SHIPPER_SESSION,
 } from "@/test/render-with-auth";
 import { verificationSentMessage } from "./email-verification-section";
+import { saveAccountExport } from "./export-data";
+
+jest.mock("./export-data", () => ({
+  saveAccountExport: jest.fn(async () => {}),
+}));
 
 const REQUEST = "POST /auth/email-verification/request";
 const ME = "GET /auth/me";
+const EXPORT = "GET /auth/account/export";
+const EXPORT_LIMIT_MESSAGE = "Você já baixou seus dados várias vezes. Tente de novo em uma hora.";
+const EXPORT_CAPTION = "Um arquivo com tudo o que guardamos sobre você.";
+
+function exportFor(session: AuthResponse): AccountExport {
+  const base = {
+    exportedAt: "2026-12-18T15:00:00.000Z",
+    account: {
+      id: session.user.id,
+      role: session.user.role,
+      name: session.user.name,
+      email: session.user.email,
+      createdAt: "2026-12-01T12:00:00.000Z",
+      emailVerifiedAt: session.user.emailVerified ? "2026-12-02T12:00:00.000Z" : null,
+    },
+    consents: [{ kind: "terms" as const, version: "draft", at: "2026-12-01T12:00:00.000Z" }],
+    loads: [],
+  };
+  return session.user.role === "driver"
+    ? { ...base, wallet: { entries: [], withdrawals: [] } }
+    : { ...base, payments: [], credits: [] };
+}
 const ACCEPTED: Reply = { status: 202 };
 const PENDING = "Pendente";
 const VERIFIED = "Confirmado";
@@ -398,6 +425,82 @@ describe("Minha conta: errors (rule 11)", () => {
     expect(t.http.callsTo(REQUEST)).toHaveLength(1);
     expect(button()).toHaveTextContent("Enviando…");
     expect(button()).toBeDisabled();
+  });
+});
+
+describe("Minha conta: export data (AC-10.5)", () => {
+  beforeEach(() => {
+    jest.mocked(saveAccountExport).mockClear();
+  });
+
+  it.each<[string, AuthResponse]>([
+    ["driver", DRIVER_SESSION],
+    ["shipper", SHIPPER_SESSION],
+  ])(
+    "AC-10.5 %s: the action and caption show; tapping exports with the session and saves the JSON",
+    async (_role, session) => {
+      const t = await openAccount({ session });
+      expect(screen.getByText("Baixar meus dados")).toBeOnTheScreen();
+      expect(screen.getByText(EXPORT_CAPTION)).toBeOnTheScreen();
+      expect(t.http.callsTo(EXPORT)).toHaveLength(0);
+      expect(saveAccountExport).not.toHaveBeenCalled();
+
+      const expected = exportFor(session);
+      t.http.script(EXPORT, { status: 200, body: expected });
+      await fireEvent.press(screen.getByRole("button", { name: "Baixar meus dados" }));
+      await flush();
+
+      const calls = t.http.callsTo(EXPORT);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.init.headers.Authorization).toBe(`Bearer ${session.token}`);
+      expect(saveAccountExport).toHaveBeenCalledTimes(1);
+      expect(saveAccountExport).toHaveBeenCalledWith(expected);
+    },
+  );
+
+  it("AC-10.5 while exporting shows the busy state and a second tap sends nothing", async () => {
+    const t = await openAccount();
+    t.http.script(EXPORT, "hold");
+    await fireEvent.press(screen.getByRole("button", { name: "Baixar meus dados" }));
+    await flush();
+    expect(t.http.callsTo(EXPORT)).toHaveLength(1);
+    const busy = screen.getByRole("button", { name: "Baixando…" });
+    expect(busy).toBeDisabled();
+    await fireEvent.press(busy);
+    await flush();
+    expect(t.http.callsTo(EXPORT)).toHaveLength(1);
+    expect(saveAccountExport).not.toHaveBeenCalled();
+
+    const held = t.http.callsTo(EXPORT)[0];
+    await act(async () => held?.answer({ status: 200, body: exportFor(DRIVER_SESSION) }));
+    await flush();
+    expect(saveAccountExport).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Baixar meus dados" })).toBeEnabled();
+  });
+
+  it("AC-10.5 429: shows the export limit message and saves nothing", async () => {
+    const t = await openAccount();
+    t.http.script(EXPORT, {
+      status: 429,
+      body: { code: "too_many_attempts" },
+      headers: { "Retry-After": "3600" },
+    });
+    await fireEvent.press(screen.getByRole("button", { name: "Baixar meus dados" }));
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent(EXPORT_LIMIT_MESSAGE);
+    expect(screen.getByRole("button", { name: "Baixar meus dados" })).toBeDisabled();
+    expect(saveAccountExport).not.toHaveBeenCalled();
+  });
+
+  it("AC-10.5 other errors use the signed-in action text", async () => {
+    const t = await openAccount();
+    t.http.script(EXPORT, "network");
+    await fireEvent.press(screen.getByRole("button", { name: "Baixar meus dados" }));
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Não foi possível falar com o servidor. Confira a internet e tente de novo.",
+    );
+    expect(saveAccountExport).not.toHaveBeenCalled();
   });
 });
 

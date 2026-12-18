@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { loadPlaceSchema } from "./load.ts";
 
 /** NIST SP 800-63B: length matters, composition rules do not. Minimum 10 since ADR 0055. */
 export const PASSWORD_MIN_LENGTH = 10;
@@ -142,3 +143,104 @@ export type AuthResponse = z.infer<typeof authResponseSchema>;
 
 export const meResponseSchema = z.object({ user: authUserSchema });
 export type MeResponse = z.infer<typeof meResponseSchema>;
+
+const exportedLoadSchema = z.strictObject({
+  id: z.uuid(),
+  name: z.string().nullable(),
+  status: z.string(),
+  outcome: z.string().nullable(),
+  pickup: loadPlaceSchema,
+  dropoff: loadPlaceSchema,
+  priceCents: z.int(),
+  createdAt: z.string(),
+  trackingStartedAt: z.string().nullable(),
+  closedAt: z.string().nullable(),
+  closedBy: z.string().nullable(),
+  addressEdits: z.array(
+    z.strictObject({
+      field: z.enum(["pickup", "dropoff"]),
+      from: loadPlaceSchema,
+      to: loadPlaceSchema,
+      at: z.string(),
+    }),
+  ),
+  receipt: z
+    .strictObject({
+      takenAt: z.string(),
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+      photoDeletedAt: z.string().nullable(),
+    })
+    .nullable(),
+  /** Only for the driver, and only what is still stored (rule 13). */
+  points: z
+    .array(
+      z.strictObject({
+        recordedAt: z.string(),
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+      }),
+    )
+    .optional(),
+});
+export type ExportedLoad = z.infer<typeof exportedLoadSchema>;
+
+/** `GET /auth/account/export`: everything the account holds about itself (plan 0010, rule 13). */
+export const accountExportSchema = z.strictObject({
+  exportedAt: z.string(),
+  account: z.strictObject({
+    id: z.uuid(),
+    role: userRoleSchema,
+    name: z.string().nullable(),
+    email: emailSchema,
+    createdAt: z.string(),
+    emailVerifiedAt: z.string().nullable(),
+  }),
+  consents: z.array(
+    z.strictObject({
+      kind: z.enum(["terms", "tracking"]),
+      version: z.string(),
+      at: z.string(),
+    }),
+  ),
+  loads: z.array(exportedLoadSchema),
+  payments: z
+    .array(
+      z.strictObject({
+        loadId: z.uuid(),
+        amountCents: z.int(),
+        status: z.string(),
+        createdAt: z.string(),
+        paidAt: z.string().nullable(),
+      }),
+    )
+    .optional(),
+  credits: z
+    .array(
+      z.strictObject({
+        amountCents: z.int(),
+        reason: z.string(),
+        at: z.string(),
+      }),
+    )
+    .optional(),
+  wallet: z
+    .strictObject({
+      entries: z.array(
+        z.strictObject({
+          kind: z.string(),
+          amountCents: z.int(),
+          at: z.string(),
+        }),
+      ),
+      withdrawals: z.array(
+        z.strictObject({
+          amountCents: z.int(),
+          status: z.string(),
+          at: z.string(),
+        }),
+      ),
+    })
+    .optional(),
+});
+export type AccountExport = z.infer<typeof accountExportSchema>;

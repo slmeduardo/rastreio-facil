@@ -1,8 +1,13 @@
-import { Body, Controller, Header, HttpCode, Ip, Post } from "@nestjs/common";
-import { type AccountDeletionRequest, accountDeletionRequestSchema } from "@rastreio/shared";
+import { Body, Controller, Get, Header, HttpCode, Ip, Post } from "@nestjs/common";
+import {
+  type AccountDeletionRequest,
+  type AccountExport,
+  accountDeletionRequestSchema,
+} from "@rastreio/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { AnyRole } from "./access.decorators.js";
 import { AccountDeletionService } from "./account-deletion.service.js";
+import { AccountExportService } from "./account-export.service.js";
 import { type AuthContext, CurrentAuth } from "./current-auth.decorator.js";
 
 /**
@@ -12,7 +17,10 @@ import { type AuthContext, CurrentAuth } from "./current-auth.decorator.js";
  */
 @Controller("auth/account")
 export class AccountController {
-  constructor(private readonly accountDeletion: AccountDeletionService) {}
+  constructor(
+    private readonly accountDeletion: AccountDeletionService,
+    private readonly accountExport: AccountExportService,
+  ) {}
 
   /**
    * Deletes the account of the session with its current password: `204` with no body, and every
@@ -29,5 +37,16 @@ export class AccountController {
     @Ip() ip: string,
   ): Promise<void> {
     await this.accountDeletion.delete(auth.user, body, ip);
+  }
+
+  /**
+   * Everything the account holds about itself (rule 13). Any signed-in role; `429` past 5 exports in
+   * an hour for the account.
+   */
+  @AnyRole()
+  @Get("export")
+  @Header("Cache-Control", "no-store")
+  export(@CurrentAuth() auth: AuthContext): Promise<AccountExport> {
+    return this.accountExport.export(auth.user);
   }
 }

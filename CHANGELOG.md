@@ -3,6 +3,18 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 10 — Privacidade (2026-12-18)
+
+Cada conta baixa os próprios dados, e a foto do canhoto não fica guardada para sempre (regra 13).
+
+### Adicionado
+
+- "Baixar meus dados" na Conta, nos dois papéis: um arquivo JSON com a conta, os aceites, as cargas, as correções de
+  endereço, o dinheiro e os pontos ainda guardados, sem senha, sessão nem dado de outra pessoa. Até 5 por hora.
+- A foto do canhoto é apagada 90 dias depois do fim da carga; ficam a hora, o lugar e o tamanho. O embarcador vê
+  "A foto foi apagada 90 dias depois do fim da carga, como dizem os termos."
+- Os termos citam o prazo do canhoto e o caminho da exportação.
+
 ## Parte 06 — Corrigir endereços (2026-12-18)
 
 O embarcador corrige a coleta ou a entrega até 2 vezes, antes do rastreio, e o motorista vinculado vê o que mudou.

@@ -70,7 +70,11 @@ JPEG de até 5 MiB em base64; até 2 km do destino) e `POST /loads/:id/close` (e
 linha e o banco o torna final (`drizzle/0020`). Pontos posteriores ao fim são apagados. A foto fica
 atrás da porta `ReceiptStorage`, sem URL nem rota de leitura; `RECEIPT_STORAGE=local` (obrigatório,
 pasta `RECEIPT_STORAGE_DIR`) é recusado em produção. Provedor real `[A CONFIRMAR]`. No app, a foto
-espera em `tracking.db` e sai depois dos pontos.
+espera em `tracking.db` e sai depois dos pontos. A foto é apagada 90 dias depois do fim da carga
+(`RECEIPT_PHOTO_RETENTION_DAYS`, regra 13): `GET /loads/:id/receipt` passa a responder
+`410 receipt_expired`; a linha do canhoto fica com `photo_deleted_at`, e o gatilho
+`delivery_receipts_immutable` (`drizzle/0033`) só aceita marcar essa coluna uma vez, de `NULL` para
+uma data, com a carga encerrada há pelo menos 90 dias e sem mudar mais nada.
 
 ## Pagar na chegada
 
@@ -90,5 +94,7 @@ sem uso vira `code_expired` + crédito (60 s; Pix devolvido: só o código expir
 sem canhoto nem confirmação em 96 h de rastreio vira `unproven_delivery` só depois de mais 96 h de
 janela de envio `[A CONFIRMAR]` (5 min): canhoto fotografado
 dentro das 96 h ainda vale; foto, ponto e confirmação posteriores não (`drizzle/0026`); 90 dias após o fim, os pontos viram `route_summaries` (1 h; até 50 posições
-com 2 casas `[A CONFIRMAR]`); cobranças e livros de crédito saem depois de `financial_retention()`
+com 2 casas `[A CONFIRMAR]`) e as fotos dos canhotos saem do armazenamento e ganham
+`photo_deleted_at` (`receipt-retention.service.ts`, 1 h, em lotes de 100; apagar um arquivo que já
+não existe não falha); cobranças e livros de crédito saem depois de `financial_retention()`
 (24 h), com as travas ligadas.

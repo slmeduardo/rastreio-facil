@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { GoneException, Injectable, NotFoundException } from "@nestjs/common";
 import type { ApiError, Load, LoadLive, LoadReceipt } from "@rastreio/shared";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
@@ -35,15 +35,27 @@ export class LoadsService {
     return load;
   }
 
-  /** The receipt photo, only to the shipper of the closed load; `404` otherwise (rule 13). */
+  /**
+   * The receipt photo, only to the shipper of the closed load; `410 receipt_expired` once the
+   * retention deleted the photo, `404` otherwise (rule 13).
+   */
   async receipt(shipperId: string, loadId: string): Promise<LoadReceipt> {
     const [row] = await this.database.db
-      .select({ takenAt: deliveryReceipts.takenAt, key: deliveryReceipts.storageKey })
+      .select({
+        takenAt: deliveryReceipts.takenAt,
+        key: deliveryReceipts.storageKey,
+        photoDeletedAt: deliveryReceipts.photoDeletedAt,
+      })
       .from(deliveryReceipts)
       .innerJoin(loads, eq(loads.id, deliveryReceipts.loadId))
       .where(and(eq(loads.id, loadId), eq(loads.shipperId, shipperId), eq(loads.status, "closed")));
-    const photo = row ? await this.storage.get(row.key) : null;
-    if (!row || !photo) throw notFound();
+    if (!row) throw notFound();
+    if (row.photoDeletedAt) {
+      const body: ApiError = { code: "receipt_expired" };
+      throw new GoneException(body);
+    }
+    const photo = await this.storage.get(row.key);
+    if (!photo) throw notFound();
     return { takenAt: row.takenAt.toISOString(), photoBase64: photo.toString("base64") };
   }
 

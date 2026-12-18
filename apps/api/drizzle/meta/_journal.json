@@ -232,6 +232,13 @@
       "when": 1797634544756,
       "tag": "0032_address_edits",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797636621209,
+      "tag": "0033_receipt_retention",
+      "breakpoints": true
     }
   ]
 }
