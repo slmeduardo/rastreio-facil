@@ -1,7 +1,7 @@
 import { formatCents, type Load } from "@rastreio/shared";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Linking, ScrollView, Text, View } from "react-native";
+import { Linking, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import type { ApiClient, RequestScope } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
@@ -88,19 +88,35 @@ function loadSteps(load: Load): { done: number; running: boolean } | null {
   }
 }
 
+/** Below this width a long address beside its label becomes a wall of text: label above. */
+const SUMMARY_STACK_MAX_WIDTH = 480;
+
 function SummaryLine({ label, value }: { label: string; value: string }) {
+  const { width } = useWindowDimensions();
+  const stacked = width < SUMMARY_STACK_MAX_WIDTH;
   return (
     <View
-      style={{
-        flexDirection: "row",
-        alignItems: "baseline",
-        justifyContent: "space-between",
-        gap: spacing.sm,
-      }}
+      style={
+        stacked
+          ? { gap: spacing.xxs }
+          : {
+              flexDirection: "row",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: spacing.sm,
+            }
+      }
     >
-      <Text style={[type.body, { color: colors.secondaryLabel }]}>{label}</Text>
+      <Text style={[stacked ? type.footnote : type.body, { color: colors.secondaryLabel }]}>
+        {label}
+      </Text>
       <Text
-        style={[type.body, { flex: 1, color: colors.label, fontWeight: "700", textAlign: "right" }]}
+        style={[
+          type.body,
+          stacked
+            ? { color: colors.label }
+            : { flex: 1, color: colors.label, fontWeight: "700", textAlign: "right" },
+        ]}
       >
         {value}
       </Text>
@@ -140,7 +156,12 @@ export function LoadDetail({ id }: { id: string }) {
       {load === null ? null : (
         <>
           <View style={{ gap: spacing.xxs }}>
-            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+            {/* The page title is the h1; the load name and the timeline are below it. */}
+            <Text
+              accessibilityRole="header"
+              aria-level={2}
+              style={[type.title, { color: colors.label }]}
+            >
               {loadTitle(load)}
             </Text>
             {hasName ? (

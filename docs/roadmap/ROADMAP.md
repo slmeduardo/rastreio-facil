@@ -5,10 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                                                 | Entrega                                                                                                                                                                                                                                                                                                                                                                                            | Spec                                                  |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| 01 Design system                                      | A identidade do [DESIGN.md](../../DESIGN.md) em código: tokens, componentes base com todos os estados, galeria `/design-system` só em dev e a regra que barra cor e espaço fora dos tokens                                                                                                                                                                                                         | em andamento na branch `feat/design-system`, sem spec |
-| [04 Telas do embarcador](parts/04-shipper-screens.md) | Lista com filtros; nova carga com nome opcional, busca e mapa; km aproximados e cobertura ao vivo ([0052](../decisions/0052-approximate-live-numbers.md)); Pix com QR e copia-e-cola; detalhe com linha do tempo, mapa, código para o WhatsApp, canhoto, cancelar e encerrar. Conferir no navegador o canhoto e a troca de motorista. O `ListRow` aberto ainda não diz na web que está selecionado | em execução na branch `feat/shipper-ui`               |
+| Parte            | Entrega                                                                                                                                                                                    | Spec                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| 01 Design system | A identidade do [DESIGN.md](../../DESIGN.md) em código: tokens, componentes base com todos os estados, galeria `/design-system` só em dev e a regra que barra cor e espaço fora dos tokens | em andamento na branch `feat/design-system`, sem spec |
 
 ## Próximo
 
@@ -37,6 +36,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [04 Telas do embarcador](parts/04-shipper-screens.md)                                                         | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [02 Navegação e casca](parts/02-navigation.md)                                                                | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [00 Fundação do trabalho](parts/00-foundation.md)                                                             | 2026-12-17              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | MVP em desenvolvimento: contas, carga e Pix, código, rastreio, canhoto, carteira, rotinas, troca de motorista | 2026-12-04 a 2026-12-16 | [CHANGELOG](../../CHANGELOG.md), [planos antigos](../archive/README.md) |

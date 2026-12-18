@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 import { colors, continuousCorners, radius, spacing, type } from "@/theme";
 import { CodeChips, codeGroups } from "./code-chips";
 
@@ -43,6 +43,10 @@ export function Totem({
   code,
 }: TotemProps) {
   const attached = placement === "attached";
+  // On the web `adjustsFontSizeToFit` does nothing: below 400 px, two numbers side by side would be
+  // cut ("R$ 15,…"), so they get the list number size.
+  const { width } = useWindowDimensions();
+  const narrowWeb = process.env.EXPO_OS === "web" && width < 400 && items.length > 1;
   const summary = [
     ...(code === undefined ? [] : [`código: ${codeGroups(code).join(" ")}`]),
     ...items.map((item) => `${item.label}: ${item.value}`),
@@ -105,6 +109,7 @@ export function Totem({
               style={[
                 type.totem,
                 large ? { fontSize: 52, lineHeight: 56 } : null,
+                narrowWeb ? { fontSize: 26, lineHeight: 30 } : null,
                 {
                   color: item.quiet ? colors.onChromeMuted : colors.signal,
                   fontVariant: ["tabular-nums"],

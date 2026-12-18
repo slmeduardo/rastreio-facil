@@ -31,7 +31,11 @@ export function LoadTimeline({ load }: { load: Load }) {
   }
   return (
     <View style={{ gap: spacing.sm }}>
-      <Text accessibilityRole="header" style={[type.headline, { color: colors.label }]}>
+      <Text
+        accessibilityRole="header"
+        aria-level={2}
+        style={[type.headline, { color: colors.label }]}
+      >
         Linha do tempo
       </Text>
       <Card>

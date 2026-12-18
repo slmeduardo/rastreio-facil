@@ -98,7 +98,7 @@ export function PlaceSearch({
       />
       {web ? (
         <SubmitButton
-          label="Marcar no mapa"
+          label={`Marcar ${lower} no mapa`}
           busyLabel="Abrindo…"
           variant="secondary"
           onPress={() => setPicking(true)}

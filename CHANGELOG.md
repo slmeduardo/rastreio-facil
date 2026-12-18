@@ -3,6 +3,25 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 04 — Telas do embarcador (2026-12-18)
+
+O embarcador acompanha cada carga por um totem que muda com o estado, e acha qualquer carga pela busca.
+
+### Adicionado
+
+- Nome opcional da carga (por exemplo, NF 4821), que o motorista também vê.
+- Lista com busca e filtros; no computador, a lista fica ao lado da carga escolhida.
+- Nova carga com "Marcar no mapa" no site, distância em linha reta e o Pix com QR e contagem (`qrcode`).
+- Detalhe com totem por estado, barra de etapas, linha do tempo, código em chips com WhatsApp e copiar, mapa ao
+  vivo no rastreio e cancelar, liberar ou encerrar com diálogo de confirmação.
+- Números ao vivo na API e na lista: quanto falta em linha reta, cobertura, sem sinal e parado.
+- Página de Créditos com saldo e movimentos (`GET /credits`).
+
+### Mudado
+
+- O código da carga aparece em chips; o texto enviado pelo WhatsApp mantém os hífens.
+- No site largo, o título da página começa onde começa o conteúdo.
+
 ## Parte 02 — Navegação e casca (2026-12-18)
 
 O app e o site ganham lugares fixos: abas, menu e um voltar previsível.

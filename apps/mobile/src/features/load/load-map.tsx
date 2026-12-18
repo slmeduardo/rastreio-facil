@@ -1,6 +1,6 @@
 import type { Load, LoadTracking, Place } from "@rastreio/shared";
 import { useCallback } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import type { ApiClient, RequestScope } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
@@ -13,8 +13,13 @@ export const LOAD_TRACKING_POLL_MS = 30_000;
 
 const poll = () => LOAD_TRACKING_POLL_MS;
 
-const mapFrame =
-  process.env.EXPO_OS === "web" ? { height: 260, width: "100%" as const } : undefined;
+/** Below this width the map is shorter, so the totem (the main numbers) shows without scrolling. */
+const NARROW_MAX_WIDTH = 480;
+
+function useMapHeight(): number {
+  const { width } = useWindowDimensions();
+  return width < NARROW_MAX_WIDTH ? 180 : 280;
+}
 
 function LiveMap({ loadId }: { loadId: string }) {
   const request = useCallback(
@@ -22,12 +27,13 @@ function LiveMap({ loadId }: { loadId: string }) {
     [loadId],
   );
   const { data, error } = useApiQuery<LoadTracking>(request, poll);
+  const height = useMapHeight();
   if (data === null) {
     return <FormAlert message={error === null ? null : messageForSignedInAction(error)} />;
   }
   return (
     <>
-      <TrackingMap points={data.points} />
+      <TrackingMap points={data.points} height={height} />
       <FormAlert message={error === null ? null : messageForSignedInAction(error)} />
     </>
   );
@@ -35,6 +41,7 @@ function LiveMap({ loadId }: { loadId: string }) {
 
 /** The map of a load: live tracking while it is tracked, otherwise the planned route. */
 export function LoadMap({ load }: { load: Load }) {
+  const height = useMapHeight();
   if (load.status === "tracking" && load.shipperClosedAt === undefined) {
     return <LiveMap loadId={load.id} />;
   }
@@ -49,7 +56,7 @@ export function LoadMap({ load }: { load: Load }) {
     lng: load.dropoff.lng,
   };
   return (
-    <View style={mapFrame}>
+    <View style={process.env.EXPO_OS === "web" ? { height, width: "100%" } : undefined}>
       <RoutePreview pickup={pickup} dropoff={dropoff} />
     </View>
   );

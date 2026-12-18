@@ -1,17 +1,20 @@
 import type { AuthUser } from "@rastreio/shared";
-import { useFocusEffect } from "expo-router";
+import { type Href, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback } from "react";
 import { Text, View } from "react-native";
 import { ContentPage } from "@/components/content-page";
 import { LinkRow } from "@/components/link-row";
 import { useAuth } from "@/features/auth/auth-context";
 import { LogoutButton } from "@/features/auth/logout-button";
+import { useWideWeb } from "@/navigation/use-wide-web";
 import { colors, spacing, type } from "@/theme";
 import { emailVerificationOf } from "./email-verification";
 import { EmailVerificationSection } from "./email-verification-section";
 
 /** Header title; on the web, the tab title. */
 const TITLE = "Minha conta";
+
+const CREDITS_HREF: Href = "/credits" as string as Href;
 
 /** Exhaustive by the type: a new role breaks the typecheck until it gets a label. */
 export const ROLE_LABEL: Record<AuthUser["role"], string> = {
@@ -39,6 +42,7 @@ export function AccountScreen() {
 }
 
 function AccountContent({ user }: { user: AuthUser }) {
+  const wideWeb = useWideWeb();
   return (
     <ContentPage title={TITLE}>
       <Item label="E-mail">
@@ -50,6 +54,9 @@ function AccountContent({ user }: { user: AuthUser }) {
         <Text style={[type.body, { color: colors.label }]}>{ROLE_LABEL[user.role]}</Text>
       </Item>
       <EmailVerificationStatus user={user} />
+      {user.role === "shipper" && !wideWeb ? (
+        <LinkRow href={CREDITS_HREF} label="Créditos" />
+      ) : null}
       <LinkRow href="/terms" label="Termos de uso e privacidade" />
       {/* Plan 0018: pushed, so "back" returns here. */}
       <LinkRow href="/delete-account" label="Excluir conta" destructive />

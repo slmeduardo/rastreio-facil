@@ -134,6 +134,7 @@ describe("AC-04.8 — Totem por estado", () => {
     );
 
     expect(totem?.title).toBe("Encerrada por você");
+    expect(totem?.items).toEqual([{ value: "—", label: "cobertura", quiet: true }]);
     expect(totem?.footnote).toBe("O resultado sai quando o celular do motorista enviar os dados.");
     expectNoForecast(totem);
   });

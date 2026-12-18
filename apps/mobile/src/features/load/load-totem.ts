@@ -72,7 +72,8 @@ export function loadTotem(load: Load): LoadTotem | null {
       if (load.shipperClosedAt !== undefined) {
         return {
           title: "Encerrada por você",
-          items: [],
+          // The coverage comes with the driver's data, at closing.
+          items: [{ value: "—", label: "cobertura", quiet: true }],
           footnote: "O resultado sai quando o celular do motorista enviar os dados.",
         };
       }

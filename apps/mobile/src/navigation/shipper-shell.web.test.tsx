@@ -564,6 +564,7 @@ describe("AC-02.10 — keyboard focus in the shipper site", () => {
     expect(items.map((item) => (item.textContent ?? "").trim())).toEqual([
       "Cargas",
       "Histórico",
+      "Créditos",
       "Nova carga",
       "Conta",
     ]);

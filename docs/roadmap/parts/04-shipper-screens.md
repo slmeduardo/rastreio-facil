@@ -1,6 +1,6 @@
 # 04 — Telas do embarcador
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/shipper-ui`
 - **Regras:** 4.2, 4.3, 5.1, 5.2, 5.5, 5.6, 6.2, 6.4, 7 e 8 de [business-rules.md](../../product/business-rules.md)
 
@@ -327,3 +327,14 @@ Cada etapa termina com `pnpm check` verde e um commit; as etapas 1 e 2 também c
   detalhe em 720 px (`PAGE_MAX_WIDTH`), formulários em 420 px.
 - **Etapa 5:** `components/confirm-action.tsx` continua, usado pelo motorista; `load-progress.tsx` e
   `shipper-tracking.tsx` saíram, trocados pelo totem e pelo `load-map.tsx`.
+- **Etapa 6:** Créditos é uma seção do menu largo; lá o título não tem "Voltar" (o menu é a saída). No celular,
+  aberta pela Conta, tem.
+- **Etapa 6, revisão de interface:** corrigidos o valor do Pix cortado em 320 px (números menores no totem estreito
+  da web), o "Confirmar encerramento" em vermelho como o cancelar, "Encerrada por você" com a célula de cobertura
+  ("—" até os dados do motorista), endereços longos com o rótulo em cima abaixo de 480 px, mapa de 180 px no
+  celular, nome da carga e "Linha do tempo" como `h2`, linha selecionada com fundo, os dois "Marcar no mapa" com
+  nomes distintos e o trajeto em grafite com o caminhão âmbar.
+- **Etapa 6, deixado para depois** (achados da revisão de interface, fora do escopo ou para a parte de
+  acessibilidade): foco inicial do diálogo em "Voltar"; a barra de etapas anuncia como atual a etapa em andamento;
+  coleta e entrega no mesmo ponto não são barradas; o pino não anda pelo teclado; anel de foco próprio; setas nos
+  filtros em vez de uma parada de Tab por filtro; painel da direita vazio quando a busca não acha nada.

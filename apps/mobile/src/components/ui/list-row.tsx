@@ -52,7 +52,8 @@ export function ListRow({
         borderTopColor: colors.separator,
         borderLeftWidth: selected ? 4 : 0,
         borderLeftColor: colors.accent,
-        backgroundColor: pressed ? colors.background : colors.surface,
+        // The amber stripe alone is under 3:1 on white (WCAG 1.4.11): the selected row is also tinted.
+        backgroundColor: pressed || selected ? colors.background : colors.surface,
       })}
     >
       <View style={{ flex: 1, gap: 1 }}>

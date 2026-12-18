@@ -145,6 +145,8 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
           busyLabel="Encerrando…"
           busy={closing.busy}
           disabled={closing.coolingDown}
+          // It cannot be undone: red, like cancelling (DESIGN.md).
+          destructive
           onConfirm={() => void run("close")}
           onCancel={() => setOpen(null)}
         />
