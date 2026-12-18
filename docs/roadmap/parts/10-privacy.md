@@ -1,6 +1,6 @@
 # 10 — Privacidade: exportar meus dados e prazo do canhoto
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/privacy`
 - **Regras:** 13 de [business-rules.md](../../product/business-rules.md)
 
@@ -184,4 +184,10 @@ interface ExportedLoad {
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+| Decisão                                                                                      | Por quê                                                                                      |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| O motorista liberado antes do rastreio recebe a carga no arquivo, mas sem canhoto nem pontos | O canhoto e os pontos são de quem levou a carga depois (achado na revisão; teste em AC-10.1) |
+| O limite de 5 por hora usa o limitador de e-mail que já existe (`export_account_email`)      | Mesma tabela e mesma regra de `Retry-After` das outras rotas                                 |
+| A marca `photo_deleted_at` é posta depois de apagar o arquivo                                | Se a tarefa cair no meio, a próxima rodada apaga de novo sem erro                            |
