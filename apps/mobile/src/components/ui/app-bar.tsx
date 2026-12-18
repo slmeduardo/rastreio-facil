@@ -17,6 +17,11 @@ export type AppBarProps = {
   title: string;
   /** Under the title: the load code, or a short context line. */
   subtitle?: string;
+  /**
+   * The subtitle wraps instead of being cut: "Você entrou como {e-mail}" must show the whole email
+   * (decision 0014, the clue against a forwarded password link).
+   */
+  subtitleWraps?: boolean;
   /** Shows the back button. */
   onBack?: () => void;
   /** Right side: a short status or one icon button. */
@@ -29,7 +34,14 @@ export type AppBarProps = {
  * The canopy: a graphite bar with the amber fascia stripe, on every screen (DESIGN.md, "Luz de
  * Posto"). It owns the top safe area, so the status bar sits on graphite.
  */
-export function AppBar({ title, subtitle, onBack, trailing, children }: AppBarProps) {
+export function AppBar({
+  title,
+  subtitle,
+  subtitleWraps = false,
+  onBack,
+  trailing,
+  children,
+}: AppBarProps) {
   const insets = useSafeAreaInsets();
   return (
     <View
@@ -77,7 +89,7 @@ export function AppBar({ title, subtitle, onBack, trailing, children }: AppBarPr
           {subtitle ? (
             <Text
               style={[type.code, { color: colors.onChromeMuted, marginTop: 1 }]}
-              numberOfLines={1}
+              numberOfLines={subtitleWraps ? undefined : 1}
             >
               {subtitle}
             </Text>

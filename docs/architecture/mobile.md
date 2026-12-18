@@ -46,10 +46,10 @@ muda o `session-store`; quem navega é o guarda (nenhum `router.replace` nas tel
 grupo; quando o `user.id` muda sem passar pelo login (`signIn` sobre outra sessão; no 0013, a
 adoção de outra aba), o `AccountStack` despacha `CommonActions.reset` no navegador raiz
 (`useNavigation("/")`, com o estado raiz completo: o roteador ignora `RESET` parcial) para
-`(app)` em `index` e desenha `null` até lá; depois, `<Stack key={user.id} />`. Resultado: caminho
+`(app)` → `(tabs)` em `index` e desenha `null` até lá; depois, `<Stack key={user.id} />`. Resultado: caminho
 `/`, nada para "voltar", nenhum componente nem rota de A desenhado para B. O `(app)/_layout.tsx`
-também exporta `unstable_settings = { anchor: APP_HOME }` (0017, de `route-names.ts`, a mesma
-fonte do reset): `/account` aberto direto ou pelo "Pedir um novo link" fica com a inicial embaixo. A mesma conta (`signIn`
+também exporta `unstable_settings = { anchor: APP_TABS }` (0017, de `route-names.ts`, a mesma
+fonte do reset): `/account` aberto direto ou pelo "Pedir um novo link" fica com as abas embaixo. A mesma conta (`signIn`
 de novo, `refreshUser`, o mesmo token relido de outra aba) mantém rota e estado. A adoção de
 outra aba passa pelo mesmo reset. O contrato vale para a pilha do app, não para o histórico do
 navegador: "voltar"/"avançar" restaura o snapshot de navegação guardado de A (rota, `params`,
@@ -71,11 +71,24 @@ terminou com ela aberta), "Ir para o início" faz `replace("/")` e o guarda esco
 `route-names.ts` (os caminhos do `shared` sem a `/`; testes conferem), as duas com `headerShown`;
 `/reset-password` e sai depois do `200` por
 `router.dismissTo("/")`, que troca a rota mesmo quando `/` não está na pilha. Títulos com
-`Stack.Title` (no web, o título da aba). A tela inicial escolhe o conteúdo pelo papel e por
+`Stack.Title`, desenhados pelo cabeçalho comum (abaixo); o título da aba do navegador é fixo. A tela inicial escolhe o conteúdo pelo papel e por
 `process.env.EXPO_OS` (regra 1) e nunca esconde rota: autorização é da API (`403`). **Toda tela
-inicial por papel mantém a linha "Você entrou como {e-mail}" (inteiro)**: depois de uma troca de
+inicial por papel mantém a linha "Você entrou como {e-mail}" (inteiro)**, hoje no subtítulo do
+cabeçalho de Início, que quebra a linha em vez de cortar (`subtitleWraps`): depois de uma troca de
 senha por link, é a pista contra um link repassado por outra pessoa, até o contrato do `peek`
 (mostrar a conta do link antes de usá-lo) ser cumprido (0014, Desenho B; plano 0030).
+
+**Casca (parte 02).** Toda pilha usa `stackHeader` (`src/navigation/stack-header.tsx`): o `AppBar`
+grafite com o título e "Voltar" quando há para onde voltar; `/delete-account` volta sempre à Conta
+(`router.dismissTo`). A área logada é `(app)` → `(tabs)` (`src/navigation/app-tabs.tsx`, com as abas
+sem visual do `expo-router/ui`): as quatro rotas de aba (`index`, `wallet`, `account`, `history`)
+existem para os dois papéis em ordem fixa, e `tabsFor(role)` (`sections.ts`) escolhe as três visíveis,
+na ordem do papel; a do outro papel tem gatilho escondido e `RoleGate` manda para `/`. As abas ficam
+montadas ao trocar, e o `ContentPage` não chama `Stack.Title` dentro delas (`InTabsContext`): o título
+vem da aba ativa. No web a partir de 640 px (`useWideWeb`), o embarcador ganha o `TopMenu` acima da
+pilha, em toda tela logada, e o cabeçalho vira o `PageTitle` claro; as abas somem. A barra de abas e
+o menu não são elementos acessíveis únicos (no iOS isso esconderia os filhos): o papel fica no
+contêiner, e cada aba ou link é um elemento. Decisão da barra própria: [0054](../decisions/0054-own-tab-bar.md).
 
 ## Sessão no aparelho
 

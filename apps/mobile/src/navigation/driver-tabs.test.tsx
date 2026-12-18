@@ -1,5 +1,11 @@
 import { fireEvent, screen } from "expo-router/testing-library";
-import { createTestStore, DRIVER_SESSION, flush, renderWithAuth } from "@/test/render-with-auth";
+import {
+  createTestStore,
+  DRIVER,
+  DRIVER_SESSION,
+  flush,
+  renderWithAuth,
+} from "@/test/render-with-auth";
 
 describe("AC-02.1 — driver tabs", () => {
   it("AC-02.1 shows Início, Carteira and Conta in a tablist, with Início selected", async () => {
@@ -46,6 +52,16 @@ describe("AC-02.1 — driver tabs", () => {
     expect(screen).toHavePathname("/");
     expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
     expect(screen.getByLabelText("Código da carga")).toHaveDisplayValue("K7PM4QXR9TWD");
+  });
+});
+
+describe("AC-02.1 — the account on Início (decision 0014)", () => {
+  it("AC-02.1 the header of Início shows the whole email, never cut", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    const line = screen.getByText(`Você entrou como ${DRIVER.email}`);
+    expect(line.props.numberOfLines).toBeUndefined();
   });
 });
 

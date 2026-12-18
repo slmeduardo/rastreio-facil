@@ -1,6 +1,6 @@
 # 02 — Navegação e casca
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/navigation`
 - **Regras:** 1 e 13 de [business-rules.md](../../product/business-rules.md)
 
@@ -159,14 +159,14 @@ Cada etapa termina com `pnpm check` verde e um commit.
 - **Dado** um embarcador logado com a janela a partir de 640 px
 - **Quando** ele abre qualquer tela logada
 - **Então** o menu do topo aparece e marca a seção atual
-- **Prova:** teste `apps/mobile/src/navigation/shipper-shell.test.tsx`
+- **Prova:** teste `apps/mobile/src/navigation/shipper-shell.web.test.tsx`
 
 ### AC-02.5 — Site estreito
 
 - **Dado** um embarcador logado com a janela abaixo de 640 px
 - **Quando** ele abre uma tela de aba
 - **Então** o menu do topo some e aparecem as abas Início, Cargas e Conta
-- **Prova:** teste `apps/mobile/src/navigation/shipper-shell.test.tsx`
+- **Prova:** teste `apps/mobile/src/navigation/shipper-shell.web.test.tsx`
 
 ### AC-02.6 — Carga aberta por link direto
 
@@ -209,7 +209,7 @@ Cada etapa termina com `pnpm check` verde e um commit.
 - **Quando** a conta muda, sai ou é excluída em uma delas
 - **Então** a outra segue a sessão nova sem mostrar dados da anterior, e "Excluir conta" não recebe a senha
   preenchida pelo navegador
-- **Prova:** manual, no Chrome, roteiro no PR
+- **Prova:** manual, no Chrome com duas abas: sair, entrar com outra conta e excluir a conta (roteiro e prints no PR #45)
 
 ## Riscos e em aberto
 
@@ -238,3 +238,9 @@ Cada etapa termina com `pnpm check` verde e um commit.
 - **O título da aba do navegador fica fixo**, como antes desta parte: nada no roteador o atualiza, e mudá-lo só nas
   abas o deixava errado nas outras telas.
 - **O menu do topo também não é um elemento acessível só**, como a barra de abas.
+- **"Excluir conta" aberta direto volta à Conta** com `router.dismissTo("/account")`, como pede a tabela de
+  endereços.
+- **O e-mail de "Você entrou como" quebra a linha no cabeçalho** em vez de ser cortado, para cumprir a decisão
+  0014 (e-mail inteiro).
+- **Autopreenchimento da senha em "Excluir conta":** o campo pede a senha atual (`current-password`); o robô de
+  teste não tem senha salva, então a conferência fica com o dono no Chrome dele.

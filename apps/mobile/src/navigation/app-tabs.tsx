@@ -54,7 +54,7 @@ function SignedInTabs({ user }: { user: AuthUser }) {
         {wideShipper ? (
           <PageTitle title={title} subtitle={subtitle} />
         ) : (
-          <AppBar title={active.title} subtitle={subtitle} />
+          <AppBar title={active.title} subtitle={subtitle} subtitleWraps />
         )}
         <TabSlot />
         {wideShipper ? (

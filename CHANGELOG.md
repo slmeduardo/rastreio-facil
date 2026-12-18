@@ -3,6 +3,23 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 02 — Navegação e casca (2026-12-18)
+
+O app e o site ganham lugares fixos: abas, menu e um voltar previsível.
+
+### Adicionado
+
+- Cabeçalho grafite com faixa âmbar em todas as telas, com os ícones do protótipo (`react-native-svg`).
+- Abas próprias ([0054](docs/decisions/0054-own-tab-bar.md)): motorista com Início, Carteira e Conta; embarcador
+  com Início, Cargas e Conta no celular.
+- No site a partir de 640 px, menu do embarcador no topo: Cargas, Histórico, Nova carga e Conta.
+- Tela de Histórico; Cargas ativas sem as encerradas e as de Pix vencido.
+
+### Mudado
+
+- "Sair" virou "Sair da conta" e foi para a aba Conta; a tela inicial perdeu os links soltos.
+- "Excluir conta" aberta por link volta à Conta; o endereço do outro papel leva ao início.
+
 ## Parte 00 — Fundação do trabalho (2026-12-17)
 
 Repositório reorganizado para contar uma história só. Nada muda para quem usa o produto.
