@@ -1,6 +1,6 @@
 # 05 — Telas do motorista
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/driver-ui`
 - **Regras:** 4.4, 4.5, 5.3, 5.6, 5.7, 6.1, 6.3, 6.4 e 8 de [business-rules.md](../../product/business-rules.md)
 
