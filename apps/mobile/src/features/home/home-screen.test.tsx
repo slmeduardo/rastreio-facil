@@ -1,6 +1,4 @@
 import type { AuthResponse } from "@rastreio/shared";
-import { act } from "@testing-library/react-native";
-import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
 import {
   createTestStore,
@@ -24,36 +22,43 @@ describe("HomeContent by role and device (rule 1)", () => {
       routes: { "(app)/home-probe": () => <HomeContent user={session.user} platform={platform} /> },
     });
     expect(screen.getByText(text)).toBeOnTheScreen();
-    expect(screen.getByText(`Você entrou como ${session.user.email}`)).toBeOnTheScreen();
-    expect(screen.getByRole("button", { name: "Sair" })).toBeOnTheScreen();
+    expect(screen.queryByText(`Você entrou como ${session.user.email}`)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sair da conta" })).toBeNull();
+    expect(screen.queryByText("Minha conta")).toBeNull();
+    if (session.user.role === "driver") {
+      expect(screen.queryByText("Carteira")).toBeNull();
+    }
   });
 });
 
-describe("Minha conta (plan 0017)", () => {
+describe("Conta tab (plan 0017)", () => {
   it.each<[string, AuthResponse]>([
     ["driver", DRIVER_SESSION],
     ["shipper", SHIPPER_SESSION],
-  ])("%s: the link opens /account, and back returns to the home", async (_label, session) => {
-    const { store } = createTestStore({ session });
-    await renderWithAuth(store, { initialUrl: "/" });
-    await fireEvent.press(screen.getByText("Minha conta"));
-    await flush();
-    expect(screen).toHavePathname("/account");
-    expect(screen.getByText("Tipo de conta")).toBeOnTheScreen();
-    await act(async () => {
-      router.back();
-    });
-    await flush();
-    expect(screen).toHavePathname("/");
-    expect(screen.getByText(`Você entrou como ${session.user.email}`)).toBeOnTheScreen();
-  });
+  ])(
+    "%s: the Conta tab opens /account, and Início returns to the home",
+    async (_label, session) => {
+      const { store } = createTestStore({ session });
+      await renderWithAuth(store, { initialUrl: "/" });
+      await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
+      await flush();
+      expect(screen).toHavePathname("/account");
+      expect(screen.getByText("Tipo de conta")).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole("tab", { name: "Início" }));
+      await flush();
+      expect(screen).toHavePathname("/");
+      expect(screen.getByText(`Você entrou como ${session.user.email}`)).toBeOnTheScreen();
+    },
+  );
 });
 
-describe("Sair", () => {
+describe("Sair da conta", () => {
   it("goes back to the login, clears the device, then sends the logout", async () => {
     const { store, session, owner, http } = createTestStore({ session: DRIVER_SESSION });
     await renderWithAuth(store, { initialUrl: "/" });
-    await fireEvent.press(screen.getByRole("button", { name: "Sair" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Sair da conta" }));
     await flush();
     expect(screen).toHavePathname("/login");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -69,8 +74,10 @@ describe("Sair", () => {
     try {
       const { store, session } = createTestStore({ session: DRIVER_SESSION });
       await renderWithAuth(store, { initialUrl: "/" });
+      await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
+      await flush();
       session.storage.failClear = 2;
-      await fireEvent.press(screen.getByRole("button", { name: "Sair" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Sair da conta" }));
       await flush();
       expect(screen).toHavePathname("/login");
       expect(screen.getByRole("alert")).toHaveTextContent(

@@ -197,6 +197,30 @@ describe("one mount and one navigation state per account (edge 1 of plan 0010)",
   });
 });
 
+describe("AC-02.3 — account switch resets the tabs", () => {
+  it("AC-02.3 account A on Carteira, then B signs in → B's / with Início selected, nothing of A and nothing to go back to", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", { status: 200, body: { load: null } });
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    await fireEvent.press(screen.getByRole("tab", { name: "Carteira" }));
+    await flush();
+    expect(screen).toHavePathname("/wallet");
+    expect(screen.getByRole("header", { name: "Carteira" })).toBeOnTheScreen();
+
+    await fromOutside(() => store.signIn(SHIPPER_SESSION));
+
+    expect(screen).toHavePathname("/");
+    expect(router.canGoBack()).toBe(false);
+    expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Cargas ativas" })).toBeOnTheScreen();
+    expect(screen.getByText(`Você entrou como ${SHIPPER.email}`)).toBeOnTheScreen();
+    expect(screen.queryByRole("header", { name: "Carteira" })).toBeNull();
+    expect(screen.queryByLabelText("Código da carga")).toBeNull();
+    expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
+  });
+});
+
 describe("another tab (plan 0013)", () => {
   // Rules 2.6 and 13: nothing of an account (nor any session value) reaches a log.
   const LOGS = ["error", "warn", "log"] as const;

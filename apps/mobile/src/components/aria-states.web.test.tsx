@@ -3,7 +3,7 @@ import { click, type Mounted, mount } from "@/test/render-dom";
 import { CheckboxField } from "./checkbox-field";
 import { SubmitButton } from "./submit-button";
 import { Button } from "./ui/button";
-import { TabBarPreview } from "./ui/tab-bar-preview";
+import { TabBar, TabBarButton } from "./ui/tab-bar";
 
 // Project `web` (jsdom): renders with react-native-web and checks the ARIA attributes in the DOM.
 
@@ -28,10 +28,26 @@ function Toggle({ initial }: { initial: boolean }) {
   return <CheckboxField label="Li e aceito os termos" value={value} onValueChange={setValue} />;
 }
 
+const TABS = [
+  { icon: "home", label: "Carga" },
+  { icon: "wallet", label: "Carteira" },
+  { icon: "user", label: "Conta" },
+] as const;
+
 function Tabs() {
   const [active, setActive] = useState(0);
   return (
-    <TabBarPreview tabs={["Carga", "Carteira", "Conta"]} active={active} onChange={setActive} />
+    <TabBar>
+      {TABS.map((tab, index) => (
+        <TabBarButton
+          key={tab.label}
+          icon={tab.icon}
+          label={tab.label}
+          isFocused={index === active}
+          onPress={() => setActive(index)}
+        />
+      ))}
+    </TabBar>
   );
 }
 

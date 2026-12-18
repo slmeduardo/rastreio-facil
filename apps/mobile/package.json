@@ -33,7 +33,10 @@
         "testMatch": [
           "<rootDir>/src/**/*.web.test.ts?(x)",
           "<rootDir>/src/**/*.test.web.ts?(x)"
-        ]
+        ],
+        "moduleNameMapper": {
+          "^@react-native/assets-registry/registry(\\.js)?$": "react-native-web/asset-registry"
+        }
       }
     ]
   },

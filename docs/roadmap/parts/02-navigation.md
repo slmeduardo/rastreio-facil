@@ -227,3 +227,9 @@ Cada etapa termina com `pnpm check` verde e um commit.
   esconderia o botão de voltar do VoiceOver.
 - **Dois "Voltar" na tela da carga:** o do cabeçalho e o de desistir na confirmação de cancelar. O segundo muda de
   nome nas partes 04 e 05, junto com o miolo dessas telas.
+- **A barra de abas não é um elemento acessível só**, pelo mesmo motivo do cabeçalho: os testes procuram as abas,
+  não a lista.
+- **As quatro rotas de aba existem para os dois papéis**, em ordem fixa; a do outro papel fica com gatilho escondido
+  e manda para `/` (`navigation/role-gate.tsx`).
+- **Jest da web** usa o mesmo atalho do Expo para o registro de imagens do `react-native-svg`
+  (`apps/mobile/package.json`).

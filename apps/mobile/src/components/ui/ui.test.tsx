@@ -4,6 +4,7 @@ import {
   render,
   screen,
 } from "@testing-library/react-native";
+import { type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { colors, palette } from "@/theme";
 import { AppBar } from "./app-bar";
@@ -11,6 +12,7 @@ import { Button } from "./button";
 import { CodeChips, codeGroups } from "./code-chips";
 import { ICON_NAMES, Icon } from "./icon";
 import { StepBar } from "./step-bar";
+import { TabBar, TabBarButton } from "./tab-bar";
 import { Totem } from "./totem";
 
 const METRICS = {
@@ -105,6 +107,35 @@ describe("AppBar", () => {
     expect(screen.queryByText("←")).toBeNull();
     await fireEvent.press(back);
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AC-02.10 — tab bar: names, roles, selected state and touch targets", () => {
+  test("AC-02.10 TabBar is a tablist, each TabBarButton is a tab with name, selected state and at least 48 px, and onPress is called", async () => {
+    const onPress = jest.fn();
+    await render(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <TabBar>
+          <TabBarButton icon="home" label="Início" isFocused onPress={onPress} />
+          <TabBarButton icon="wallet" label="Carteira" />
+          <TabBarButton icon="user" label="Conta" />
+        </TabBar>
+      </SafeAreaProvider>,
+    );
+
+    // The bar is a tablist but not an accessible element itself: on iOS that would hide its tabs.
+    const first = screen.getByRole("tab", { name: "Início", selected: true });
+    expect(first.parent?.props.accessibilityRole).toBe("tablist");
+    expect(first.parent?.props.accessible).toBeUndefined();
+    expect(screen.getByRole("tab", { name: "Carteira", selected: false })).toBeOnTheScreen();
+    expect(screen.getByRole("tab", { name: "Conta", selected: false })).toBeOnTheScreen();
+    for (const tab of screen.getAllByRole("tab")) {
+      const style = StyleSheet.flatten(tab.props.style as StyleProp<ViewStyle>);
+      expect(style?.minHeight).toBeGreaterThanOrEqual(48);
+    }
+
+    await fireEvent.press(screen.getByRole("tab", { name: "Início" }));
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 });
 
