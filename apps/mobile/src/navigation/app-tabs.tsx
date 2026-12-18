@@ -52,7 +52,12 @@ function SignedInTabs({ user }: { user: AuthUser }) {
     <InTabsContext.Provider value={true}>
       <Tabs>
         {wideShipper ? (
-          <PageTitle title={title} subtitle={subtitle} />
+          <PageTitle
+            title={title}
+            subtitle={subtitle}
+            // Início and Histórico are the list beside the load; Conta is a form.
+            layout={active.name === "account" ? "form" : "full"}
+          />
         ) : (
           <AppBar title={active.title} subtitle={subtitle} subtitleWraps />
         )}

@@ -102,7 +102,7 @@ describe("load screen", () => {
       { status: 200, body: paid },
     );
     await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
-    expect(screen.getByText("Aguardando pagamento")).toBeOnTheScreen();
+    expect(screen.getByText("Aguardando o Pix")).toBeOnTheScreen();
     expect(screen.getByText("000201-fake-code")).toBeOnTheScreen();
     expect(screen.getByLabelText("QR Code do Pix")).toBeOnTheScreen();
 
@@ -126,7 +126,7 @@ describe("paid load", () => {
     );
     http.script(`POST /loads/${LOAD.id}/cancel`, { status: 200, body: cancelled });
     await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
-    expect(screen.getByText("ABCD-EFGH-2345")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Código A B C D   E F G H   2 3 4 5")).toBeOnTheScreen();
 
     await press("Cancelar carga");
     expect(http.callsTo(`POST /loads/${LOAD.id}/cancel`)).toHaveLength(0);
@@ -184,7 +184,7 @@ describe("releasing the driver", () => {
     expect(http.callsTo(`POST /loads/${LOAD.id}/release-driver`)).toHaveLength(0);
     await press("Confirmar liberação");
 
-    expect(screen.getByText("ZZZZ-ZZZZ-2345")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Código Z Z Z Z   Z Z Z Z   2 3 4 5")).toBeOnTheScreen();
   });
 });
 

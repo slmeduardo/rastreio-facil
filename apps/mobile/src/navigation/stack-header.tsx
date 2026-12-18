@@ -10,6 +10,12 @@ import { useWideWeb } from "./use-wide-web";
  */
 const BACK_TO: Readonly<Record<string, Href>> = { "delete-account": "/account" };
 
+/** Stacked screens wider than a form on the shipper's wide website (spec 04). */
+const LAYOUT: Readonly<Record<string, "page" | "full">> = {
+  "loads/new": "full",
+  "loads/[id]": "page",
+};
+
 /**
  * The graphite header (`AppBar`) for every screen of the root and `(auth)` stacks: the route title
  * and a back button when there is somewhere to go back to. Terms and email links stay graphite even
@@ -44,7 +50,7 @@ function StackHeader({
         ? () => navigation.goBack()
         : () => router.dismissTo(backTo);
   if (lightOnWideShipper && wideShipper) {
-    return <PageTitle title={title} onBack={onBack} />;
+    return <PageTitle title={title} onBack={onBack} layout={LAYOUT[route.name]} />;
   }
   return <AppBar title={title} onBack={onBack} />;
 }

@@ -1,5 +1,6 @@
 import { Text, View } from "react-native";
 import { colors, continuousCorners, radius, spacing, type } from "@/theme";
+import { CodeChips, codeGroups } from "./code-chips";
 
 export type TotemItem = {
   /** Already formatted: "152 km", "18:40", "94%", "R$ 7,00". */
@@ -24,6 +25,8 @@ export type TotemProps = {
   placement?: "attached" | "standalone";
   /** One big number instead of a row (the wallet balance). */
   large?: boolean;
+  /** A load code, in chips under the title, before the numbers (spec 04, "Paga, com código"). */
+  code?: string;
 };
 
 /**
@@ -37,9 +40,13 @@ export function Totem({
   footnote,
   placement = "attached",
   large = false,
+  code,
 }: TotemProps) {
   const attached = placement === "attached";
-  const summary = items.map((item) => `${item.label}: ${item.value}`).join(", ");
+  const summary = [
+    ...(code === undefined ? [] : [`código: ${codeGroups(code).join(" ")}`]),
+    ...items.map((item) => `${item.label}: ${item.value}`),
+  ].join(", ");
   return (
     <View
       accessible
@@ -76,6 +83,11 @@ export function Totem({
           <Text style={[type.footnote, { color: colors.onChromeMuted }]}>{aside}</Text>
         ) : null}
       </View>
+      {code === undefined ? null : (
+        <View style={{ marginTop: spacing.sm }}>
+          <CodeChips code={code} tone="chrome" />
+        </View>
+      )}
       <View style={{ flexDirection: "row", marginTop: spacing.xs + 2 }}>
         {items.map((item, index) => (
           <View

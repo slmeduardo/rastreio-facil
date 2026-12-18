@@ -97,7 +97,11 @@ export function NewLoadScreen() {
               borderRightWidth: 1,
               borderRightColor: colors.separator,
             }}
-            contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
+            contentContainerStyle={{
+              paddingHorizontal: spacing.md,
+              paddingVertical: spacing.lg,
+              gap: spacing.md,
+            }}
           >
             {nameField}
             {pickupField}

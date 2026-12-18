@@ -5,6 +5,7 @@ import { Card } from "@/components/card";
 import { AppBar } from "@/components/ui/app-bar";
 import { Button } from "@/components/ui/button";
 import { CodeChips } from "@/components/ui/code-chips";
+import { Dialog } from "@/components/ui/dialog";
 import { FilterChips } from "@/components/ui/filter-chips";
 import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
@@ -58,6 +59,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function DesignSystemScreen() {
   const [tab, setTab] = useState(0);
   const [filter, setFilter] = useState("all");
+  const [dialogOpen, setDialogOpen] = useState(false);
   const canGoBack = useCanGoBack();
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -215,6 +217,20 @@ export function DesignSystemScreen() {
               onPress={() => {}}
             />
           </Card>
+        </Section>
+
+        <Section title="Diálogo">
+          <Button label="Cancelar carga" variant="outline" onPress={() => setDialogOpen(true)} />
+          <Dialog
+            visible={dialogOpen}
+            title="Cancelar a carga?"
+            message="R$ 15,00 viram crédito para outra carga. A taxa do Pix não volta, e o crédito não pode ser sacado."
+            confirmLabel="Confirmar cancelamento"
+            busyLabel="Cancelando…"
+            destructive
+            onConfirm={() => setDialogOpen(false)}
+            onCancel={() => setDialogOpen(false)}
+          />
         </Section>
 
         <Section title="Avisos">

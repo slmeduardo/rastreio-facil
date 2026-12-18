@@ -1,31 +1,38 @@
-import { formatCents, type Load, RULES } from "@rastreio/shared";
-import { useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
-import { Linking, Text } from "react-native";
+import { formatCents, type Load } from "@rastreio/shared";
+import { Stack, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { Linking, ScrollView, Text, View } from "react-native";
 import type { ApiClient, RequestScope } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
 import { Card } from "@/components/card";
-import { ConfirmAction } from "@/components/confirm-action";
 import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
 import { LinkButton } from "@/components/link-button";
 import { Loading } from "@/components/loading";
 import { SubmitButton } from "@/components/submit-button";
+import { codeGroups } from "@/components/ui/code-chips";
+import { StepBar } from "@/components/ui/step-bar";
+import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
-import { ShipperTracking } from "@/features/tracking/shipper-tracking";
 import { useApiQuery } from "@/hooks/use-api-query";
 import { useSubmit } from "@/hooks/use-submit";
-import { colors, type } from "@/theme";
-import { loadTitle } from "./load-name";
-import { LoadProgress } from "./load-progress";
-import { loadStatusLabel } from "./load-status";
+import { useWideWeb } from "@/navigation/use-wide-web";
+import { colors, PAGE_MAX_WIDTH, spacing, type } from "@/theme";
+import { LoadActions } from "./load-actions";
+import { LOAD_TRACKING_POLL_MS, LoadMap } from "./load-map";
+import { loadTitle, routeLabel } from "./load-name";
+import { LoadTimeline } from "./load-timeline";
+import { loadTotem } from "./load-totem";
 import { PixPayment } from "./pix-payment";
 import { ReceiptView } from "./receipt-view";
 
+export { LOAD_TRACKING_POLL_MS };
+
 export const LOAD_POLL_MS = 5_000;
 
-export const LOAD_TRACKING_POLL_MS = 30_000;
+const DETAIL_TITLE = "Carga";
+const COPIED_MS = 2_000;
 
 /** While the shipper watches, a load changes by its Pix or by what its driver does. */
 const pollWhileChanging = (load: Load) => {
@@ -38,10 +45,66 @@ const pollWhileChanging = (load: Load) => {
 /** One load of the shipper: its situation and, while unpaid, the Pix (rule 4.2). */
 export function LoadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const wideWeb = useWideWeb();
+  if (wideWeb) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <Stack.Title>{DETAIL_TITLE}</Stack.Title>
+        <ScrollView
+          contentContainerStyle={{
+            padding: spacing.lg,
+            gap: spacing.md,
+            width: "100%",
+            maxWidth: PAGE_MAX_WIDTH,
+            alignSelf: "center",
+          }}
+        >
+          <LoadDetail id={id} />
+        </ScrollView>
+      </View>
+    );
+  }
   return (
-    <ContentPage title="Carga">
+    <ContentPage title={DETAIL_TITLE}>
       <LoadDetail id={id} />
     </ContentPage>
+  );
+}
+
+function loadSteps(load: Load): { done: number; running: boolean } | null {
+  switch (load.status) {
+    case "awaiting_payment":
+      return { done: 0, running: true };
+    case "payment_expired":
+      return null;
+    case "paid":
+      return { done: 1, running: true };
+    case "linked":
+      return { done: 2, running: true };
+    case "tracking":
+      return { done: 3, running: load.shipperClosedAt === undefined };
+    case "closed":
+      return load.outcome === "completed" ? { done: 4, running: false } : null;
+  }
+}
+
+function SummaryLine({ label, value }: { label: string; value: string }) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "baseline",
+        justifyContent: "space-between",
+        gap: spacing.sm,
+      }}
+    >
+      <Text style={[type.body, { color: colors.secondaryLabel }]}>{label}</Text>
+      <Text
+        style={[type.body, { flex: 1, color: colors.label, fontWeight: "700", textAlign: "right" }]}
+      >
+        {value}
+      </Text>
+    </View>
   );
 }
 
@@ -54,34 +117,6 @@ export function LoadDetail({ id }: { id: string }) {
   );
   const { data: load, error, reload } = useApiQuery(request, pollWhileChanging);
   const simulation = useSubmit<undefined>();
-  const cancellation = useSubmit<Load>();
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
-  const closing = useSubmit<Load>();
-  const releasing = useSubmit<Load>();
-  const [confirmingClose, setConfirmingClose] = useState(false);
-
-  async function close(): Promise<void> {
-    const scope = accountScope();
-    if (scope === null) {
-      return;
-    }
-    const result = await closing.submit(() => loadApi.closeLoad(api, scope, id));
-    if (result !== null) {
-      setConfirmingClose(false);
-      reload();
-    }
-  }
-
-  async function release(): Promise<void> {
-    const scope = accountScope();
-    if (scope === null) {
-      return;
-    }
-    const result = await releasing.submit(() => loadApi.releaseDriver(api, scope, id));
-    if (result !== null) {
-      reload(); // also after a refusal: the load changed under the screen
-    }
-  }
 
   async function simulate(): Promise<void> {
     const scope = accountScope();
@@ -94,135 +129,50 @@ export function LoadDetail({ id }: { id: string }) {
     }
   }
 
-  async function cancel(): Promise<void> {
-    const scope = accountScope();
-    if (scope === null) {
-      return;
-    }
-    const result = await cancellation.submit(() => loadApi.cancelLoad(api, scope, id));
-    if (result !== null) {
-      setConfirmingCancel(false);
-      reload(); // also after a refusal: the load changed under the screen
-    }
-  }
-
-  const failure =
-    releasing.error ?? closing.error ?? cancellation.error ?? simulation.error ?? error;
-  const line = [type.body, { color: colors.label }];
+  const failure = simulation.error ?? error;
+  const totem = load === null ? null : loadTotem(load);
+  const steps = load === null ? null : loadSteps(load);
+  const hasName = load !== null && load.name !== null && load.name !== "";
 
   return (
     <>
       {load === null && error === null ? <Loading /> : null}
       {load === null ? null : (
         <>
-          <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
-            {loadTitle(load)}
-          </Text>
-          <Text style={[type.title, { color: colors.label }]}>{loadStatusLabel(load)}</Text>
-          <LoadProgress load={load} />
-          <Card>
-            <Text style={line}>Coleta: {load.pickup.address}</Text>
-            <Text style={line}>Entrega: {load.dropoff.address}</Text>
-            <Text style={line}>Preço da carga: {formatCents(load.priceCents)}</Text>
-          </Card>
-          {load.status === "awaiting_payment" && load.pix !== null ? (
+          <View style={{ gap: spacing.xxs }}>
+            <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+              {loadTitle(load)}
+            </Text>
+            {hasName ? (
+              <Text style={[type.callout, { color: colors.secondaryLabel }]}>
+                {routeLabel(load)}
+              </Text>
+            ) : null}
+          </View>
+          <LoadMap load={load} />
+          {totem !== null ? (
+            <Totem placement="standalone" {...totem} />
+          ) : load.status === "awaiting_payment" && load.pix !== null ? (
             <PixPayment pix={load.pix} />
           ) : null}
+          {steps === null ? null : <StepBar done={steps.done} running={steps.running} />}
           {load.code === null ? null : <LoadCode code={load.code} />}
-          {load.status === "paid" && load.code === null ? (
-            <Text style={line}>
-              Sem código disponível: não há mais troca de motorista. Cancele a carga para receber o
-              valor em crédito.
-            </Text>
-          ) : null}
-          {load.canReleaseDriver ? (
-            <ConfirmAction
-              label="Liberar motorista"
-              consequences="O motorista sai da carga e um novo código é gerado. Só há uma troca por carga."
-              confirmLabel="Confirmar liberação"
-              busy={releasing.busy}
-              disabled={releasing.coolingDown}
-              onConfirm={() => void release()}
-            />
-          ) : null}
+          <Card>
+            <SummaryLine label="Coleta" value={load.pickup.address} />
+            <SummaryLine label="Entrega" value={load.dropoff.address} />
+            <SummaryLine label="Preço da carga" value={formatCents(load.priceCents)} />
+          </Card>
           {load.receiptTakenAt === undefined ? null : (
             <ReceiptView loadId={load.id} takenAt={load.receiptTakenAt} />
           )}
-          {load.status !== "tracking" ? null : load.shipperClosedAt === undefined ? (
-            <ShipperTracking loadId={load.id} />
-          ) : (
-            <Text style={line}>
-              Carga encerrada. O resultado sai quando o celular do motorista enviar os dados, ou em
-              até {RULES.SYNC_DEADLINE_HOURS} horas.
-            </Text>
-          )}
+          <LoadTimeline load={load} />
+          <LoadActions load={load} onChanged={reload} />
+          {load.status === "closed" || load.status === "payment_expired" ? (
+            <LinkButton href="/loads/new" label="Nova carga" />
+          ) : null}
         </>
       )}
       <FormAlert message={failure === null ? null : messageForSignedInAction(failure)} />
-      {load?.status !== "paid" && load?.status !== "linked" ? null : confirmingCancel ? (
-        <>
-          <Text style={line}>
-            Ao cancelar, {formatCents(load.priceCents)} viram crédito para outra carga. A taxa do
-            Pix não volta, e o crédito não pode ser sacado.
-          </Text>
-          <SubmitButton
-            label="Confirmar cancelamento"
-            busyLabel="Cancelando…"
-            busy={cancellation.busy}
-            disabled={cancellation.coolingDown}
-            onPress={() => void cancel()}
-            destructive
-          />
-          <SubmitButton
-            label="Voltar"
-            busyLabel="Voltar"
-            variant="secondary"
-            disabled={cancellation.busy}
-            onPress={() => setConfirmingCancel(false)}
-          />
-        </>
-      ) : (
-        <SubmitButton
-          label="Cancelar carga"
-          busyLabel="Cancelando…"
-          onPress={() => setConfirmingCancel(true)}
-          destructive
-          variant="secondary"
-        />
-      )}
-      {load?.status !== "tracking" ||
-      load.shipperClosedAt !== undefined ? null : confirmingClose ? (
-        <>
-          <Text style={line}>
-            Encerrar confirma que você recebeu a carga e não pode ser desfeito. O rastreio termina
-            agora, e a cobertura decide o resultado quando o celular do motorista enviar os dados.
-          </Text>
-          <SubmitButton
-            label="Confirmar encerramento"
-            busyLabel="Encerrando…"
-            busy={closing.busy}
-            disabled={closing.coolingDown}
-            onPress={() => void close()}
-            destructive
-          />
-          <SubmitButton
-            label="Voltar"
-            busyLabel="Voltar"
-            variant="secondary"
-            disabled={closing.busy}
-            onPress={() => setConfirmingClose(false)}
-          />
-        </>
-      ) : (
-        <SubmitButton
-          label="Encerrar carga"
-          busyLabel="Encerrando…"
-          onPress={() => setConfirmingClose(true)}
-        />
-      )}
-      {load?.status === "closed" || load?.status === "payment_expired" ? (
-        <LinkButton href="/loads/new" label="Criar nova carga" />
-      ) : null}
       {load === null && error !== null ? (
         <SubmitButton label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
       ) : null}
@@ -241,13 +191,21 @@ export function LoadDetail({ id }: { id: string }) {
 }
 
 /** Copies on the web; elsewhere, and if refused, the text stays selectable. */
-function CopyButton({ text, variant }: { text: string; variant?: "secondary" }) {
+function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
+  // "Código copiado" for a moment only: later the clipboard may hold something else.
+  useEffect(() => {
+    if (!copied) {
+      return;
+    }
+    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const clipboard = process.env.EXPO_OS === "web" ? globalThis.navigator?.clipboard : undefined;
   return clipboard === undefined ? null : (
     <SubmitButton
       label={copied ? "Código copiado" : "Copiar código"}
-      variant={variant}
+      variant="secondary"
       busyLabel="Copiando…"
       onPress={() =>
         void clipboard.writeText(text).then(
@@ -261,20 +219,21 @@ function CopyButton({ text, variant }: { text: string; variant?: "secondary" }) 
 
 /** The code for the driver, to copy or send (rule 5.2). */
 function LoadCode({ code }: { code: string }) {
-  const shown = code.match(/.{1,4}/g)?.join("-") ?? code;
+  const shown = codeGroups(code).join("-");
   const message = `Código da carga no Rastreio Fácil: ${shown}`;
   return (
     <>
-      <Text style={[type.body, { color: colors.label }]}>Código para o motorista:</Text>
-      <Text selectable style={[type.title, { color: colors.label }]}>
-        {shown}
-      </Text>
-      <CopyButton text={shown} variant="secondary" />
       <SubmitButton
         label="Enviar pelo WhatsApp"
         busyLabel="Abrindo…"
-        onPress={() => void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(message)}`)}
+        onPress={() =>
+          // No WhatsApp to open: the code stays on the screen to copy; the URL is never logged.
+          void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(message)}`).catch(
+            () => undefined,
+          )
+        }
       />
+      <CopyButton text={shown} />
     </>
   );
 }

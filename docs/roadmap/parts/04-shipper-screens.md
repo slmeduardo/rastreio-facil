@@ -316,3 +316,14 @@ Cada etapa termina com `pnpm check` verde e um commit; as etapas 1 e 2 também c
 - **Etapa 2:** os números ao vivo usam os pontos na mesma janela que o envio aceita (do início do rastreio ao relógio
   do banco, com a folga de 5 min do relógio do aparelho); a lista lê os pontos de todas as cargas em rastreio numa
   consulta só.
+- **Etapa 5:** a carga encerrada traz `coveragePercent` (a cobertura gravada no fechamento) para os totens finais.
+- **Etapa 5:** o código fica em chips dentro do totem (prop `code` do `Totem`); o texto do WhatsApp e o copiar usam o
+  código com hífens.
+- **Etapa 5:** depois de uma ação aceita, nenhuma ação aparece até a carga voltar mudada, para não cancelar ou liberar
+  duas vezes antes do recarregamento; uma recusa fecha o diálogo, recarrega a carga e mostra o alerta na página. Na
+  espera de um `429`, o "Confirmar" do diálogo fica desligado; Escape e o voltar do Android não fecham o diálogo
+  enquanto a ação roda.
+- **Etapa 5:** no site largo o título da página acompanha a largura da tela: lista e nova carga na largura toda,
+  detalhe em 720 px (`PAGE_MAX_WIDTH`), formulários em 420 px.
+- **Etapa 5:** `components/confirm-action.tsx` continua, usado pelo motorista; `load-progress.tsx` e
+  `shipper-tracking.tsx` saíram, trocados pelo totem e pelo `load-map.tsx`.

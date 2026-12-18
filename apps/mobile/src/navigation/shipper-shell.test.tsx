@@ -104,7 +104,7 @@ describe("AC-02.6 — a load opened directly, and history", () => {
     http.script("GET /loads", { status: 200, body: { loads: [LOAD] } });
     await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
 
-    expect(screen.getByText("ABCD-EFGH-2345")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Código A B C D   E F G H   2 3 4 5")).toBeOnTheScreen();
     const headerBack = screen.getAllByRole("button", { name: "Voltar" })[0];
     if (headerBack === undefined) {
       throw new Error("no header Voltar");
