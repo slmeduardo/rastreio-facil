@@ -164,6 +164,21 @@ function currentLabels(nav: HTMLElement): string[] {
   );
 }
 
+/** A tab stop: either a positive `tabIndex` (0 is the usual) or an element focusable by default. */
+function isKeyboardFocusable(element: HTMLElement): boolean {
+  const tag = element.tagName.toLowerCase();
+  if (tag === "a" && element.hasAttribute("href")) {
+    return true;
+  }
+  if (
+    ["button", "input", "select", "textarea"].includes(tag) &&
+    !element.hasAttribute("disabled")
+  ) {
+    return true;
+  }
+  return element.getAttribute("tabindex") === "0" || element.tabIndex === 0;
+}
+
 describe("AC-02.4 — shipper top menu on the wide web", () => {
   const WIDE_CASES: { path: string; current: string[]; title?: string }[] = [
     { path: "/", current: ["Cargas"], title: "Cargas ativas" },
@@ -323,5 +338,76 @@ describe("AC-02.6 — Cargas ativas on the site lists only the active loads", ()
     );
     expect(text()).not.toContain("Rua Vencida, 20");
     expect(text()).not.toContain("Rua Encerrada, 30");
+  });
+});
+
+describe("AC-02.9 — endSession on the wide web", () => {
+  beforeAll(() => {
+    (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
+      ResizeObserverStub;
+  });
+
+  beforeEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("AC-02.9 a shipper at 1280 px on /history goes to the login with the notice and the top menu is gone", async () => {
+    const { store, http } = storeFor(SHIPPER_SESSION);
+    scriptForPath(http, "/history");
+    await openApp({ store, initialUrl: "/history", width: 1280 });
+
+    await waitForNavigation();
+    await waitForHeading("Histórico");
+
+    await act(async () => {
+      await store.endSession("session_expired");
+    });
+
+    const alert = await waitFor(
+      () => document.querySelector<HTMLElement>('[role="alert"]'),
+      "the session notice",
+    );
+    expect(alert.textContent).toContain("Sua sessão terminou. Entre de novo.");
+    await waitFor(() => (window.location.pathname === "/login" ? true : null), "the login path");
+    await waitFor(() => (navigation() === null ? true : null), "the top menu to be gone");
+    expect(tabs()).toHaveLength(0);
+    expect(document.body.textContent ?? "").not.toContain(SHIPPER_SESSION.user.email);
+  });
+});
+
+describe("AC-02.10 — keyboard focus in the shipper site", () => {
+  beforeAll(() => {
+    (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
+      ResizeObserverStub;
+  });
+
+  beforeEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("AC-02.10 at 1280 px every top-menu item is keyboard focusable", async () => {
+    const { store, http } = storeFor(SHIPPER_SESSION);
+    scriptForPath(http, "/");
+    await openApp({ store, initialUrl: "/", width: 1280 });
+
+    const nav = await waitForNavigation();
+    const items = Array.from(nav.querySelectorAll<HTMLElement>('[role="link"], [role="button"]'));
+    expect(items.map((item) => (item.textContent ?? "").trim())).toEqual([
+      "Cargas",
+      "Histórico",
+      "Nova carga",
+      "Conta",
+    ]);
+    expect(items.every(isKeyboardFocusable)).toBe(true);
+  });
+
+  it("AC-02.10 at 390 px every shipper tab is keyboard focusable", async () => {
+    const { store, http } = storeFor(SHIPPER_SESSION);
+    scriptForPath(http, "/");
+    await openApp({ store, initialUrl: "/", width: 390 });
+
+    await waitFor(() => (tabs().length === 3 ? true : null), "the three shipper tabs");
+    expect(tabNames()).toEqual(["Início", "Cargas", "Conta"]);
+    expect(tabs().every(isKeyboardFocusable)).toBe(true);
   });
 });

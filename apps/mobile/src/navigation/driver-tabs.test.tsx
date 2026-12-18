@@ -104,4 +104,21 @@ describe("AC-02.2 — screens over the tabs", () => {
     expect(screen.getByRole("header", { name: "Início" })).toBeOnTheScreen();
     expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
   });
+
+  it("AC-02.2 /delete-account opened directly: Voltar goes to Conta with the Conta tab selected", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/delete-account" });
+
+    expect(screen).toHavePathname("/delete-account");
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Voltar" })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
+    await flush();
+
+    expect(screen).toHavePathname("/account");
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.getByRole("tab", { name: "Conta", selected: true })).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Conta" })).toBeOnTheScreen();
+  });
 });

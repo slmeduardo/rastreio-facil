@@ -106,6 +106,65 @@ describe("AppRoot guards", () => {
   });
 });
 
+describe("AC-02.9 — endSession leaves any signed-in screen for the login with the notice", () => {
+  const EXPIRED = "Sua sessão terminou. Entre de novo.";
+
+  it("AC-02.9 a driver on the Carteira tab goes to the login with the notice, no tab and nothing of the account", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByRole("tab", { name: "Carteira" }));
+    await flush();
+    expect(screen).toHavePathname("/wallet");
+    expect(screen.getByRole("header", { name: "Carteira" })).toBeOnTheScreen();
+
+    await fromOutside(() => store.endSession("session_expired"));
+
+    expect(screen).toHavePathname("/login");
+    expect(screen.getByRole("alert")).toHaveTextContent(EXPIRED);
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.queryByRole("header", { name: "Carteira" })).toBeNull();
+    expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
+  });
+
+  it("AC-02.9 a shipper on the Cargas tab (/history) goes to the login with the notice, no tab and nothing of the account", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    http.script("GET /loads", { status: 200, body: { loads: [] } });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByRole("tab", { name: "Cargas" }));
+    await flush();
+    expect(screen).toHavePathname("/history");
+    expect(screen.getByRole("header", { name: "Cargas" })).toBeOnTheScreen();
+
+    await fromOutside(() => store.endSession("session_expired"));
+
+    expect(screen).toHavePathname("/login");
+    expect(screen.getByRole("alert")).toHaveTextContent(EXPIRED);
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.queryByRole("header", { name: "Cargas" })).toBeNull();
+    expect(screen.queryByText(SHIPPER.email, { exact: false })).toBeNull();
+  });
+
+  it("AC-02.9 with /delete-account above the tabs, endSession goes to the login with the notice and drops that screen", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
+    await flush();
+    expect(screen).toHavePathname("/account");
+    await fireEvent.press(screen.getByText("Excluir conta"));
+    await flush();
+    expect(screen).toHavePathname("/delete-account");
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+
+    await fromOutside(() => store.endSession("session_expired"));
+
+    expect(screen).toHavePathname("/login");
+    expect(screen.getByRole("alert")).toHaveTextContent(EXPIRED);
+    expect(screen.queryByText("Excluir conta")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Voltar" })).toBeNull();
+    expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
+  });
+});
+
 /** A signed-in route with local state: the text typed lives only in the component. */
 function Draft() {
   const { state } = useAuth();
@@ -462,6 +521,27 @@ describe("AC-02.8 — links de e-mail com o cabeçalho novo", () => {
     await flush();
     expect(screen).toHavePathname("/account");
     expect(screen.getByText("Termos de uso e privacidade")).toBeOnTheScreen();
+  });
+
+  it("AC-02.8 /verify-email opened directly signed in: Ir para o início goes to / with Início selected and nothing to go back to", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: VERIFY_EMAIL_PATH });
+    expect(screen).toHavePathname(VERIFY_EMAIL_PATH);
+    expect(headerWithTitle("Confirmar e-mail")).toBeOnTheScreen();
+    expect(router.canGoBack()).toBe(false);
+
+    await fireEvent.press(screen.getByText(EXIT));
+    await flush();
+
+    expect(screen).toHavePathname("/");
+    expect(screen.getByRole("header", { name: "Início" })).toBeOnTheScreen();
+    expect(screen.getAllByRole("tab").map((tab) => tab.props.accessibilityLabel)).toEqual([
+      "Início",
+      "Carteira",
+      "Conta",
+    ]);
+    expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
+    expect(router.canGoBack()).toBe(false);
   });
 });
 
