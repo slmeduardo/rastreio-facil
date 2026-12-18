@@ -13,6 +13,15 @@ const BACK_TO: Readonly<Record<string, Href>> = {
   "edit-name": "/account",
 };
 
+/** Stacked screens wider than a form on the shipper's wide website (spec 04). */
+const LAYOUT: Readonly<Record<string, "page" | "full">> = {
+  "loads/new": "full",
+  "loads/[id]": "page",
+};
+
+/** Sections of the shipper's wide top menu that are stacked screens: the menu is the way out, no back. */
+const WIDE_MENU_SECTIONS: ReadonlySet<string> = new Set(["credits"]);
+
 /**
  * The graphite header (`AppBar`) for every screen of the root and `(auth)` stacks: the route title
  * and a back button when there is somewhere to go back to. Terms and email links stay graphite even
@@ -47,7 +56,13 @@ function StackHeader({
         ? () => navigation.goBack()
         : () => router.dismissTo(backTo);
   if (lightOnWideShipper && wideShipper) {
-    return <PageTitle title={title} onBack={onBack} />;
+    return (
+      <PageTitle
+        title={title}
+        onBack={WIDE_MENU_SECTIONS.has(route.name) ? undefined : onBack}
+        layout={LAYOUT[route.name]}
+      />
+    );
   }
   return <AppBar title={title} onBack={onBack} />;
 }

@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { type Load, type LoadQuote, RULES } from "@rastreio/shared";
+import {
+  CURRENT_TRACKING_CONSENT_VERSION,
+  type DriverActiveLoad,
+  type Load,
+  type LoadQuote,
+  RULES,
+} from "@rastreio/shared";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loads, pixCharges, shipperCreditEntries } from "../db/schema.js";
+import { loadCodes, loads, pixCharges, shipperCreditEntries } from "../db/schema.js";
 import { findCreditBalanceMismatches } from "../payments/credit-reconciliation.js";
 import { dueChargesQuery, PixChargesService } from "../payments/pix-charges.service.js";
 import { pixTxid } from "../payments/pix-txid.js";
@@ -323,5 +329,178 @@ describe("charge transitions", () => {
     ).rejects.toMatchObject({
       cause: { constraint_name: "loads_expiry_requires_unpaid" },
     });
+  });
+});
+
+function postAction(token: string, url: string, payload?: object) {
+  return testApp.app.inject({
+    method: "POST",
+    url,
+    headers: { authorization: `Bearer ${token}` },
+    payload,
+  });
+}
+
+describe("AC-04.13 load name and timeline", () => {
+  it("AC-04.13 keeps the optional name in the detail, list and driver load", async () => {
+    const { token, user } = await newShipper();
+    await giveCredit(user.id);
+    const res = await postAction(token, "/loads", { ...body(0), name: "NF 4821" });
+    expect(res.statusCode).toBe(201);
+    const created = res.json<Load>();
+    expect(created.name).toBe("NF 4821");
+
+    expect((await get(token, `/loads/${created.id}`)).json<Load>().name).toBe("NF 4821");
+    const listed = (await get(token, "/loads")).json<{ loads: Load[] }>().loads;
+    expect(listed.find((load) => load.id === created.id)?.name).toBe("NF 4821");
+
+    const driver = await createUserWithSession(testApp.app, { role: "driver" });
+    const linked = await postAction(driver.token, "/driver/load", { code: created.code ?? "" });
+    expect(linked.statusCode).toBe(200);
+    expect(linked.json<DriverActiveLoad>().load?.name).toBe("NF 4821");
+    const active = await get(driver.token, "/driver/load");
+    expect(active.statusCode).toBe(200);
+    expect(active.json<DriverActiveLoad>().load?.name).toBe("NF 4821");
+  });
+
+  it("AC-04.13 stores null without a name or with only spaces", async () => {
+    const withoutShipper = await newShipper();
+    const withoutRes = await postAction(
+      withoutShipper.token,
+      "/loads",
+      body(await pixTotal(withoutShipper.token)),
+    );
+    expect(withoutRes.statusCode).toBe(201);
+    const withoutName = withoutRes.json<Load>();
+    expect(withoutName.name).toBeNull();
+    expect(
+      (await get(withoutShipper.token, `/loads/${withoutName.id}`)).json<Load>().name,
+    ).toBeNull();
+    expect(
+      (await get(withoutShipper.token, "/loads"))
+        .json<{ loads: Load[] }>()
+        .loads.find((load) => load.id === withoutName.id)?.name,
+    ).toBeNull();
+
+    const blankShipper = await newShipper();
+    const blankRes = await postAction(blankShipper.token, "/loads", {
+      ...body(await pixTotal(blankShipper.token)),
+      name: "   ",
+    });
+    expect(blankRes.statusCode).toBe(201);
+    const blank = blankRes.json<Load>();
+    expect(blank.name).toBeNull();
+    expect((await get(blankShipper.token, `/loads/${blank.id}`)).json<Load>().name).toBeNull();
+  });
+
+  it("AC-04.13 refuses a name longer than 60 characters", async () => {
+    const { token } = await newShipper();
+    const res = await postAction(token, "/loads", {
+      ...body(await pixTotal(token)),
+      name: "x".repeat(RULES.LOAD_NAME_MAX_LENGTH + 1),
+    });
+    expectApiError(res, 400, "invalid_body");
+    expect((await get(token, "/loads")).json()).toEqual({ loads: [] });
+  });
+
+  it("AC-04.13 builds the timeline oldest first through payment, link, swap, tracking and closing", async () => {
+    const { token, user } = await newShipper();
+    await giveCredit(user.id);
+    const createdRes = await postAction(token, "/loads", { ...body(0), name: "NF 4821" });
+    expect(createdRes.statusCode).toBe(201);
+    const created = createdRes.json<Load>();
+    const id = created.id;
+    expect(created.timeline).toEqual([
+      { kind: "created", at: created.createdAt },
+      { kind: "paid", at: created.paidAt },
+    ]);
+
+    const firstDriver = await createUserWithSession(testApp.app, { role: "driver" });
+    const linked = await postAction(firstDriver.token, "/driver/load", {
+      code: created.code ?? "",
+    });
+    expect(linked.statusCode).toBe(200);
+    expect((await get(token, `/loads/${id}`)).json<Load>().timeline.map((e) => e.kind)).toEqual([
+      "created",
+      "paid",
+      "driver_linked",
+    ]);
+
+    const releasedRes = await postAction(token, `/loads/${id}/release-driver`);
+    expect(releasedRes.statusCode).toBe(200);
+    const released = releasedRes.json<Load>();
+    expect(released.status).toBe("paid");
+    expect(released.timeline.map((e) => e.kind)).toEqual([
+      "created",
+      "paid",
+      "driver_linked",
+      "driver_released",
+    ]);
+    const newCodeRow = (
+      await testApp.db.select().from(loadCodes).where(eq(loadCodes.loadId, id))
+    ).find((row) => row.code === released.code);
+    expect(newCodeRow).toBeDefined();
+    expect(released.timeline.find((e) => e.kind === "driver_released")?.at).toBe(
+      newCodeRow?.createdAt.toISOString(),
+    );
+
+    const secondDriver = await createUserWithSession(testApp.app, { role: "driver" });
+    const relinked = await postAction(secondDriver.token, "/driver/load", {
+      code: released.code ?? "",
+    });
+    expect(relinked.statusCode).toBe(200);
+    const afterRelink = (await get(token, `/loads/${id}`)).json<Load>();
+    expect(afterRelink.timeline.map((e) => e.kind)).toEqual([
+      "created",
+      "paid",
+      "driver_linked",
+      "driver_released",
+      "driver_linked",
+    ]);
+    const usedCodeRow = (
+      await testApp.db.select().from(loadCodes).where(eq(loadCodes.loadId, id))
+    ).find((row) => row.code === released.code);
+    expect(usedCodeRow?.usedAt).not.toBeNull();
+    expect(afterRelink.timeline.filter((e) => e.kind === "driver_linked")[1]?.at).toBe(
+      usedCodeRow?.usedAt?.toISOString(),
+    );
+
+    const started = await postAction(secondDriver.token, `/driver/loads/${id}/tracking`, {
+      consentVersion: CURRENT_TRACKING_CONSENT_VERSION,
+    });
+    expect(started.statusCode).toBe(200);
+    expect((await get(token, `/loads/${id}`)).json<Load>().timeline.map((e) => e.kind)).toEqual([
+      "created",
+      "paid",
+      "driver_linked",
+      "driver_released",
+      "driver_linked",
+      "tracking_started",
+    ]);
+
+    const closedRes = await postAction(token, `/loads/${id}/close`);
+    expect(closedRes.statusCode).toBe(200);
+    const closed = closedRes.json<Load>();
+    expect(closed.shipperClosedAt).toBeDefined();
+    expect(closed.timeline.map((e) => e.kind)).toEqual([
+      "created",
+      "paid",
+      "driver_linked",
+      "driver_released",
+      "driver_linked",
+      "tracking_started",
+      "shipper_closed",
+    ]);
+    expect(closed.timeline.at(-1)).toEqual({
+      kind: "shipper_closed",
+      at: closed.shipperClosedAt,
+    });
+    const times = closed.timeline.map((event) => Date.parse(event.at));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+
+    const listed = (await get(token, "/loads")).json<{ loads: Load[] }>().loads;
+    expect(listed.find((load) => load.id === id)?.timeline.map((e) => e.kind)).toEqual(
+      closed.timeline.map((e) => e.kind),
+    );
   });
 });

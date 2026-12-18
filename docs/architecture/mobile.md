@@ -508,6 +508,16 @@ tela e no corpo do `POST`.
 (`features/load/`). O `requestId` se repete só quando o resultado é desconhecido; a tela da carga relê
 a cada 5 s enquanto aguarda o pagamento; "Simular pagamento" só com `__DEV__`.
 
+**Parte 04.** A lista (`load-list.tsx`) tem busca e filtros (`load-filters.ts`), uma linha por carga
+(`load-row.ts`) com o título de `load-name.ts` (nome ou "cidade → cidade"); no site largo, Início e Histórico são a
+lista (360 px) ao lado da carga escolhida (`load-split-view.tsx`). A nova carga tem nome, "Marcar no mapa"
+(`place-picker.web.tsx`, só web) e o Pix com QR (`pix-payment.tsx`, dependência `qrcode`) e contagem. O detalhe
+(`LoadDetail`) mostra o totem de cada estado (`load-totem.ts`, puro), a barra de etapas, o código em chips com
+WhatsApp e copiar, a linha do tempo, o mapa (`load-map.tsx`: rastreio ao vivo ou rota) e as ações em `Dialog`
+(`load-actions.tsx`); depois de uma ação aceita, nenhuma ação aparece até a carga voltar mudada. Créditos
+(`/credits`, `features/credits/`) ficam no menu largo e na Conta do celular. No site largo o `PageTitle` acompanha a
+largura da tela (`layout`: formulário 420 px, página 720 px ou largura toda).
+
 ## Mapa do embarcador
 
 **Mapa do embarcador** (só web): `leaflet` com blocos de `tile.openstreetmap.org`. O navegador

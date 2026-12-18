@@ -138,6 +138,7 @@ describe("linking by code (rules 5.2 and 5.3)", () => {
     expect(res.json<DriverActiveLoad>().load).toEqual({
       id: load.id,
       status: "linked",
+      name: null,
       pickup: load.pickup,
       dropoff: load.dropoff,
       rewardCents: RULES.DRIVER_REWARD_CENTS,

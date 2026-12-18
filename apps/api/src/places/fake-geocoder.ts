@@ -1,6 +1,9 @@
-import type { Place } from "@rastreio/shared";
+import { distanceMeters, type Place, type Position } from "@rastreio/shared";
 import { type Env, FAKE_GEOCODER_REQUIRES_LOCAL_DEV, isLocalDev } from "../config/env.js";
 import { Geocoder, PLACE_RESULTS_LIMIT } from "./geocoder.js";
+
+/** Within this distance from a catalog place, reverse search uses its label. */
+const REVERSE_MAX_DISTANCE_METERS = 1000;
 
 /** Fixed catalog with made-up coordinates close to the real places. */
 const CATALOG: readonly Place[] = [
@@ -35,5 +38,18 @@ export class FakeGeocoder extends Geocoder {
       return words.every((word) => text.includes(word));
     });
     return Promise.resolve(found.slice(0, PLACE_RESULTS_LIMIT));
+  }
+
+  reverse(position: Position): Promise<Place> {
+    let label = `Ponto no mapa (${position.lat.toFixed(5)}, ${position.lng.toFixed(5)})`;
+    let nearestMeters = Number.POSITIVE_INFINITY;
+    for (const place of CATALOG) {
+      const meters = distanceMeters(position, place);
+      if (meters <= REVERSE_MAX_DISTANCE_METERS && meters < nearestMeters) {
+        nearestMeters = meters;
+        label = place.label;
+      }
+    }
+    return Promise.resolve({ label, lat: position.lat, lng: position.lng });
   }
 }

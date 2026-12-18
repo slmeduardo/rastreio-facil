@@ -44,6 +44,7 @@ const LINKED: DriverActiveLoad = {
   load: {
     id: LOAD_ID,
     status: "linked",
+    name: null,
     pickup: { address: "Avenida Paulista, 1000", lat: -23.5, lng: -46.6 },
     dropoff: { address: "Porto de Santos", lat: -23.9, lng: -46.3 },
     rewardCents: 700,

@@ -10,10 +10,13 @@ import {
   type LoadReceipt,
   type LoadTracking,
   loadListSchema,
+  loadLiveSchema,
   loadQuoteSchema,
   loadReceiptSchema,
   loadSchema,
+  type PlaceReverseResponse,
   type PlaceSearchResponse,
+  placeReverseResponseSchema,
   placeSearchResponseSchema,
   type ReceiptRequest,
   type SendPointsResponse,
@@ -35,6 +38,19 @@ export function searchPlaces(
     method: "GET",
     path: `/places/search?q=${encodeURIComponent(query)}`,
     response: placeSearchResponseSchema,
+    ...inScope(scope),
+  });
+}
+
+export function reversePlace(
+  api: ApiClient,
+  scope: RequestScope,
+  position: { lat: number; lng: number },
+): Promise<ApiResult<PlaceReverseResponse>> {
+  return api.request({
+    method: "GET",
+    path: `/places/reverse?lat=${position.lat}&lng=${position.lng}`,
+    response: placeReverseResponseSchema,
     ...inScope(scope),
   });
 }
@@ -189,22 +205,22 @@ const isPosition = (value: unknown): value is LoadTracking["points"][number] =>
   typeof value.lat === "number" &&
   typeof value.lng === "number";
 
+/** Hand-written for the points array, which can be long; the live numbers go through their schema. */
 const loadTracking: ResponseSchema<LoadTracking> = {
-  safeParse: (input) =>
-    isObject(input) &&
-    typeof input.startedAt === "string" &&
-    (input.lastSignalAt === null || typeof input.lastSignalAt === "string") &&
-    Array.isArray(input.points) &&
-    input.points.every(isPosition)
-      ? {
-          success: true,
-          data: {
-            startedAt: input.startedAt,
-            lastSignalAt: input.lastSignalAt,
-            points: input.points,
-          },
-        }
-      : { success: false },
+  safeParse: (input) => {
+    if (
+      !isObject(input) ||
+      typeof input.startedAt !== "string" ||
+      !Array.isArray(input.points) ||
+      !input.points.every(isPosition)
+    ) {
+      return { success: false };
+    }
+    const live = loadLiveSchema.safeParse(input);
+    return live.success
+      ? { success: true, data: { ...live.data, startedAt: input.startedAt, points: input.points } }
+      : { success: false };
+  },
 };
 
 export function startTracking(

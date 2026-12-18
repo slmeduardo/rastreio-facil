@@ -3,7 +3,8 @@ import { Text } from "react-native";
 import { ContentPage } from "@/components/content-page";
 import { useAuth } from "@/features/auth/auth-context";
 import { DriverHome } from "@/features/driver/driver-home";
-import { LoadList } from "@/features/load/load-list";
+import { LoadSplitView } from "@/features/load/load-split-view";
+import { useWideWeb } from "@/navigation/use-wide-web";
 import { colors, type } from "@/theme";
 
 const TITLE = "Rastreio Fácil";
@@ -20,6 +21,10 @@ export function HomeScreen() {
 /** `platform` is `process.env.EXPO_OS`, a prop so the tests cover the four combinations. */
 export function HomeContent({ user, platform }: { user: AuthUser; platform: string | undefined }) {
   const web = platform === "web";
+  const wideWeb = useWideWeb();
+  if (user.role === "shipper" && web && wideWeb) {
+    return <LoadSplitView kind="active" />;
+  }
   if (user.role === "driver" && !web) {
     return <DriverHome />;
   }
@@ -41,7 +46,7 @@ function RoleContent({ role, web }: { role: AuthUser["role"]; web: boolean }) {
       );
     case "shipper":
       return web ? (
-        <LoadList filter="active" />
+        <LoadSplitView kind="active" />
       ) : (
         <Text style={[type.body, { color: colors.label }]}>
           As telas do embarcador ficam no site.

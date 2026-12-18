@@ -48,6 +48,7 @@ const LOAD: Load = {
   id: "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
   status: "paid",
   outcome: null,
+  name: null,
   priceCents: 1500,
   creditAppliedCents: 0,
   pickup: { address: PICKUP.label, lat: PICKUP.lat, lng: PICKUP.lng },
@@ -56,6 +57,8 @@ const LOAD: Load = {
   paidAt: "2026-12-07T12:05:00.000Z",
   code: "ABCDEFGH2345",
   pix: null,
+  timeline: [],
+  live: null,
 };
 
 function setViewport(width: number): void {
@@ -648,6 +651,7 @@ describe("AC-02.10 — keyboard focus in the shipper site", () => {
     expect(items.map((item) => (item.textContent ?? "").trim())).toEqual([
       "Cargas",
       "Histórico",
+      "Créditos",
       "Nova carga",
       "Conta",
     ]);

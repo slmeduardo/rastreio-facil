@@ -19,6 +19,7 @@ import { useWideWeb } from "./use-wide-web";
 const TAB_ROUTE_NAMES = ["index", "wallet", "account", "history"];
 
 const HISTORY_HREF: Href = "/history" as string as Href;
+const CREDITS_HREF: Href = "/credits" as string as Href;
 
 /** "(app)" → "(tabs)" (Início), with a new key and nothing to go back to. */
 const APP_AT_HOME: Omit<Route<string>, "key"> & { state: PartialState<NavigationState> } = {
@@ -61,6 +62,12 @@ function ShipperTopMenu() {
       label: "Histórico",
       current: section === "history",
       onPress: () => goToSection(HISTORY_HREF),
+    },
+    {
+      key: "credits",
+      label: "Créditos",
+      current: section === "credits",
+      onPress: () => goToSection(CREDITS_HREF),
     },
     {
       key: "account",

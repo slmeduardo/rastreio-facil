@@ -45,6 +45,7 @@ const RESULT_LOAD_ID = "4c1e2f3a-5b6d-4e7f-8a9b-0c1d2e3f4a5b";
 export const GALLERY_LINKED_LOAD: DriverLoad = {
   id: LOAD_ID,
   status: "linked",
+  name: null,
   pickup: PICKUP,
   dropoff: DROPOFF,
   rewardCents: 700,

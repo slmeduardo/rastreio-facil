@@ -25,6 +25,11 @@ dado do pagador), `shipper_credit_entries` (livro do crédito, só de inclusão)
 `shipper_credit_balances` (saldo, escrito só pelo gatilho do lançamento; é a linha que dois usos
 simultâneos disputam). Em `loads`: `credit_applied_cents` e `create_request_id` (idempotência).
 
+**Créditos para o embarcador** (parte 04): `GET /credits` (só embarcador, `no-store`) devolve o saldo e os 50
+movimentos mais recentes, cada um com a carga (nome e endereços). A rota fica em `loads/credits.controller.ts`,
+porque `payments/` não importa `auth/`; a consulta fica em `payments/shipper-credit.service.ts`. Só lê: nada de
+dinheiro muda.
+
 ## O que o banco recusa
 
 **O banco recusa** (`drizzle/0010_payments_guards.sql`):

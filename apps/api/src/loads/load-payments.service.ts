@@ -281,6 +281,7 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
         .values({
           shipperId,
           createRequestId: request.requestId,
+          name: request.name ?? null,
           priceCents: quote.priceCents,
           creditAppliedCents: quote.creditAppliedCents,
           driverRewardCents: RULES.DRIVER_REWARD_CENTS,

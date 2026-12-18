@@ -56,6 +56,7 @@ const POSITION = { lat: DROPOFF.lat + 0.02878, lng: DROPOFF.lng, isMocked: false
 const TRACKING_LOAD = {
   id: LOAD_ID,
   status: "tracking" as const,
+  name: null,
   pickup: { address: "Avenida Paulista, 1000", lat: -23.5, lng: -46.6 },
   dropoff: DROPOFF,
   rewardCents: 700,

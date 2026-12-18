@@ -10,11 +10,20 @@ telas em [mobile.md](mobile.md).
 `GET /loads/:id`. `POST /loads` é idempotente por `requestId`; no máximo 3 cargas aguardando pagamento
 `[A CONFIRMAR]`; provedor fora do ar desfaz a carga (`503 pix_unavailable`), que some das listas.
 
+**O que a carga traz** (parte 04): `name` opcional (até `RULES.LOAD_NAME_MAX_LENGTH`, coluna `loads.name` com
+`CHECK`, gravado só em `load-payments.service.ts`), `timeline` (eventos em ordem, montados em `load-timeline.ts`
+das horas da carga e dos códigos emitidos, numa consulta só para a lista inteira), `live` nas cargas em rastreio
+e, na encerrada, `coveragePercent` (a cobertura gravada no fechamento). O motorista também vê o nome. A saída
+de um motorista (liberado ou desistente) entra na linha do tempo na hora de `load_codes.revoked_at`; códigos antigos,
+sem essa hora, usam a criação do código seguinte.
+
 ## Busca de endereço
 
 **Busca de endereço** (0023): `GET /places/search?q=` (só embarcador, até 5 resultados), atrás da porta
 `Geocoder`. `GEOCODER` é obrigatório; `fake` (catálogo fixo) segue as mesmas travas do Pix simulado.
-Provedor real e limite de uso `[A CONFIRMAR]`.
+`GET /places/reverse?lat=&lng=` (parte 04, "Marcar no mapa") devolve o endereço de um ponto; o `fake` usa o item
+do catálogo a até 1 km, senão "Ponto no mapa (lat, lng)". As duas seguem sem limite de taxa até o geocoder real
+(parte 11). Provedor real e limite de uso `[A CONFIRMAR]`.
 
 ## Código, vínculo e cancelamento
 
@@ -44,6 +53,12 @@ parte 14). As colunas novas são imutáveis por gatilho (`drizzle/0028`).
 10 min `[A CONFIRMAR]`; repetição não duplica; pontos de antes do início ou do futuro, com 5 min de
 folga, são descartados). `GET /loads/:id/tracking`: só o embarcador dono e só em `tracking` (`404`
 fora disso), até os 5000 pontos mais novos. **Coordenada nunca vai para log nem para erro.**
+
+**Números ao vivo** (parte 04, `live-numbers.ts`): o rastreio e a lista trazem `remainingKm` (linha reta do último
+ponto à entrega, uma casa), `coveragePercent` (a mesma conta do fechamento), `lastSignalAt`, `quietSince` (sem ponto
+há `RULES.SIGNAL_QUIET_MINUTES`) e `stoppedSince`. Contam só os pontos na janela que o envio aceita (do início do
+rastreio ao relógio do banco, com os 5 min de folga), e a lista lê os pontos de todas as cargas em rastreio numa
+consulta só (`readNewestTrackingPoints`). Sem previsão de chegada: só distância em linha reta.
 
 ## Canhoto e encerramento
 

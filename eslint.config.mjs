@@ -43,6 +43,7 @@ const MOBILE_IMPORTS = {
   "features/*": ["api", "components", "config", "hooks", "links", "navigation", "theme"],
   "features/account": ["features/auth"],
   "features/auth": ["features/legal", "features/tracking"],
+  "features/credits": ["features/load"],
   // dev-only gallery
   "features/design-system": ["features/auth", "features/driver", "features/wallet"],
   "features/driver": ["features/auth", "features/tracking"],

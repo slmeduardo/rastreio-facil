@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TERMS_VERSION_MAX_LENGTH } from "./auth.ts";
+import type { LoadLive } from "./load.ts";
 
 /**
  * Version of the location consent text the driver accepts before tracking (section 6.3). The final
@@ -42,9 +43,7 @@ export interface SendPointsResponse {
 }
 
 /** What the shipper of a load sees while it is tracked. Points are oldest first. */
-export interface LoadTracking {
+export interface LoadTracking extends LoadLive {
   startedAt: string;
-  /** Device time of the newest point, or null before the first one. */
-  lastSignalAt: string | null;
   points: { recordedAt: string; lat: number; lng: number }[];
 }

@@ -140,6 +140,7 @@ export class DriverLoadsService {
     const load: DriverLoad = {
       id: row.id,
       status: row.status,
+      name: row.name,
       pickup: { address: row.pickupAddress, lat: row.pickupLat, lng: row.pickupLng },
       dropoff: { address: row.dropoffAddress, lat: row.dropoffLat, lng: row.dropoffLng },
       rewardCents: row.driverRewardCents,

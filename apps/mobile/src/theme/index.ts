@@ -84,3 +84,6 @@ export const elevation = {
 
 /** In the office browser the form does not stretch across the whole screen. */
 export const FORM_MAX_WIDTH = 420;
+
+/** A page to read in the office browser (a load's detail): wider than a form, still a column. */
+export const PAGE_MAX_WIDTH = 720;
