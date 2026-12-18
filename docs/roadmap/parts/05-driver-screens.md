@@ -78,13 +78,14 @@ apps/mobile/src/
     receipt-camera.tsx                      câmera e estados do canhoto
     load-result.tsx                         concluída, confirmada, não comprovada, interrompida, liberado, cancelada
     trip-numbers.ts                         km, último envio, guardados (função pura)
+    date-format.ts                          dd/mm e HH:MM (função pura)
   features/wallet/
     wallet-screen.tsx              alterar  visual novo, mínimo de RULES, movimentos
     withdraw-dialog.tsx            criar    Saque − taxa = Você recebe
     pix-key-form.tsx               alterar  sem autofill
   features/tracking/
     tracking-panel.tsx             alterar  só a lógica; a tela passa para features/driver
-    receipt-panel.tsx              alterar  só a lógica; a tela passa para receipt-camera
+    receipt-flow.ts                alterar  só a lógica; a tela passa para receipt-camera
 docs/product/business-rules.md, docs/architecture/loads.md, CHANGELOG.md   alterar
 ```
 
@@ -140,10 +141,15 @@ closedBy?: "receipt" | "shipper";      // só em completed
 | Interromper         | **Interromper a viagem?** · A carga termina agora e você não recebe nada por ela. Use se o caminhão quebrou ou a entrega não vai acontecer. · Interromper viagem · Voltar |
 | Perto do destino    | Entregou? Envie o canhoto. · Fotografar canhoto                                                                                                                           |
 | Longe               | A foto precisa ser tirada a até 2 km do destino.                                                                                                                          |
+| Sem câmera          | **Sem acesso à câmera** · Para enviar o canhoto, permita o uso da câmera nos ajustes do celular. · Abrir ajustes · Voltar                                                 |
+| Foto não aceita     | **Foto não aceita** · A foto não foi aceita. Tire outra. · Fotografar de novo                                                                                             |
+| Canhoto na fila     | **Canhoto salvo no celular** · Ele é enviado quando houver internet, e vale o horário da foto: {HH:MM}. · Enviar agora                                                    |
 | Concluída           | Carga concluída · R$ 7,00 seu prêmio · libera {dd/mm}                                                                                                                     |
 | Confirmada          | O embarcador confirmou a entrega · R$ 7,00 seu prêmio                                                                                                                     |
 | Interrompida        | Viagem interrompida · R$ 0 nesta carga · Você já pode pegar outra carga.                                                                                                  |
+| Não comprovada      | **Entrega não comprovada** · O canhoto não chegou a tempo. Você já pode pegar outra carga.                                                                                |
 | Liberado            | Você saiu desta carga · O embarcador trocou de motorista. O código que você usou não vale mais.                                                                           |
+| Cancelada           | **Carga cancelada** · O embarcador cancelou esta carga. Você já pode pegar outra.                                                                                         |
 | Carteira            | Disponível para saque · {R$ x} em espera · libera {dd/mm} · Saque mínimo de R$ 7,00                                                                                       |
 | Saque               | Sacar {valor}? · Saque · Taxa do Pix · Você recebe                                                                                                                        |
 

@@ -12,13 +12,14 @@ import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
 import { currentPosition } from "@/features/tracking/location-updates";
-import { ReceiptPanel } from "@/features/tracking/receipt-panel";
+import { useReceipt } from "@/features/tracking/receipt-flow";
 import type { DeviceTracking } from "@/features/tracking/tracking-control";
 import { trackingStore } from "@/features/tracking/tracking-store";
 import { PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
+import { ReceiptCamera } from "./receipt-camera";
 import { tripNumbers } from "./trip-numbers";
 
 const INTERRUPT_NOTE = "Use se o caminhão quebrou ou a entrega não vai acontecer.";
@@ -43,6 +44,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
   const [hasReceipt, setHasReceipt] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const interrupting = useSubmit<DriverActiveLoad>();
+  const receipt = useReceipt(load, reload);
 
   useEffect(() => {
     void load.id; // a new load starts a fresh read
@@ -112,6 +114,10 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
   const message =
     interrupting.error === null ? INTERRUPT_MESSAGE : messageForSignedInAction(interrupting.error);
 
+  if (receipt.cameraOpen) {
+    return <ReceiptCamera flow={receipt} />;
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <AppBar
@@ -160,7 +166,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
               </View>
             </>
           ) : null}
-          <ReceiptPanel key={load.id} load={load} onSent={reload} />
+          <ReceiptCamera flow={receipt} />
           {hasReceipt ? null : (
             <View
               style={{

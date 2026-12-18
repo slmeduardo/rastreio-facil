@@ -25,7 +25,6 @@ import { useApiQuery } from "@/hooks/use-api-query";
 import { type Submit, useSubmit } from "@/hooks/use-submit";
 import { colors, spacing, type } from "@/theme";
 import { ActiveLoad } from "./active-load";
-import { LastResult } from "./last-result";
 import {
   codeActionErrorMessage,
   isActiveLoadConflict,
@@ -34,6 +33,7 @@ import {
   RATE_LIMITED_LATER_TEXT,
   rateLimitedMessage,
 } from "./load-preview";
+import { LoadResult } from "./load-result";
 
 export const BAD_CODE_FORMAT = `O código tem ${RULES.CODE_LENGTH} letras e números.`;
 
@@ -228,7 +228,7 @@ function HomeWithoutLoad({
             ]}
           />
         )}
-        {data?.lastResult === undefined ? null : <LastResult result={data.lastResult} />}
+        {data?.lastResult === undefined ? null : <LoadResult result={data.lastResult} />}
       </ScrollView>
     </View>
   );

@@ -59,6 +59,7 @@ export type ButtonProps = {
   busy?: boolean;
   /** Shown while busy ("Pagando…"). */
   busyLabel?: string;
+  accessibilityLabel?: string;
   accessibilityHint?: string;
 };
 
@@ -69,12 +70,14 @@ export function Button({
   disabled = false,
   busy = false,
   busyLabel,
+  accessibilityLabel,
   accessibilityHint,
 }: ButtonProps) {
   const off = disabled || busy;
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       aria-busy={busy}
       accessibilityHint={accessibilityHint}
       disabled={off}

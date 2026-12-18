@@ -101,9 +101,9 @@ describe("AC-05.1 — Início sem carga", () => {
       "Conta",
     ]);
     expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
-    expect(
-      screen.getByText("Última carga (Porto de Santos): concluída. Prêmio: R$ 7,00"),
-    ).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Carga concluída" })).toBeOnTheScreen();
+    expect(screen.getAllByText(/R\$\s7,00/).length).toBeGreaterThan(0);
+    expect(screen.getByText("seu prêmio")).toBeOnTheScreen();
 
     expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(1);
     expect(http.callsTo("GET /driver/wallet").length).toBeGreaterThanOrEqual(1);
@@ -112,9 +112,8 @@ describe("AC-05.1 — Início sem carga", () => {
   it("AC-05.1 shows an interrupted last result without a reward", async () => {
     await openHome(LAST_INTERRUPTED);
 
-    expect(
-      screen.getByText("Última carga (Porto de Santos): viagem interrompida, sem prêmio"),
-    ).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Viagem interrompida" })).toBeOnTheScreen();
+    expect(screen.getByText("Você já pode pegar outra carga.")).toBeOnTheScreen();
   });
 });
 
