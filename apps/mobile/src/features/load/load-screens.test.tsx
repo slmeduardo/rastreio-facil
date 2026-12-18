@@ -165,6 +165,30 @@ describe("delivery receipt", () => {
     await press("Ver canhoto");
     expect(screen.getByLabelText("Foto do canhoto")).toBeOnTheScreen();
   });
+
+  it("AC-10.6 expired receipt shows the 410 text with no retry button", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    const done: Load = {
+      ...LOAD,
+      status: "closed",
+      outcome: "completed",
+      pix: null,
+      receiptTakenAt: "2026-12-07T18:00:00.000Z",
+    };
+    http.script(`GET /loads/${LOAD.id}`, { status: 200, body: done });
+    http.script(`GET /loads/${LOAD.id}/receipt`, {
+      status: 410,
+      body: { code: "receipt_expired" },
+    });
+    await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
+    await press("Ver canhoto");
+
+    expect(http.callsTo(`GET /loads/${LOAD.id}/receipt`)).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A foto foi apagada 90 dias depois do fim da carga, como dizem os termos.",
+    );
+    expect(screen.queryByRole("button", { name: "Ver canhoto" })).toBeNull();
+  });
 });
 
 describe("releasing the driver", () => {

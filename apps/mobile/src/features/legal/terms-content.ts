@@ -49,7 +49,7 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
       "Conta: nome, e-mail, senha (guardada apenas como código irreversível), papel e o aceite destes termos.",
       "Carga: endereços e coordenadas de coleta e entrega, situação, pagamentos e créditos.",
       "Rastreio (motorista): posição do GPS, precisão, horário e se a posição é simulada. Só depois de você tocar para iniciar e concordar, até o fim da carga, inclusive com a tela bloqueada. Sem internet, os pontos ficam no celular até o envio.",
-      "Canhoto: a foto, o horário, o local em que foi tirada e se a posição é simulada.",
+      `Canhoto: a foto, o horário, o local em que foi tirada, o tamanho do arquivo e se a posição é simulada. A foto é apagada ${RULES.RECEIPT_PHOTO_RETENTION_DAYS} dias depois do fim da carga; ficam guardados o horário, o local e o tamanho da foto, que provam a entrega e o pagamento.`,
       "Saque: CPF e chave Pix.",
       "Segurança: contadores de tentativas ligados ao e-mail e ao endereço IP, guardados de forma embaralhada.",
       "Não guardamos o modelo do aparelho nem a versão do app.",
@@ -70,7 +70,8 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
     paragraphs: [
       `Os pontos de GPS são apagados ${RULES.POINTS_RETENTION_DAYS} dias após o fim da carga. Fica um resumo da rota, com posições aproximadas (cerca de 1 km), sem prazo para apagar [A CONFIRMAR].`,
       "Registros de cobrança Pix e de crédito: 5 anos [A CONFIRMAR].",
-      "Cargas e endereços, fotos de canhoto, carteira, saques e aceite dos termos: ainda não há apagamento automático; prazo [A CONFIRMAR].",
+      `As fotos de canhoto são apagadas ${RULES.RECEIPT_PHOTO_RETENTION_DAYS} dias depois do fim da carga; ficam a hora, o lugar e o tamanho da foto, que provam a entrega e o pagamento.`,
+      "Cargas e endereços, carteira, saques e aceite dos termos: ainda não há apagamento automático; prazo [A CONFIRMAR].",
       "Cópias de segurança e registros do servidor: [A CONFIRMAR].",
     ],
   },
@@ -79,7 +80,7 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
     paragraphs: [
       "Você pode excluir a conta no app ou no site. Uma carga ativa ou um saque em andamento precisam terminar antes. Crédito ou saldo que restar é perdido, e pedimos sua confirmação.",
       "Na exclusão, apagamos nome, e-mail e senha. Cargas, rastreio, canhoto e registros financeiros continuam guardados, ligados a um identificador sem seu e-mail. A chave Pix é apagada; o CPF só continua se já houve um saque pago.",
-      "Ainda não há exportação pelo app. Peça uma cópia dos seus dados pelo contato acima [A CONFIRMAR].",
+      "Você pode baixar os seus dados em Conta → Baixar meus dados, no app ou no site: um arquivo JSON com tudo o que guardamos sobre a sua conta.",
     ],
   },
 ];

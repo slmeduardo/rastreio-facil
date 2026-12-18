@@ -53,3 +53,23 @@ describe("AC-14.8 — Termos dizem a regra nova", () => {
     expect(price).not.toContain("Cobertura abaixo do mínimo");
   });
 });
+
+describe("AC-10.6 — Termos citam o prazo do canhoto e a exportação", () => {
+  it("AC-10.6 a foto do canhoto some em 90 dias e ficam hora, lugar e tamanho como prova", () => {
+    const privacy = section("Privacidade: o que coletamos").paragraphs.join("\n");
+    expect(privacy).toContain("A foto é apagada 90 dias depois do fim da carga");
+    expect(privacy).toContain(
+      "ficam guardados o horário, o local e o tamanho da foto, que provam a entrega e o pagamento",
+    );
+    const retention = section("Por quanto tempo guardamos").paragraphs.join("\n");
+    expect(retention).toContain(
+      "As fotos de canhoto são apagadas 90 dias depois do fim da carga; ficam a hora, o lugar e o tamanho da foto, que provam a entrega e o pagamento.",
+    );
+  });
+
+  it("AC-10.6 anyone can download their data in Conta → Baixar meus dados", () => {
+    const deletion = section("Excluir a conta e pedir seus dados").paragraphs.join("\n");
+    expect(deletion).toContain("Conta → Baixar meus dados");
+    expect(deletion).not.toContain("Ainda não há exportação");
+  });
+});
