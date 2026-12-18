@@ -103,7 +103,7 @@ export function RoleChoice({ value, onChange, error, disabled = false, ref }: Ro
       </View>
       {error === undefined ? (
         <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
-          O tipo de conta não muda depois. Quem for embarcador e motorista usa dois e-mails.
+          Uma conta tem um tipo só. Para usar os dois, crie outra conta com outro e-mail.
         </Text>
       ) : (
         <Text selectable role="alert" style={[type.footnote, { color: colors.danger }]}>

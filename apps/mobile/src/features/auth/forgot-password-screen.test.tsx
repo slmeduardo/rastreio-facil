@@ -10,16 +10,16 @@ import {
   renderWithAuth,
 } from "@/test/render-with-auth";
 import { colors } from "@/theme";
-import { sentMessage } from "./forgot-password-screen";
+import { maskEmail } from "./mask-email";
 
 const REQUEST = "POST /auth/password-reset/request";
 const PATH = "/forgot-password";
 const EMAIL = "ana@example.com";
 const OTHER = "bia@example.com";
-const SENT_WAITING =
-  "Se houver uma conta com ana@example.com, enviamos um link para criar uma nova senha. Confira também a caixa de spam. Você pode pedir de novo em 1 minuto.";
-const SENT_AGAIN =
-  "Se houver uma conta com ana@example.com, enviamos um link para criar uma nova senha. Confira também a caixa de spam. Não chegou? Você pode pedir de novo.";
+const SUPPORT = "Mandamos um link para criar uma senha nova.";
+const NOTICE_TITLE = "Confira o seu e-mail";
+const noticeBody = (email: string) =>
+  `Se existir uma conta com ${maskEmail(email)}, o link chega em alguns minutos. Veja também o spam.`;
 const TOO_MANY = "Muitas tentativas. Tente de novo em 12 minutos.";
 const BUSY_TEXT = "O serviço está ocupado. Tente de novo em alguns segundos.";
 const ACCEPTED = { status: 202 };
@@ -60,6 +60,28 @@ const field = () => screen.getByLabelText("E-mail");
 const button = () =>
   screen.getByRole("button", { name: /^(Enviar link|Enviar de novo|Enviando…)$/ });
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Finds the visible text even when the screen renders the title and body in one node. */
+function visibleText(text: string) {
+  return screen.getByText(new RegExp(escapeRegExp(text)));
+}
+
+function queryVisibleText(text: string) {
+  return screen.queryByText(new RegExp(escapeRegExp(text)));
+}
+
+function expectNotice(email: string = EMAIL) {
+  expect(visibleText(NOTICE_TITLE)).toBeOnTheScreen();
+  expect(visibleText(noticeBody(email))).toBeOnTheScreen();
+}
+
+function expectNoNotice() {
+  expect(queryVisibleText(NOTICE_TITLE)).toBeNull();
+}
+
 async function typeEmail(text: string) {
   await fireEvent.changeText(field(), text);
 }
@@ -91,23 +113,10 @@ async function sentOnce() {
   t.http.script(REQUEST, ACCEPTED);
   await typeEmail(EMAIL);
   await press();
-  expect(screen.getByRole("alert")).toHaveTextContent(SENT_WAITING);
+  expectNotice(EMAIL);
+  expect(button()).toHaveTextContent("Enviar de novo");
   return t;
 }
-
-describe("sentMessage", () => {
-  it.each([
-    [EMAIL, true, SENT_WAITING],
-    [EMAIL, false, SENT_AGAIN],
-    [
-      "Bia@Example.com",
-      true,
-      "Se houver uma conta com Bia@Example.com, enviamos um link para criar uma nova senha. Confira também a caixa de spam. Você pode pedir de novo em 1 minuto.",
-    ],
-  ])("%s, waiting %s", (email, coolingDown, text) => {
-    expect(sentMessage(email, coolingDown)).toBe(text);
-  });
-});
 
 describe("ForgotPasswordScreen: before sending (rule 11)", () => {
   it.each(["", "ana@"])(
@@ -130,8 +139,9 @@ describe("ForgotPasswordScreen: before sending (rule 11)", () => {
     },
   );
 
-  it("starts empty, with the email hints of the login", async () => {
+  it("shows the support text; starts empty, with the email hints of the login", async () => {
     await openForgot();
+    expect(screen.getByText(SUPPORT)).toBeOnTheScreen();
     expect(field()).toHaveDisplayValue("");
     expect(field().props.autoComplete).toBe("username");
     expect(field().props.textContentType).toBe("username");
@@ -143,15 +153,14 @@ describe("ForgotPasswordScreen: before sending (rule 11)", () => {
 });
 
 describe("ForgotPasswordScreen: the 202 (rule 3)", () => {
-  it("sends the normalized email; the notice, the button off, the text kept, nobody signed in", async () => {
+  it("AC-03.6 sends the normalized email; the notice has the masked email, the button off, the text kept, nobody signed in", async () => {
     const { http, session, store, result } = await openForgot();
     http.script(REQUEST, ACCEPTED);
     await typeEmail(" Ana@Example.COM ");
     await press();
     expect(sentEmails(http)).toEqual([{ email: EMAIL }]);
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(SENT_WAITING);
-    expect(alert).toHaveStyle({ color: colors.label });
+    expectNotice(EMAIL);
+    expect(queryVisibleText(EMAIL)).toBeNull();
     expect(button()).toHaveTextContent("Enviar de novo");
     expect(button()).toBeDisabled();
     expect(field()).toHaveDisplayValue(" Ana@Example.COM ");
@@ -161,7 +170,21 @@ describe("ForgotPasswordScreen: the 202 (rule 3)", () => {
     expectNoEmailInRoutes(result, EMAIL);
   });
 
-  it("a minute of wait: no request from the button nor the keyboard, then Não chegou?", async () => {
+  it("AC-03.6 gives the same response with or without an account (202 is the same)", async () => {
+    const first = await openForgot();
+    first.http.script(REQUEST, ACCEPTED);
+    await typeEmail(EMAIL);
+    await press();
+    expectNotice(EMAIL);
+    await first.result.unmount();
+    const second = await openForgot();
+    second.http.script(REQUEST, ACCEPTED);
+    await typeEmail(EMAIL);
+    await press();
+    expectNotice(EMAIL);
+  });
+
+  it("AC-03.6 after the wait, Enviar de novo is available and asks again, with the same notice", async () => {
     const { http } = await sentOnce();
     await press();
     await keyboardSend();
@@ -171,10 +194,17 @@ describe("ForgotPasswordScreen: the 202 (rule 3)", () => {
     expect(http.callsTo(REQUEST)).toHaveLength(1);
     await advance(1_000);
     expect(button()).toBeEnabled();
-    expect(screen.getByRole("alert")).toHaveTextContent(SENT_AGAIN);
+    expect(button()).toHaveTextContent("Enviar de novo");
+    expectNotice(EMAIL);
+    http.script(REQUEST, ACCEPTED);
+    await press();
+    expect(sentEmails(http)).toEqual([{ email: EMAIL }, { email: EMAIL }]);
+    expect(button()).toHaveTextContent("Enviar de novo");
+    expect(button()).toBeDisabled();
+    expectNotice(EMAIL);
   });
 
-  it("the second send is announced again (the text changes)", async () => {
+  it("the second send is announced again", async () => {
     const announce = jest
       .spyOn(AccessibilityInfo, "announceForAccessibility")
       .mockImplementation(() => {});
@@ -185,10 +215,10 @@ describe("ForgotPasswordScreen: the 202 (rule 3)", () => {
       http.script(REQUEST, ACCEPTED);
       await press();
       expect(sentEmails(http)).toEqual([{ email: EMAIL }, { email: EMAIL }]);
-      expect(announce).toHaveBeenCalledTimes(3);
-      expect(announce).toHaveBeenNthCalledWith(1, SENT_WAITING);
-      expect(announce).toHaveBeenNthCalledWith(2, SENT_AGAIN);
-      expect(announce).toHaveBeenNthCalledWith(3, SENT_WAITING);
+      const spoken = `${NOTICE_TITLE}. ${noticeBody(EMAIL)}`;
+      expect(announce).toHaveBeenCalledTimes(2);
+      expect(announce).toHaveBeenNthCalledWith(1, spoken);
+      expect(announce).toHaveBeenNthCalledWith(2, spoken);
     } finally {
       announce.mockRestore();
     }
@@ -199,13 +229,13 @@ describe("ForgotPasswordScreen: editing the email during the wait (security-priv
   it("another email: no notice, Enviar link on; it goes out and starts its own wait", async () => {
     const { http } = await sentOnce();
     await typeEmail(OTHER);
-    expect(screen.queryByRole("alert")).toBeNull();
+    expectNoNotice();
     expect(button()).toHaveTextContent("Enviar link");
     expect(button()).toBeEnabled();
     http.script(REQUEST, ACCEPTED);
     await press();
     expect(sentEmails(http)).toEqual([{ email: EMAIL }, { email: OTHER }]);
-    expect(screen.getByRole("alert")).toHaveTextContent(SENT_WAITING.replace(EMAIL, OTHER));
+    expectNotice(OTHER);
     expect(button()).toHaveTextContent("Enviar de novo");
     expect(button()).toBeDisabled();
   });
@@ -215,10 +245,10 @@ describe("ForgotPasswordScreen: editing the email during the wait (security-priv
     async (again) => {
       const { http } = await sentOnce();
       await typeEmail("ana@example.co");
-      expect(screen.queryByRole("alert")).toBeNull();
+      expectNoNotice();
       expect(button()).toBeEnabled();
       await typeEmail(again);
-      expect(screen.getByRole("alert")).toHaveTextContent(SENT_WAITING);
+      expectNotice(EMAIL);
       expect(button()).toHaveTextContent("Enviar de novo");
       expect(button()).toBeDisabled();
       await press();
@@ -244,14 +274,14 @@ describe("ForgotPasswordScreen: errors", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("429 after a 202: the wait text, then the notice of the 202 again, with Não chegou?", async () => {
+  it("429 after a 202: the wait text, then the notice of the 202 again", async () => {
     const { http } = await sentOnce();
     await advance(60_000);
     http.script(REQUEST, TOO_MANY_REPLY);
     await press();
     expect(screen.getByRole("alert")).toHaveTextContent(TOO_MANY);
     await advance(720_000);
-    expect(screen.getByRole("alert")).toHaveTextContent(SENT_AGAIN);
+    expectNotice(EMAIL);
     expect(button()).toBeEnabled();
   });
 
@@ -294,7 +324,7 @@ describe("ForgotPasswordScreen: errors", () => {
       await advance(2_000);
       await press();
       expect(sentEmails(http)).toEqual([{ email: EMAIL }, { email: EMAIL }]);
-      expect(screen.getByRole("alert")).toHaveTextContent(SENT_WAITING);
+      expectNotice(EMAIL);
     },
   );
 
@@ -313,7 +343,7 @@ describe("ForgotPasswordScreen: errors", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(BUSY_TEXT);
     http.script(REQUEST, ACCEPTED);
     await press();
-    expect(screen.getByRole("alert")).toHaveTextContent(SENT_WAITING);
+    expectNotice(EMAIL);
     expect(http.callsTo(REQUEST)).toHaveLength(3);
   });
 
@@ -347,7 +377,7 @@ describe("ForgotPasswordScreen: errors", () => {
     await advance(720_000);
     http.script(REQUEST, ACCEPTED);
     await press();
-    expect(screen.getByRole("alert")).toHaveTextContent(SENT_WAITING);
+    expectNotice(EMAIL);
     expectNoEmailInRoutes(result, EMAIL);
   });
 });

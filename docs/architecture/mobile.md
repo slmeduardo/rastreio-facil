@@ -298,7 +298,8 @@ envio ser anunciado de novo).
 **Tokens** (`src/theme/`): a paleta do [DESIGN.md](../../DESIGN.md) em `palette.ts`, os nomes usados pelas
 telas (`colors`, `spacing`, `radius`, `type`, `elevation`) em `index.ts` e a Archivo Narrow dos números em
 `fonts.ts`. Só tema claro. Cor escrita fora de `src/theme/` reprova em `no-raw-colors.test.ts`. Os componentes
-ficam em `src/components/ui/`, com a galeria em `/design-system`, só em dev.
+ficam em `src/components/ui/`, com a galeria em `/design-system`, só em dev. O `Chip` (`components/ui/chip.tsx`)
+marca estado (`pending`, `ok`, `live`) com texto visível e lido pelo leitor de tela, sem papel de botão.
 
 ## Captura do token dos links
 

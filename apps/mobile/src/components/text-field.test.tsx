@@ -29,17 +29,17 @@ describe("TextField description", () => {
     const view = (error?: string) => (
       <TextField
         label="Senha"
-        description="De 8 a 128 caracteres."
+        description="De 10 a 128 caracteres."
         error={error}
         value=""
         onChangeText={() => {}}
       />
     );
     const { rerender } = await render(view());
-    expect(screen.getByText("De 8 a 128 caracteres.")).toBeOnTheScreen();
-    expect(screen.getByLabelText("Senha").props.accessibilityHint).toBe("De 8 a 128 caracteres.");
+    expect(screen.getByText("De 10 a 128 caracteres.")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Senha").props.accessibilityHint).toBe("De 10 a 128 caracteres.");
     await rerender(view("Confira a senha."));
-    expect(screen.queryByText("De 8 a 128 caracteres.")).toBeNull();
+    expect(screen.queryByText("De 10 a 128 caracteres.")).toBeNull();
     expect(screen.getByText("Confira a senha.")).toBeOnTheScreen();
     expect(screen.getByLabelText("Senha").props.accessibilityHint).toBe("Confira a senha.");
   });

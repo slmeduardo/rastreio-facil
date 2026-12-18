@@ -45,3 +45,13 @@ export function formatRetryAfter(seconds: number | null): string {
   const hours = Math.ceil(seconds / 3600);
   return hours === 1 ? "em 1 hora" : `em ${hours} horas`;
 }
+
+/**
+ * Whole seconds as a countdown `m:ss` ("4:52"), for screens that show the time left. Minutes are
+ * not wrapped at 60.
+ */
+export function formatCountdown(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(whole / 60);
+  return `${minutes}:${String(whole % 60).padStart(2, "0")}`;
+}

@@ -81,12 +81,13 @@ describe("loginFieldMessages with real loginRequestSchema issues", () => {
   it("password of 129 characters → the length text", () => {
     expect(
       errorsFor({ email: "ana@example.com", password: "x".repeat(PASSWORD_MAX_LENGTH + 1) }),
-    ).toEqual({ password: "A senha precisa ter de 8 a 128 caracteres." });
+    ).toEqual({ password: "A senha precisa ter de 10 a 128 caracteres." });
   });
 });
 
 describe("signupFieldMessages with real signupRequestSchema issues (plan 0011, decision 7)", () => {
   const valid = {
+    name: "Ana",
     email: "ana@example.com",
     password: "segredo-123",
     role: "driver",
@@ -101,20 +102,26 @@ describe("signupFieldMessages with real signupRequestSchema issues (plan 0011, d
     return fieldErrorsFrom(parsed.error.issues, signupFieldMessages);
   }
 
-  it("empty form → the four texts", () => {
+  it("email, password, role and terms empty → their four texts", () => {
     expect(
-      errorsFor({ email: "", password: "", role: undefined, acceptedTermsVersion: "" }),
+      errorsFor({
+        name: "Ana",
+        email: "",
+        password: "",
+        role: undefined,
+        acceptedTermsVersion: "",
+      }),
     ).toEqual({
       email: "Digite um e-mail válido.",
-      password: "A senha precisa ter pelo menos 8 caracteres.",
+      password: "A senha precisa ter pelo menos 10 caracteres.",
       role: "Escolha o tipo de conta.",
       acceptedTermsVersion: "Para criar a conta, aceite os termos.",
     });
   });
 
-  it("password of 7 → the minimum; of 129 → the maximum", () => {
-    expect(errorsFor({ ...valid, password: "x".repeat(7) })).toEqual({
-      password: "A senha precisa ter pelo menos 8 caracteres.",
+  it("password of 9 → the minimum; of 129 → the maximum", () => {
+    expect(errorsFor({ ...valid, password: "x".repeat(9) })).toEqual({
+      password: "A senha precisa ter pelo menos 10 caracteres.",
     });
     expect(errorsFor({ ...valid, password: "x".repeat(PASSWORD_MAX_LENGTH + 1) })).toEqual({
       password: "A senha pode ter no máximo 128 caracteres.",

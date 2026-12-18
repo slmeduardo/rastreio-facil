@@ -1,7 +1,7 @@
 import { act } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
-import type { ColorValue } from "react-native";
+import { AccessibilityInfo, type ColorValue } from "react-native";
 import {
   advance,
   createTestStore,
@@ -35,6 +35,15 @@ async function pressEnter() {
   await fireEvent.press(button());
   await flush();
 }
+
+describe("LoginScreen: copy and header (AC-03.5)", () => {
+  it("AC-03.5 shows the Rastreio Fácil header, its subtitle and the support text", async () => {
+    await openLogin();
+    expect(screen.getByText(/Rastreio Fácil/)).toBeOnTheScreen();
+    expect(screen.getByText(/Rastreio de cargas por código/)).toBeOnTheScreen();
+    expect(screen.getByText(/Entre com o seu e-mail e senha\./)).toBeOnTheScreen();
+  });
+});
 
 describe("LoginScreen: before sending (rule 11)", () => {
   it("shows the field texts and sends nothing", async () => {
@@ -92,38 +101,180 @@ describe("LoginScreen: sending", () => {
     expect(http.calls).toHaveLength(1);
   });
 
-  it("401 invalid_credentials: the alert, the typed values stay, still on the login", async () => {
+  it("AC-03.5 401 invalid_credentials: the neutral alert, the typed values stay, still on the login", async () => {
     const { http } = await openLogin();
     http.script(LOGIN, { status: 401, body: { code: "invalid_credentials" } });
     await fill("ana@example.com", "errada-123");
     await pressEnter();
-    expect(screen.getByRole("alert")).toHaveTextContent("E-mail ou senha incorretos.");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("E-mail ou senha incorretos.");
+    expect(alert).not.toHaveTextContent(/não existe|não encontrad|conta/i);
     expect(screen.getByLabelText("E-mail")).toHaveDisplayValue("ana@example.com");
     expect(screen.getByLabelText("Senha")).toHaveDisplayValue("errada-123");
     expect(screen).toHavePathname("/login");
     expect(button()).toBeEnabled();
   });
 
-  it("429 with Retry-After 720: off until the wait ends, then the text goes away", async () => {
+  it("AC-03.5 429 with Retry-After 292: Muitas tentativas counting down, password and Entrar off, only Esqueci a senha visible, then everything is back", async () => {
     const { http } = await openLogin();
     http.script(LOGIN, {
       status: 429,
       body: { code: "too_many_attempts" },
-      headers: { "Retry-After": "720" },
+      headers: { "Retry-After": "292" },
     });
     await fill("ana@example.com", "errada-123");
     await pressEnter();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Muitas tentativas. Tente de novo em 12 minutos.",
-    );
+    expect(screen.getByText(/Muitas tentativas/)).toBeOnTheScreen();
+    expect(
+      screen.getByText(/Espere 4:52 para tentar de novo, ou troque a senha\./),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText("Senha").props.editable).toBe(false);
     expect(button()).toBeDisabled();
-    await advance(719_000);
-    expect(button()).toBeDisabled();
+    expect(screen.getByText("Esqueci a senha")).toBeOnTheScreen();
+    expect(screen.queryByText("Criar conta")).toBeNull();
+    expect(screen.queryByText("Ainda não tem conta?")).toBeNull();
     await fireEvent(screen.getByLabelText("Senha"), "submitEditing");
+    await flush();
+    expect(http.callsTo(LOGIN)).toHaveLength(1);
     await advance(1_000);
+    expect(
+      screen.getByText(/Espere 4:51 para tentar de novo, ou troque a senha\./),
+    ).toBeOnTheScreen();
+    expect(button()).toBeDisabled();
+    await advance(291_000);
+    expect(screen.queryByText(/Muitas tentativas/)).toBeNull();
+    expect(screen.queryByText(/Espere \d:\d\d para tentar de novo/)).toBeNull();
+    expect(screen.getByLabelText("Senha").props.editable).toBe(true);
     expect(button()).toBeEnabled();
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(http.calls).toHaveLength(1);
+    expect(screen.getByText("Esqueci a senha")).toBeOnTheScreen();
+    expect(screen.getByText("Criar conta")).toBeOnTheScreen();
+    expect(screen.getByText("Ainda não tem conta?")).toBeOnTheScreen();
+    expect(http.callsTo(LOGIN)).toHaveLength(1);
+  });
+
+  it("the 429 is announced once with the full wait; the countdown does not re-announce", async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => {});
+    try {
+      const { http } = await openLogin();
+      announce.mockClear();
+      http.script(LOGIN, {
+        status: 429,
+        body: { code: "too_many_attempts" },
+        headers: { "Retry-After": "292" },
+      });
+      await fill("ana@example.com", "errada-123");
+      await pressEnter();
+      const spoken = "Muitas tentativas. Espere 4:52 para tentar de novo, ou troque a senha.";
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith(spoken);
+      await advance(1_000);
+      expect(
+        screen.getByText("Espere 4:51 para tentar de novo, ou troque a senha."),
+      ).toBeOnTheScreen();
+      await advance(10_000);
+      expect(
+        screen.getByText("Espere 4:41 para tentar de novo, ou troque a senha."),
+      ).toBeOnTheScreen();
+      expect(announce).toHaveBeenCalledTimes(1);
+      await advance(281_000);
+    } finally {
+      announce.mockRestore();
+    }
+  });
+
+  it("a second 429 after the wait restarts the countdown", async () => {
+    const { http } = await openLogin();
+    http.script(
+      LOGIN,
+      {
+        status: 429,
+        body: { code: "too_many_attempts" },
+        headers: { "Retry-After": "2" },
+      },
+      {
+        status: 429,
+        body: { code: "too_many_attempts" },
+        headers: { "Retry-After": "120" },
+      },
+    );
+    await fill("ana@example.com", "segredo-123");
+    await pressEnter();
+    expect(
+      screen.getByText("Espere 0:02 para tentar de novo, ou troque a senha."),
+    ).toBeOnTheScreen();
+    expect(button()).toBeDisabled();
+    await advance(2_000);
+    expect(screen.queryByText("Muitas tentativas")).toBeNull();
+    expect(button()).toBeEnabled();
+    await pressEnter();
+    expect(
+      screen.getByText("Espere 2:00 para tentar de novo, ou troque a senha."),
+    ).toBeOnTheScreen();
+    expect(button()).toBeDisabled();
+    await advance(1_000);
+    expect(
+      screen.getByText("Espere 1:59 para tentar de novo, ou troque a senha."),
+    ).toBeOnTheScreen();
+    await advance(119_000);
+    expect(screen.queryByText("Muitas tentativas")).toBeNull();
+    expect(button()).toBeEnabled();
+    expect(http.callsTo(LOGIN)).toHaveLength(2);
+  });
+
+  it("429 without Retry-After starts at 1:00 and releases at 60 s", async () => {
+    const { http } = await openLogin();
+    http.script(LOGIN, { status: 429, body: { code: "too_many_attempts" } });
+    await fill("ana@example.com", "segredo-123");
+    await pressEnter();
+    expect(
+      screen.getByText("Espere 1:00 para tentar de novo, ou troque a senha."),
+    ).toBeOnTheScreen();
+    expect(button()).toBeDisabled();
+    await advance(59_000);
+    expect(
+      screen.getByText("Espere 0:01 para tentar de novo, ou troque a senha."),
+    ).toBeOnTheScreen();
+    expect(button()).toBeDisabled();
+    await advance(1_000);
+    expect(screen.queryByText("Muitas tentativas")).toBeNull();
+    expect(button()).toBeEnabled();
+    expect(http.callsTo(LOGIN)).toHaveLength(1);
+  });
+
+  it("unmounting during the countdown leaves no timer or act warning", async () => {
+    const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+    const warns = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { http, result } = await openLogin();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      const baseline = jest.getTimerCount();
+      http.script(LOGIN, {
+        status: 429,
+        body: { code: "too_many_attempts" },
+        headers: { "Retry-After": "120" },
+      });
+      await fill("ana@example.com", "segredo-123");
+      await pressEnter();
+      expect(
+        screen.getByText("Espere 2:00 para tentar de novo, ou troque a senha."),
+      ).toBeOnTheScreen();
+      await act(async () => {
+        await result.unmount();
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120_000);
+      });
+      expect(jest.getTimerCount()).toBe(baseline);
+      expect(errors).not.toHaveBeenCalled();
+      expect(warns).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+      warns.mockRestore();
+    }
   });
 
   it("503 with Retry-After 1: off for 1 s and the message stays", async () => {

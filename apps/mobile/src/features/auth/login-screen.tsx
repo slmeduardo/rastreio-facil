@@ -1,9 +1,14 @@
 import { loginRequestSchema } from "@rastreio/shared";
 import { Link, Stack } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, type TextInputInstance, View } from "react-native";
 import * as authApi from "@/api/auth-api";
-import { messageForError } from "@/api/error-messages";
+import {
+  messageForError,
+  TOO_MANY_ATTEMPTS_TITLE,
+  tooManyAttemptsAnnouncement,
+  tooManyAttemptsCountdown,
+} from "@/api/error-messages";
 import {
   type FieldErrors,
   fieldErrorsFrom,
@@ -15,6 +20,8 @@ import { FormScreen } from "@/components/form-screen";
 import { PasswordField } from "@/components/password-field";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
+import { Notice } from "@/components/ui/notice";
+import { DEFAULT_429_SECONDS } from "@/hooks/use-submit";
 import { colors, spacing, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { type LoginField, loginFieldMessages } from "./login-field-messages";
@@ -23,6 +30,9 @@ import { STORE_FAILED, useAuthSubmit } from "./use-auth-submit";
 
 /** Header title; on the web, the tab title. */
 const TITLE = "Entrar";
+
+const BRAND = "Rastreio Fácil";
+const BRAND_SUBTITLE = "Rastreio de cargas por código";
 
 /** Why the user is back at the login (`signedOut.notice`); `platform` is `process.env.EXPO_OS`. */
 export function noticeMessage(notice: SignedOutNotice, platform: string | undefined): string {
@@ -68,9 +78,23 @@ export function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<LoginField>>({});
-  const { submitAndSignIn, busy, coolingDown, error, storeFailed } = useAuthSubmit();
+  const [rateLimitAnnouncement, setRateLimitAnnouncement] = useState<string | null>(null);
+  const { submitAndSignIn, busy, coolingDown, cooldownRemaining, error, storeFailed } =
+    useAuthSubmit();
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
+  const rateLimited = coolingDown && error?.kind === "api" && error.status === 429;
+
+  // `cooldownRemaining` comes from the real clock in `useSubmit`; this only re-renders the visible
+  // countdown once a second while it is on screen.
+  const [, setClockTick] = useState(0);
+  useEffect(() => {
+    if (!rateLimited) {
+      return;
+    }
+    const interval = setInterval(() => setClockTick((value) => value + 1), 1000);
+    return () => clearInterval(interval);
+  }, [rateLimited]);
 
   async function send(): Promise<void> {
     const parsed = loginRequestSchema.safeParse({ email, password });
@@ -85,6 +109,12 @@ export function LoginScreen() {
     if (outcome.kind === "skipped" || outcome.kind === "signedIn") {
       return; // Already sending or cooling down; or signed in, and the guard left this screen.
     }
+    if (outcome.kind === "failed" && outcome.error.kind === "api" && outcome.error.status === 429) {
+      // Announced once with the wait of the start; the visible countdown changes every second.
+      setRateLimitAnnouncement(
+        tooManyAttemptsAnnouncement(outcome.error.retryAfterSeconds ?? DEFAULT_429_SECONDS),
+      );
+    }
     setFieldErrors(
       outcome.kind === "failed" &&
         outcome.error.kind === "api" &&
@@ -94,17 +124,27 @@ export function LoginScreen() {
     );
   }
 
-  const general = storeFailed ? STORE_FAILED : error === null ? null : messageForError(error);
+  const general = storeFailed
+    ? STORE_FAILED
+    : error === null || rateLimited
+      ? null
+      : messageForError(error);
 
   return (
     <FormScreen onSubmit={() => void send()}>
       <Stack.Title>{TITLE}</Stack.Title>
+      <View style={{ gap: spacing.xs }}>
+        <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+          {BRAND}
+        </Text>
+        <Text style={[type.callout, { color: colors.secondaryLabel }]}>{BRAND_SUBTITLE}</Text>
+      </View>
       <FormAlert
         message={notice === null ? null : noticeMessage(notice, process.env.EXPO_OS)}
         tone={notice === null ? "error" : noticeTone(notice)}
       />
       <Text style={[type.body, { color: colors.secondaryLabel }]}>
-        Entre com o e-mail e a senha da sua conta.
+        Entre com o seu e-mail e senha.
       </Text>
       <TextField
         ref={emailRef}
@@ -134,7 +174,7 @@ export function LoginScreen() {
           setFieldErrors((current) => withoutField(current, "password"));
         }}
         error={fieldErrors.password}
-        disabled={busy}
+        disabled={busy || rateLimited}
         autoComplete="current-password"
         textContentType="password"
       />
@@ -142,21 +182,33 @@ export function LoginScreen() {
       <Link href="/forgot-password" style={[type.body, { color: colors.tint }]}>
         <Text>Esqueci a senha</Text>
       </Link>
-      <FormAlert message={general} />
+      {rateLimited ? (
+        <Notice
+          tone="error"
+          title={TOO_MANY_ATTEMPTS_TITLE}
+          message={tooManyAttemptsCountdown(cooldownRemaining)}
+          live={false}
+          announcement={rateLimitAnnouncement}
+        />
+      ) : (
+        <FormAlert message={general} />
+      )}
       <SubmitButton label="Entrar" busyLabel="Entrando…" busy={busy} disabled={coolingDown} />
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          justifyContent: "center",
-          gap: spacing.xs,
-        }}
-      >
-        <Text style={[type.body, { color: colors.secondaryLabel }]}>Ainda não tem conta?</Text>
-        <Link href="/signup" style={[type.body, { color: colors.tint }]}>
-          <Text>Criar conta</Text>
-        </Link>
-      </View>
+      {rateLimited ? null : (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            justifyContent: "center",
+            gap: spacing.xs,
+          }}
+        >
+          <Text style={[type.body, { color: colors.secondaryLabel }]}>Ainda não tem conta?</Text>
+          <Link href="/signup" style={[type.body, { color: colors.tint }]}>
+            <Text>Criar conta</Text>
+          </Link>
+        </View>
+      )}
     </FormScreen>
   );
 }
