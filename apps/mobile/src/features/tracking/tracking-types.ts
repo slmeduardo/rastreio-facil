@@ -10,6 +10,8 @@ export type TrackingStore = {
   /** Ignored unless `loadId` is the active one. A repeated device time is kept once. */
   add(loadId: string, points: readonly TrackingPoint[]): Promise<void>;
   oldest(limit: number): Promise<TrackingPoint[]>;
+  /** How many points are waiting to be sent. */
+  count(): Promise<number>;
   remove(recordedAts: string[]): Promise<void>;
   /** The receipt photo waiting to be sent (section 6.4). Ignored unless `loadId` is the active one. */
   setReceipt(loadId: string, receipt: ReceiptRequest): Promise<void>;

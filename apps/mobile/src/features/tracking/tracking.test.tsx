@@ -98,10 +98,17 @@ it("asks for nothing and collects nothing before the consent", async () => {
   await renderWithAuth(store);
 
   await fireEvent.press(screen.getByRole("button", { name: "Iniciar rastreio agora" }));
+  await flush();
   expect(updates.requestLocationPermission).not.toHaveBeenCalled();
   expect(updates.startLocationUpdates).not.toHaveBeenCalled();
 
-  await fireEvent.press(screen.getByRole("button", { name: "Concordo e iniciar rastreio" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Continuar" }));
+  await flush();
+  expect(updates.requestLocationPermission).not.toHaveBeenCalled();
+  expect(updates.startLocationUpdates).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Permitir e iniciar" }));
+  await flush();
   await flush();
 
   expect(updates.startLocationUpdates).toHaveBeenCalled();

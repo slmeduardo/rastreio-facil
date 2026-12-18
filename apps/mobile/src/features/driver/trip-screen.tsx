@@ -1,0 +1,349 @@
+import { type DriverActiveLoad, type DriverLoad, distanceMeters } from "@rastreio/shared";
+import { useEffect, useState } from "react";
+import { Linking, Text, View } from "react-native";
+import { messageForSignedInAction } from "@/api/error-messages";
+import * as loadApi from "@/api/load-api";
+import { AppBar } from "@/components/ui/app-bar";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { DriverMap } from "@/components/ui/driver-map";
+import { Notice } from "@/components/ui/notice";
+import { Panel } from "@/components/ui/panel";
+import { Totem } from "@/components/ui/totem";
+import { useAuth } from "@/features/auth/auth-context";
+import { currentPosition, hasLocationPermission } from "@/features/tracking/location-updates";
+import type { ReceiptFlow } from "@/features/tracking/receipt-flow";
+import { useReceipt } from "@/features/tracking/receipt-flow";
+import type { TrackingState } from "@/features/tracking/tracking-control";
+import { trackingStore } from "@/features/tracking/tracking-store";
+import { PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
+import { endTracking } from "@/features/tracking/upload-queue";
+import { useSubmit } from "@/hooks/use-submit";
+import { useHideTabs } from "@/navigation/tab-chrome";
+import { colors, spacing, type } from "@/theme";
+import { ConsentSteps } from "./consent-steps";
+import { ReceiptCamera } from "./receipt-camera";
+import { type TripNumbers, tripNumbers } from "./trip-numbers";
+
+const INTERRUPT_NOTE = "Use se o caminhão quebrou ou a entrega não vai acontecer.";
+export const INTERRUPT_MESSAGE =
+  "A carga termina agora e você não recebe nada por ela. Use se o caminhão quebrou ou a entrega não vai acontecer.";
+
+export type TripScreenProps = {
+  load: DriverLoad;
+  trackingState: TrackingState;
+  onRecheck(): void;
+  reload(): void;
+};
+
+type Position = { lat: number; lng: number; at: string };
+
+export type TripScreenViewProps = {
+  load: DriverLoad;
+  trackingState: TrackingState;
+  numbers: TripNumbers;
+  position: Position | null;
+  hasReceipt: boolean;
+  confirming: boolean;
+  interruptMessage: string;
+  interrupting: { busy: boolean; coolingDown: boolean };
+  receipt: ReceiptFlow;
+  onOpenInterrupt(): void;
+  onConfirmInterrupt(): void;
+  onCancelInterrupt(): void;
+  onStartTracking(): void;
+  onRecheck(): void;
+  /** "Já permiti" was pressed and the location permission is still denied. */
+  recheckMessage?: string | null;
+  /** Dev gallery frames only: draws the interrupt dialog inside the parent instead of a modal. */
+  embeddedDialog?: boolean;
+};
+
+/** The tracked trip content, without the device/API hooks (shared with the dev gallery). */
+export function TripScreenView({
+  load,
+  trackingState,
+  numbers,
+  position,
+  hasReceipt,
+  confirming,
+  interruptMessage,
+  interrupting,
+  receipt,
+  onOpenInterrupt,
+  onConfirmInterrupt,
+  onCancelInterrupt,
+  onStartTracking,
+  onRecheck,
+  recheckMessage = null,
+  embeddedDialog = false,
+}: TripScreenViewProps) {
+  const showTotem = trackingState === "checking" || trackingState === "on";
+  const distanceToDropoff = position === null ? null : distanceMeters(position, load.dropoff);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <AppBar
+        title="Entrega"
+        subtitle={load.dropoff.address}
+        subtitleWraps
+        trailing={
+          <Text style={[type.listNumber, { color: colors.signal, fontVariant: ["tabular-nums"] }]}>
+            {numbers.remaining ?? "—"}
+          </Text>
+        }
+      />
+      <View style={{ flex: 1 }}>
+        <DriverMap
+          pickup={load.pickup}
+          dropoff={load.dropoff}
+          truck={position === null ? null : { lat: position.lat, lng: position.lng }}
+        />
+        <Panel
+          maxHeight="55%"
+          header={
+            showTotem ? (
+              <Totem
+                title={trackingState === "checking" ? "Verificando o rastreio…" : "Rastreio ligado"}
+                aside={numbers.positionAt === null ? undefined : `posição de ${numbers.positionAt}`}
+                items={[
+                  {
+                    value: numbers.remaining ?? "—",
+                    label: "até a entrega",
+                    quiet: numbers.remaining === null,
+                  },
+                  { value: numbers.queued, label: "guardados" },
+                ]}
+                footnote="Siga viagem. Sem sinal, o app guarda os pontos e envia depois."
+              />
+            ) : undefined
+          }
+        >
+          {trackingState === "off" ? (
+            <View style={{ gap: spacing.sm }}>
+              <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+                Rastreio desligado neste celular
+              </Text>
+              <Text style={[type.body, { color: colors.label }]}>
+                Para continuar esta carga, ligue o rastreio de novo.
+              </Text>
+              <Button label="Ligar rastreio" onPress={onStartTracking} />
+            </View>
+          ) : null}
+          {trackingState === "blocked" ? (
+            <>
+              <Notice message={PERMISSION_DENIED_TEXT} tone="error" />
+              {recheckMessage === null ? null : <Notice message={recheckMessage} tone="error" />}
+              <View style={{ gap: spacing.sm }}>
+                <Button
+                  label="Abrir ajustes"
+                  busyLabel="Abrindo…"
+                  onPress={() => void Linking.openSettings()}
+                />
+                <Button label="Já permiti" variant="secondary" onPress={onRecheck} />
+              </View>
+            </>
+          ) : null}
+          {trackingState === "on" ? (
+            <ReceiptCamera flow={receipt} distanceToDropoff={distanceToDropoff} />
+          ) : null}
+          {hasReceipt || receipt.queuedAt !== null || receipt.busy ? null : (
+            <View
+              style={{
+                gap: spacing.sm,
+                paddingTop: spacing.md,
+                borderTopWidth: 1,
+                borderTopColor: colors.separator,
+              }}
+            >
+              <Button label="Interromper a viagem" variant="outline" onPress={onOpenInterrupt} />
+              <Text style={[type.footnote, { color: colors.secondaryLabel, textAlign: "center" }]}>
+                {INTERRUPT_NOTE}
+              </Text>
+            </View>
+          )}
+        </Panel>
+      </View>
+      <Dialog
+        visible={confirming}
+        title="Interromper a viagem?"
+        message={interruptMessage}
+        confirmLabel="Interromper viagem"
+        busyLabel="Interrompendo…"
+        cancelLabel="Voltar"
+        destructive
+        busy={interrupting.busy}
+        confirmDisabled={interrupting.coolingDown}
+        onConfirm={onConfirmInterrupt}
+        onCancel={onCancelInterrupt}
+        embedded={embeddedDialog}
+      />
+    </View>
+  );
+}
+
+/** The tracked trip, full screen: live numbers, map, receipt and interrupting the trip. */
+export function TripScreen({ load, trackingState, onRecheck, reload }: TripScreenProps) {
+  useHideTabs(true);
+  const { api, accountScope } = useAuth();
+  const [position, setPosition] = useState<Position | null>(null);
+  const [queued, setQueued] = useState(0);
+  const [hasReceipt, setHasReceipt] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [consenting, setConsenting] = useState(false);
+  const interrupting = useSubmit<DriverActiveLoad>();
+  const [recheckMessage, setRecheckMessage] = useState<string | null>(null);
+  const receipt = useReceipt(load, reload);
+
+  useEffect(() => {
+    void load.id; // a new load starts a fresh read
+    let active = true;
+    async function read(): Promise<void> {
+      try {
+        const stored = await trackingStore.getReceipt();
+        if (active) {
+          setHasReceipt(stored !== null);
+        }
+      } catch {
+        // Keep the last receipt state.
+      }
+      try {
+        const total = await trackingStore.count();
+        if (active) {
+          setQueued(total);
+        }
+      } catch {
+        // Keep the last count.
+      }
+      if (trackingState !== "on") {
+        return;
+      }
+      try {
+        const current = await currentPosition();
+        if (active) {
+          setPosition({ lat: current.lat, lng: current.lng, at: new Date().toISOString() });
+        }
+      } catch {
+        // Keep the last position.
+      }
+    }
+    void read();
+    const timer = setInterval(() => void read(), 60_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [load.id, trackingState]);
+
+  const numbers = tripNumbers({ position, dropoff: load.dropoff, queued });
+
+  async function openInterrupt(): Promise<void> {
+    try {
+      const stored = await trackingStore.getReceipt();
+      if (stored !== null) {
+        setHasReceipt(true);
+        return;
+      }
+    } catch {
+      // Without knowing, follow the last read.
+    }
+    interrupting.clearError();
+    setConfirming(true);
+  }
+
+  async function interrupt(): Promise<void> {
+    try {
+      const stored = await trackingStore.getReceipt();
+      if (stored !== null) {
+        setHasReceipt(true);
+        setConfirming(false);
+        interrupting.clearError();
+        return;
+      }
+    } catch {
+      // Without knowing, follow the last read.
+    }
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    const result = await interrupting.submit(() => loadApi.interruptTrip(api, scope, load.id));
+    if (result?.ok) {
+      setConfirming(false);
+      try {
+        await endTracking();
+      } catch {
+        // The queue is still cleared by the next sync; reload regardless.
+      }
+      reload();
+      return;
+    }
+    if (
+      result !== null &&
+      !result.ok &&
+      result.error.kind === "api" &&
+      (result.error.status === 404 || result.error.status === 409)
+    ) {
+      reload();
+    }
+  }
+
+  const message =
+    interrupting.error === null ? INTERRUPT_MESSAGE : messageForSignedInAction(interrupting.error);
+
+  async function recheckPermission(): Promise<void> {
+    setRecheckMessage(null);
+    onRecheck();
+    try {
+      if (!(await hasLocationPermission())) {
+        setRecheckMessage("A localização ainda não está permitida.");
+      }
+    } catch {
+      setRecheckMessage("A localização ainda não está permitida.");
+    }
+  }
+
+  if (receipt.cameraOpen && trackingState === "on") {
+    return (
+      <ReceiptCamera
+        flow={receipt}
+        distanceToDropoff={position === null ? null : distanceMeters(position, load.dropoff)}
+      />
+    );
+  }
+  if (consenting) {
+    return (
+      <ConsentSteps
+        load={load}
+        onStarted={() => {
+          setConsenting(false);
+          onRecheck();
+        }}
+        onCancel={() => setConsenting(false)}
+      />
+    );
+  }
+
+  return (
+    <TripScreenView
+      load={load}
+      trackingState={trackingState}
+      numbers={numbers}
+      position={position}
+      hasReceipt={hasReceipt}
+      confirming={confirming}
+      interruptMessage={message}
+      interrupting={{ busy: interrupting.busy, coolingDown: interrupting.coolingDown }}
+      receipt={receipt}
+      onOpenInterrupt={() => void openInterrupt()}
+      onConfirmInterrupt={() => void interrupt()}
+      onCancelInterrupt={() => {
+        setConfirming(false);
+        interrupting.clearError();
+      }}
+      onStartTracking={() => setConsenting(true)}
+      onRecheck={() => void recheckPermission()}
+      recheckMessage={recheckMessage}
+    />
+  );
+}

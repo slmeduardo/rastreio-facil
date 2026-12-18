@@ -298,7 +298,7 @@ envio ser anunciado de novo).
 **Tokens** (`src/theme/`): a paleta do [DESIGN.md](../../DESIGN.md) em `palette.ts`, os nomes usados pelas
 telas (`colors`, `spacing`, `radius`, `type`, `elevation`) em `index.ts` e a Archivo Narrow dos números em
 `fonts.ts`. Só tema claro. Cor escrita fora de `src/theme/` reprova em `no-raw-colors.test.ts`. Os componentes
-ficam em `src/components/ui/`, com a galeria em `/design-system`, só em dev.
+ficam em `src/components/ui/`, com a galeria em `/design-system` e a das telas do motorista em `/driver-gallery` (dados fictícios, `?only=<id>` para uma tela só), só em dev.
 
 ## Captura do token dos links
 
@@ -477,6 +477,13 @@ a cada 5 s enquanto aguarda o pagamento; "Simular pagamento" só com `__DEV__`.
 **Mapa do embarcador** (só web): `leaflet` com blocos de `tile.openstreetmap.org`. O navegador
 pede os blocos a um terceiro, que vê o IP, a origem do app e a região olhada; a política de uso
 desses blocos não garante serviço em produção. Provedor e aviso de privacidade `[A CONFIRMAR]`.
+
+## Mapa do motorista
+
+**Mapa do motorista** (só nativo): MapLibre nativo (`@maplibre/maplibre-react-native` 11.5.2) com
+blocos gratuitos do `tiles.openfreemap.org`, sem chave ([0057](../decisions/0057-maplibre-native-openfreemap.md)).
+O provedor vê o IP e a região olhada. Sem rede ou nos testes e na web, a rota desenhada em
+`RouteStrip` substitui o mapa. Exige build de desenvolvimento: não roda no Expo Go.
 
 ## Rastreio no celular
 

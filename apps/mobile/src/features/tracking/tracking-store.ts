@@ -96,6 +96,11 @@ export const trackingStore: TrackingStore = {
       isMocked: row.mocked === 1,
     }));
   },
+  async count(): Promise<number> {
+    const db = await open();
+    const row = await db.getFirstAsync<{ total: number }>("SELECT COUNT(*) AS total FROM points");
+    return row?.total ?? 0;
+  },
   async remove(recordedAts) {
     const db = await open();
     const marks = recordedAts.map(() => "?").join(", ");

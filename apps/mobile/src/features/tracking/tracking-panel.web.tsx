@@ -1,12 +1,13 @@
 import type { DriverActiveLoad } from "@rastreio/shared";
-import { Text } from "react-native";
-import { colors, type } from "@/theme";
+import { useCallback } from "react";
+import type { TrackingState } from "./tracking-control";
 
-/** The web never collects location: tracking is started in the app. */
-export function TrackingPanel({ answer }: { answer: DriverActiveLoad | null; reload(): void }) {
-  return answer?.load && answer.load.shipperClosedAt === undefined ? (
-    <Text style={[type.body, { color: colors.label }]}>
-      O rastreio desta carga é feito pelo aplicativo no celular.
-    </Text>
-  ) : null;
+/** The web never collects location: tracking is started in the app on the phone. */
+export function useTrackingSync(answer: DriverActiveLoad | null): {
+  state: TrackingState;
+  recheck(): void;
+} {
+  void answer;
+  const recheck = useCallback(() => undefined, []);
+  return { state: "off", recheck };
 }

@@ -76,13 +76,15 @@ O dinheiro nunca conhece a carga: `loads → payments`, nunca o contrário.
 
 Uma feature não importa outra, com estas exceções:
 
-| Feature                                           | Pode importar       | Por quê                                                |
-| ------------------------------------------------- | ------------------- | ------------------------------------------------------ |
-| todas, menos `legal`, `design-system` e `history` | `auth`              | Conta e sessão atuais                                  |
-| `auth`                                            | `legal`, `tracking` | Versão dos termos no cadastro; limpeza da fila ao sair |
-| `history`                                         | `load`              | O histórico mostra as cargas                           |
-| `home`                                            | `load`              | A tela inicial mostra as cargas                        |
-| `load`                                            | `tracking`          | O detalhe da carga mostra o rastreio                   |
+| Feature                                           | Pode importar              | Por quê                                                        |
+| ------------------------------------------------- | -------------------------- | -------------------------------------------------------------- |
+| todas, menos `legal`, `design-system` e `history` | `auth`                     | Conta e sessão atuais                                          |
+| `auth`                                            | `legal`, `tracking`        | Versão dos termos no cadastro; limpeza da fila ao sair         |
+| `design-system`                                   | `auth`, `driver`, `wallet` | Galeria dev-only `/driver-gallery` com dados fictícios         |
+| `driver`                                          | `tracking`                 | As telas do motorista ligam o rastreio e enviam o canhoto      |
+| `history`                                         | `load`                     | O histórico mostra as cargas                                   |
+| `home`                                            | `driver`, `load`           | A tela inicial mostra a carga do motorista ou as do embarcador |
+| `load`                                            | `tracking`                 | O detalhe da carga mostra o rastreio                           |
 
 ## Onde nasce um arquivo novo
 

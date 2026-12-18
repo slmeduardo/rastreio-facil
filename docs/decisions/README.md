@@ -67,6 +67,7 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0052](0052-approximate-live-numbers.md)         | Km aproximados e cobertura, sem previsão de chegada         | 2026-12-17 |
 | [0053](0053-driver-interrupts-trip.md)           | O motorista pode interromper a viagem                       | 2026-12-17 |
 | [0054](0054-own-tab-bar.md)                      | Barra de abas própria, igual ao protótipo                   | 2026-12-17 |
+| [0057](0057-maplibre-native-openfreemap.md)      | MapLibre no app com blocos do OpenFreeMap                   | 2026-12-18 |
 
 ## Rejeitadas
 

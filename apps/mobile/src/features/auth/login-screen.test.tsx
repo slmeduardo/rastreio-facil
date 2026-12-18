@@ -14,7 +14,7 @@ import {
 import { colors } from "@/theme";
 import { noticeMessage, noticeTone } from "./login-screen";
 
-const HOME = /Conclua a carga e receba/;
+const HOME = /Tem um código de carga\?/;
 const LOGIN = "POST /auth/login";
 const STORE_FAILED_TEXT = "Não foi possível guardar a sessão neste aparelho. Tente de novo.";
 
