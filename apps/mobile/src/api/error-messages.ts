@@ -122,6 +122,8 @@ function defaultMessage(code: ApiErrorCode): string {
       return "A foto não foi aceita. Tire outra.";
     case "not_tracking":
       return "A viagem desta carga já terminou ou ainda não começou.";
+    case "receipt_expired":
+      return "A foto foi apagada 90 dias depois do fim da carga, como dizem os termos.";
     case "load_not_closable":
       return "Esta carga só pode ser encerrada durante o rastreio.";
     case "email_not_verified":

@@ -3,6 +3,7 @@ import { MailModule } from "../mail/mail.module.js";
 import { PaymentsModule } from "../payments/payments.module.js";
 import { AccountController } from "./account.controller.js";
 import { AccountDeletionService } from "./account-deletion.service.js";
+import { AccountExportService } from "./account-export.service.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { EmailTokenService } from "./email-token.service.js";
@@ -35,6 +36,7 @@ import { ThrottleService } from "./throttle.service.js";
     PasswordResetService,
     EmailVerificationService,
     AccountDeletionService,
+    AccountExportService,
   ],
   exports: [
     SessionService,

@@ -70,6 +70,8 @@ export const THROTTLE_RULES = {
   tracking_points_email: { kind: "email", limit: 120, windowMinutes: 10 },
   // Password asked again to set the Pix key: a stolen session cannot guess it (nor probe CPFs).
   wallet_password_email: { kind: "email", limit: 5, windowMinutes: 60 },
+  // Account data export (rule 13): 5 downloads per hour per account.
+  export_account_email: { kind: "email", limit: 5, windowMinutes: 60 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;

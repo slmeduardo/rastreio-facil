@@ -33,7 +33,8 @@ import {
  * drizzle/0020_load_closing_guards.sql; the wallet guards (ledger, withdrawals, payout profiles) in
  * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql;
  * the driver trip end guards in drizzle/0028_driver_trip_end.sql; the pay-on-arrival closing guards
- * in drizzle/0031_pay_on_arrival.sql.
+ * in drizzle/0031_pay_on_arrival.sql; the receipt photo retention guard in
+ * drizzle/0033_receipt_retention.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -155,6 +156,7 @@ const THROTTLE_SCOPES = [
   "link_code_email",
   "tracking_points_email",
   "wallet_password_email",
+  "export_account_email",
 ] as const;
 
 /**
@@ -537,8 +539,9 @@ export const routeSummaries = pgTable(
 );
 
 /**
- * The delivery receipt of a load (section 6.4): at most one, never changed. The photo itself is in
- * the receipt storage, under `storageKey`; it is never served by a public URL.
+ * The delivery receipt of a load (section 6.4): at most one, never changed except setting
+ * `photoDeletedAt` once, 90 days after the load ended (rule 13; `delivery_receipts_immutable`). The
+ * photo itself is in the receipt storage, under `storageKey`; it is never served by a public URL.
  */
 export const deliveryReceipts = pgTable(
   "delivery_receipts",
@@ -557,6 +560,8 @@ export const deliveryReceipts = pgTable(
     isMocked: boolean().notNull().default(false),
     storageKey: text().notNull(),
     sizeBytes: integer().notNull(),
+    /** When the photo was deleted from storage (rule 13); set once, never cleared or changed. */
+    photoDeletedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [

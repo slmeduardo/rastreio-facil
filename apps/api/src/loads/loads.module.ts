@@ -14,6 +14,7 @@ import { LoadPaymentsController } from "./load-payments.controller.js";
 import { LoadPaymentsService } from "./load-payments.service.js";
 import { LoadsController } from "./loads.controller.js";
 import { LoadsService } from "./loads.service.js";
+import { ReceiptRetentionService } from "./receipt-retention.service.js";
 import { LocalReceiptStorage, ReceiptStorage } from "./receipt-storage.js";
 import { RouteSummaryService } from "./route-summary.service.js";
 import { TrackingService } from "./tracking.service.js";
@@ -37,6 +38,7 @@ import { TrackingService } from "./tracking.service.js";
     LoadAddressEditsService,
     DriverSwapService,
     RouteSummaryService,
+    ReceiptRetentionService,
     {
       provide: ReceiptStorage,
       useFactory: (config: ConfigService<Env, true>) =>

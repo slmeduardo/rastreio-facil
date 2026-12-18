@@ -1473,6 +1473,7 @@ describe("auth_throttles", () => {
         "link_code_email",
         "tracking_points_email",
         "wallet_password_email",
+        "export_account_email",
         "login",
       ]) {
         const values = throttle({ scope });
