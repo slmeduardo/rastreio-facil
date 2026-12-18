@@ -3,6 +3,24 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 14 — Fim da carga e pagamento (2026-12-18)
+
+Se a carga chegou, o motorista recebe ([0050](docs/decisions/0050-pay-on-arrival.md)).
+
+### Mudado
+
+- O canhoto aceito ou o "Encerrar carga" do embarcador concluem a carga na hora, com R$ 7 para o motorista em
+  qualquer cobertura. A cobertura continua calculada e mostrada, só como informação.
+- O embarcador vê "Encerrada por você" com a cobertura e "O motorista recebe R$ 7." logo depois de encerrar; o
+  motorista vê "Carga concluída" assim que o app relê a carga.
+- Termos de uso com os quatro destinos da regra 8 e sem porcentagem mínima.
+
+### Removido
+
+- O estado "Resultado em análise", a espera de até 96 h pelo celular do motorista e a rota
+  `POST /driver/loads/:id/sync-complete`.
+- O desfecho "cobertura baixa" para cargas novas; as antigas aparecem como "Encerrada sem prêmio (regra anterior)".
+
 ## Parte 04 — Telas do embarcador (2026-12-18)
 
 O embarcador acompanha cada carga por um totem que muda com o estado, e acha qualquer carga pela busca.

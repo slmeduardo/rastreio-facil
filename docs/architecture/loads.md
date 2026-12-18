@@ -43,8 +43,8 @@ código vai no corpo, nunca na URL. `POST /driver/loads/:id/interrupt` (só o mo
 `tracking`, `409 not_tracking` fora disso, repetir não muda nada) encerra na hora como entrega não
 comprovada, com `loads.interrupted_at`. A troca de motorista grava `load_codes.revoked_at` e
 `revoked_by`. `lastResult` junta cargas encerradas e códigos revogados, e o fim mais novo vence:
-`completed`, `unproven_delivery`, `interrupted`, `released`, `cancelled` ou `low_coverage` (até a
-parte 14). As colunas novas são imutáveis por gatilho (`drizzle/0028`).
+`completed`, `unproven_delivery`, `interrupted`, `released`, `cancelled` ou `low_coverage` (só cargas
+encerradas antes da parte 14). As colunas novas são imutáveis por gatilho (`drizzle/0028`).
 
 ## Rastreio
 
@@ -70,20 +70,23 @@ atrás da porta `ReceiptStorage`, sem URL nem rota de leitura; `RECEIPT_STORAGE=
 pasta `RECEIPT_STORAGE_DIR`) é recusado em produção. Provedor real `[A CONFIRMAR]`. No app, a foto
 espera em `tracking.db` e sai depois dos pontos.
 
-## Encerramento offline-first
+## Pagar na chegada
 
-**Encerramento offline-first** (0030b): o encerramento pelo embarcador grava
-`loads.shipper_closed_at` e a carga segue `tracking` ("resultado em análise": sem mapa, sem prêmio,
-motorista ocupado). O desfecho sai no `POST /driver/loads/:id/sync-complete` (ou no canhoto) ou
-96 h depois, por um job; o banco recusa decidir antes (`drizzle/0024`). O app descobre o
-encerramento quando volta a ter rede, para o GPS, envia a fila e confirma.
+**Pagar na chegada** (parte 14, [0050](../decisions/0050-pay-on-arrival.md)): o canhoto aceito ou o
+`POST /loads/:id/close` concluem a carga na hora como `completed`, com qualquer cobertura; o gatilho da carteira
+(`drizzle/0022`) credita o prêmio na mesma transação. O encerramento do embarcador usa o relógio do banco lido sob a
+trava, grava `closed_by = shipper` e calcula a cobertura com os pontos que já chegaram; ela fica congelada e é só
+informação. Depois do fim, pontos recebem `404` (o app para o GPS e limpa a fila) e um canhoto devolve o estado sem
+guardar a foto. O banco recusa `low_coverage` novo e encerramento do embarcador fora de `tracking`, sem `completed` ou
+depois do limite de rastreio (`drizzle/0031`). `shipper_closed_at` e `points_synced_at` são legado, sem escrita nova: a
+rotina conclui na primeira volta a carga que a regra antiga deixou pendente, no `shipper_closed_at` dela.
 
 ## Rotinas
 
 **Rotinas** (0031, `PeriodicTask`, em lotes, com trava de linha para mais de uma instância): código
 sem uso vira `code_expired` + crédito (60 s; Pix devolvido: só o código expira e vai ao suporte);
 sem canhoto nem confirmação em 96 h de rastreio vira `unproven_delivery` só depois de mais 96 h de
-janela de envio `[A CONFIRMAR]` (5 min; nunca sobre um encerramento pendente): canhoto fotografado
+janela de envio `[A CONFIRMAR]` (5 min): canhoto fotografado
 dentro das 96 h ainda vale; foto, ponto e confirmação posteriores não (`drizzle/0026`); 90 dias após o fim, os pontos viram `route_summaries` (1 h; até 50 posições
 com 2 casas `[A CONFIRMAR]`); cobranças e livros de crédito saem depois de `financial_retention()`
 (24 h), com as travas ligadas.

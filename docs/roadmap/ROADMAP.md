@@ -5,10 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                       | Entrega                                                                                                                                                                                    | Spec                                                  |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| 01 Design system            | A identidade do [DESIGN.md](../../DESIGN.md) em código: tokens, componentes base com todos os estados, galeria `/design-system` só em dev e a regra que barra cor e espaço fora dos tokens | em andamento na branch `feat/design-system`, sem spec |
-| 14 Fim da carga e pagamento | Pagar quando a carga chega, sem cobertura mínima e sem espera ([0050](../decisions/0050-pay-on-arrival.md)); termos de uso                                                                 | [em execução](parts/14-load-closing.md)               |
+| Parte            | Entrega                                                                                                                                                                                    | Spec                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| 01 Design system | A identidade do [DESIGN.md](../../DESIGN.md) em código: tokens, componentes base com todos os estados, galeria `/design-system` só em dev e a regra que barra cor e espaço fora dos tokens | em andamento na branch `feat/design-system`, sem spec |
 
 ## Próximo
 
@@ -34,6 +33,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [14 Fim da carga e pagamento](parts/14-load-closing.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [04 Telas do embarcador](parts/04-shipper-screens.md)                                                         | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [03 Telas de conta](parts/03-account-screens.md)                                                              | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [05 Telas do motorista](parts/05-driver-screens.md)                                                           | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |

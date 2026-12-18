@@ -1,6 +1,6 @@
 # 14 — Fim da carga e pagamento
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/load-closing`, em cima de `feat/shipper-ui` (PR #46) enquanto ela não entra na `main`
 - **Regras:** 4.4, 6.4, 7, 8 e 13 de [business-rules.md](../../product/business-rules.md)
 
@@ -63,7 +63,7 @@ apps/api/src/loads/
   driver-tracking.controller.ts     alterar  sai a rota de sync
   tracking.service.ts               alterar  sem shipperClosedAt; view só em tracking
   loads.service.ts                  alterar  sem shipperClosedAt; devolve closedBy; live só em tracking
-  load-timeline.ts                  alterar  shipper_closed vem de closed_by = shipper (ou do shipper_closed_at antigo)
+  load-timeline.ts                  alterar  shipper_closed só do shipper_closed_at antigo
   driver-loads.service.ts           alterar  lastResult sem low_coverage novo; sem shipperClosedAt
 apps/mobile/src/
   api/load-api.ts                   alterar  sai confirmSync e shipperClosedAt
@@ -93,7 +93,7 @@ docs/architecture/loads.md, docs/architecture/payments.md, CHANGELOG.md  alterar
 
 // Load (embarcador) e DriverActiveLoad: sem shipperClosedAt.
 // Load ganha closedBy?: "receipt" | "shipper", presente só em closed/completed.
-// Linha do tempo: "shipper_closed" no closedAt quando closedBy = shipper.
+// Linha do tempo: o evento "closed" já diz "Encerrada por você"; "shipper_closed" só nas cargas legadas.
 // SendPointsResponse: { accepted, ignored }.
 
 outcome: "completed" | "cancelled" | "code_expired" | "unproven_delivery" | "low_coverage"; // legado: só cargas fechadas antes desta parte
@@ -191,13 +191,21 @@ Cada etapa termina com `pnpm check` verde, `pnpm test:db` verde quando a API ou 
 
 ## Riscos e em aberto
 
-| Risco ou pergunta                                                                                                              | Padrão se ninguém responder                                               |
-| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| O embarcador encerra com o motorista sem sinal: a cobertura sai baixa, porque os pontos guardados no celular não entram depois | Aceito: cobertura é só informação. Reabrir se o embarcador reclamar       |
-| O canhoto tirado antes do encerramento, mas enviado depois, é perdido                                                          | Aceito: a carga já está paga. Guardar a foto exige mudar a trava do banco |
-| Motorista desliga o rastreio, entrega e recebe (risco aceito na 0050)                                                          | Parte 09 acompanha cargas pagas com cobertura baixa                       |
-| Termos sem revisão jurídica                                                                                                    | Versão `draft` até a parte 13                                             |
+| Risco ou pergunta                                                                                                                                                                                                | Padrão se ninguém responder                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| O embarcador encerra com o motorista sem sinal: a cobertura sai baixa, porque os pontos guardados no celular não entram depois                                                                                   | Aceito: cobertura é só informação. Reabrir se o embarcador reclamar                                                                      |
+| O canhoto tirado antes do encerramento, mas enviado depois, é perdido                                                                                                                                            | Aceito: a carga já está paga. Guardar a foto exige mudar a trava do banco                                                                |
+| Motorista desliga o rastreio, entrega e recebe (risco aceito na 0050)                                                                                                                                            | Parte 09 acompanha cargas pagas com cobertura baixa                                                                                      |
+| O motorista conhece o destino: logo depois de iniciar o rastreio, um app de GPS falso pode mandar um canhoto "no destino" sem sair do lugar e receber R$ 7. A regra antiga também deixava (revisão de segurança) | Parte 09 marca para revisão canhoto com posição simulada ou cedo demais para a distância; a retenção de 7 dias é a janela de contestação |
+| Termos sem revisão jurídica                                                                                                                                                                                      | Versão `draft` até a parte 13                                                                                                            |
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+- **Etapa 2:** o check `loads_coverage_matches_outcome` exigia cobertura de pelo menos 70 % em `completed`. A
+  `0031` o troca por um que aceita qualquer cobertura em `completed` (e mantém `low_coverage` antigo legível).
+- **Etapa 2:** o teste de rotina que criava um encerramento pendente sintético saiu de `routines.int-spec.ts`: a
+  rotina nova o concluiria ao subir. O caso legado é coberto pela AC-14.5.
+- **Etapa 2:** o encerramento do embarcador numa carga legada (com `shipper_closed_at`) a conclui nessa hora, como a
+  rotina faria.
+- **Etapa 3:** com o encerramento na hora, `shipper_closed` e `closed` sairiam no mesmo instante com o mesmo texto
+  ("Encerrada por você"). A linha do tempo emite `shipper_closed` só para cargas legadas.
