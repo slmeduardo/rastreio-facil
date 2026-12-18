@@ -150,7 +150,7 @@ describe("Minha conta: the re-read (rule 3)", () => {
   it("on focus: one /auth/me more; its answer confirmed → E-mail confirmado., no button", async () => {
     const t = await openAccount({ initialUrl: "/" });
     const n = t.http.callsTo(ME).length;
-    await fireEvent.press(screen.getByText("Minha conta"));
+    await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
     await flush();
     expect(screen).toHavePathname("/account");
     expect(t.http.callsTo(ME)).toHaveLength(n + 1);
@@ -247,7 +247,7 @@ describe("Minha conta: the 202 (rules 3 and 11)", () => {
 
   it("the wait survives /terms on top, and ends when the screen is left", async () => {
     const t = await openAccount({ initialUrl: "/" });
-    await fireEvent.press(screen.getByText("Minha conta"));
+    await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
     await flush();
     await answerMe(t, DRIVER);
     t.http.script(REQUEST, ACCEPTED);
@@ -257,10 +257,9 @@ describe("Minha conta: the 202 (rules 3 and 11)", () => {
     await back();
     await answerMe(t, DRIVER); // the focus re-read
     expect(button()).toBeDisabled();
-    await back();
-    expect(screen).toHavePathname("/");
-    await fireEvent.press(screen.getByText("Minha conta"));
-    await flush();
+    // Tabs stay mounted when switching; unmounting the signed-in area clears the wait.
+    await t.result.unmount();
+    await renderWithAuth(t.store, { initialUrl: "/account" });
     expect(button()).toHaveTextContent("Enviar link de confirmação");
     expect(button()).toBeEnabled();
   });

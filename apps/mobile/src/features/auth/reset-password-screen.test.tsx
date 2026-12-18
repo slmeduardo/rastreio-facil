@@ -26,7 +26,6 @@ const CONFIRM = "POST /auth/password-reset/confirm";
 const TOKEN = `${"r".repeat(21)}-_${"R".repeat(20)}`;
 const NEW_TOKEN = "n".repeat(43);
 const PASSWORD = "senha-nova-1";
-const SHIPPER_HOME = "As telas do embarcador ficam no site.";
 /** The account of the link, signed in by the `200` (a new session token). */
 const RESET_SESSION = { token: "S".repeat(43), user: SHIPPER };
 
@@ -204,7 +203,8 @@ describe("ResetPasswordScreen: the 200 (rule 3)", () => {
     await typeAndSave();
     expect(screen).toHavePathname("/");
     expect(router.canGoBack()).toBe(false);
-    expect(screen.getByText(SHIPPER_HOME)).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Cargas ativas" })).toBeOnTheScreen();
+    expect(screen.getByText(`Você entrou como ${SHIPPER.email}`)).toBeOnTheScreen();
   });
 });
 

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Icon } from "@/components/ui/icon";
 import {
   colors,
   continuousCorners,
@@ -16,6 +17,11 @@ export type AppBarProps = {
   title: string;
   /** Under the title: the load code, or a short context line. */
   subtitle?: string;
+  /**
+   * The subtitle wraps instead of being cut: "Você entrou como {e-mail}" must show the whole email
+   * (decision 0014, the clue against a forwarded password link).
+   */
+  subtitleWraps?: boolean;
   /** Shows the back button. */
   onBack?: () => void;
   /** Right side: a short status or one icon button. */
@@ -28,11 +34,17 @@ export type AppBarProps = {
  * The canopy: a graphite bar with the amber fascia stripe, on every screen (DESIGN.md, "Luz de
  * Posto"). It owns the top safe area, so the status bar sits on graphite.
  */
-export function AppBar({ title, subtitle, onBack, trailing, children }: AppBarProps) {
+export function AppBar({
+  title,
+  subtitle,
+  subtitleWraps = false,
+  onBack,
+  trailing,
+  children,
+}: AppBarProps) {
   const insets = useSafeAreaInsets();
   return (
     <View
-      accessibilityRole="header"
       style={{
         backgroundColor: colors.chrome,
         paddingTop: insets.top + spacing.sm,
@@ -51,11 +63,10 @@ export function AppBar({ title, subtitle, onBack, trailing, children }: AppBarPr
             accessibilityRole="button"
             accessibilityLabel="Voltar"
             onPress={onBack}
-            hitSlop={4}
             style={({ pressed }) => ({
               ...continuousCorners,
-              width: 40,
-              height: 40,
+              width: TOUCH_TARGET,
+              height: TOUCH_TARGET,
               borderRadius: radius.md,
               backgroundColor: colors.chromeDivider,
               alignItems: "center",
@@ -63,17 +74,22 @@ export function AppBar({ title, subtitle, onBack, trailing, children }: AppBarPr
               opacity: pressed ? 0.75 : 1,
             })}
           >
-            <Text style={{ color: colors.onChrome, fontSize: 22, lineHeight: 24 }}>←</Text>
+            <Icon name="back" color={colors.onChrome} />
           </Pressable>
         ) : null}
         <View style={{ flex: 1, minHeight: TOUCH_TARGET - 8, justifyContent: "center" }}>
-          <Text style={[type.headline, { color: colors.onChrome }]} numberOfLines={1}>
+          {/* The heading is the title, not the bar: an accessible bar would hide its back button. */}
+          <Text
+            accessibilityRole="header"
+            style={[type.headline, { color: colors.onChrome }]}
+            numberOfLines={1}
+          >
             {title}
           </Text>
           {subtitle ? (
             <Text
               style={[type.code, { color: colors.onChromeMuted, marginTop: 1 }]}
-              numberOfLines={1}
+              numberOfLines={subtitleWraps ? undefined : 1}
             >
               {subtitle}
             </Text>

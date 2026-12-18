@@ -12,9 +12,19 @@ import { useApiQuery } from "@/hooks/use-api-query";
 import { colors, spacing, type } from "@/theme";
 import { StatusBadge } from "./status-badge";
 
-/** The shipper's loads on the home, newest first. */
-export function LoadList() {
+export type LoadListFilter = "active" | "all";
+
+const isActive = (status: string) => status !== "closed" && status !== "payment_expired";
+
+/** The shipper's loads, newest first; "active" hides closed and expired-Pix loads. */
+export function LoadList({ filter }: { filter: LoadListFilter }) {
   const { data, error, reload } = useApiQuery(loadApi.listLoads);
+  const loads =
+    data === null
+      ? null
+      : filter === "active"
+        ? data.loads.filter((load) => isActive(load.status))
+        : data.loads;
   return (
     <View style={{ gap: spacing.md }}>
       <LinkButton href="/loads/new" label="Nova carga" />
@@ -23,12 +33,15 @@ export function LoadList() {
         <SubmitButton label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
       )}
       {data === null && error === null ? <Loading /> : null}
-      {data?.loads.length === 0 ? (
+      {data !== null && data.loads.length === 0 ? (
         <Text style={[type.body, { color: colors.secondaryLabel }]}>
           Você ainda não tem cargas. Crie uma, pague por Pix e envie o código ao motorista.
         </Text>
       ) : null}
-      {data?.loads.map((load) => (
+      {filter === "active" && data !== null && data.loads.length > 0 && loads?.length === 0 ? (
+        <Text style={[type.body, { color: colors.secondaryLabel }]}>Nenhuma carga ativa.</Text>
+      ) : null}
+      {loads?.map((load) => (
         <Link key={load.id} href={{ pathname: "/loads/[id]", params: { id: load.id } }} asChild>
           <Pressable style={{ ...cardStyle }}>
             <StatusBadge load={load} />

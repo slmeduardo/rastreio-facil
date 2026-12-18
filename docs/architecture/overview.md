@@ -67,7 +67,7 @@ O dinheiro nunca conhece a carga: `loads → payments`, nunca o contrário.
 | `config/`            | URL da API                                            | nada                                                 |
 | `api/`               | Cliente tipado, rotas e mensagens de erro             | `config`                                             |
 | `components/`        | Peças visuais sem regra de negócio                    | `theme`                                              |
-| `navigation/`        | Raiz do app, guardas e pilha por conta                | `theme`, `features/auth`                             |
+| `navigation/`        | Raiz do app, guardas, pilha por conta e cabeçalho     | `components`, `theme`, `features/auth`               |
 | `links/`             | Token dos links de e-mail e telas de link             | `api`, `navigation`, `theme`                         |
 | `hooks/`             | Envio de formulário, consulta e espera                | `api`, `features/auth`                               |
 | `features/<domínio>` | Telas e lógica de um domínio                          | todas as pastas acima e as features da tabela abaixo |
@@ -76,12 +76,13 @@ O dinheiro nunca conhece a carga: `loads → payments`, nunca o contrário.
 
 Uma feature não importa outra, com estas exceções:
 
-| Feature                                | Pode importar       | Por quê                                                |
-| -------------------------------------- | ------------------- | ------------------------------------------------------ |
-| todas, menos `legal` e `design-system` | `auth`              | Conta e sessão atuais                                  |
-| `auth`                                 | `legal`, `tracking` | Versão dos termos no cadastro; limpeza da fila ao sair |
-| `home`                                 | `load`              | A tela inicial mostra as cargas                        |
-| `load`                                 | `tracking`          | O detalhe da carga mostra o rastreio                   |
+| Feature                                           | Pode importar       | Por quê                                                |
+| ------------------------------------------------- | ------------------- | ------------------------------------------------------ |
+| todas, menos `legal`, `design-system` e `history` | `auth`              | Conta e sessão atuais                                  |
+| `auth`                                            | `legal`, `tracking` | Versão dos termos no cadastro; limpeza da fila ao sair |
+| `history`                                         | `load`              | O histórico mostra as cargas                           |
+| `home`                                            | `load`              | A tela inicial mostra as cargas                        |
+| `load`                                            | `tracking`          | O detalhe da carga mostra o rastreio                   |
 
 ## Onde nasce um arquivo novo
 

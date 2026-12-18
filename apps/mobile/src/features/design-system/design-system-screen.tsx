@@ -9,9 +9,15 @@ import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { StepBar } from "@/components/ui/step-bar";
-import { TabBarPreview } from "@/components/ui/tab-bar-preview";
+import { TabBar, TabBarButton } from "@/components/ui/tab-bar";
 import { Totem } from "@/components/ui/totem";
 import { colors, FORM_MAX_WIDTH, palette, radius, spacing, type } from "@/theme";
+
+const DEMO_TABS = [
+  { icon: "home", label: "Carga" },
+  { icon: "wallet", label: "Carteira" },
+  { icon: "user", label: "Conta" },
+] as const;
 
 const SWATCHES: readonly [string, string][] = [
   ["Grafite de Cobertura", palette.graphite],
@@ -231,7 +237,17 @@ export function DesignSystemScreen() {
 
         <Section title="Abas">
           <View style={{ borderRadius: radius.lg, overflow: "hidden" }}>
-            <TabBarPreview tabs={["Carga", "Carteira", "Conta"]} active={tab} onChange={setTab} />
+            <TabBar>
+              {DEMO_TABS.map((item, index) => (
+                <TabBarButton
+                  key={item.label}
+                  icon={item.icon}
+                  label={item.label}
+                  isFocused={tab === index}
+                  onPress={() => setTab(index)}
+                />
+              ))}
+            </TabBar>
           </View>
         </Section>
       </ScrollView>

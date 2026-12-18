@@ -19,7 +19,7 @@ export function AppRoot({ store }: { store?: SessionStore }) {
   return (
     <AuthProvider store={store}>
       <SplashGate>
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         <RootNavigator />
       </SplashGate>
     </AuthProvider>

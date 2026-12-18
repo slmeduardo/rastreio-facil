@@ -5,6 +5,7 @@ import { Text, View } from "react-native";
 import { ContentPage } from "@/components/content-page";
 import { LinkRow } from "@/components/link-row";
 import { useAuth } from "@/features/auth/auth-context";
+import { LogoutButton } from "@/features/auth/logout-button";
 import { colors, spacing, type } from "@/theme";
 import { emailVerificationOf } from "./email-verification";
 import { EmailVerificationSection } from "./email-verification-section";
@@ -52,6 +53,7 @@ function AccountContent({ user }: { user: AuthUser }) {
       <LinkRow href="/terms" label="Termos de uso e privacidade" />
       {/* Plan 0018: pushed, so "back" returns here. */}
       <LinkRow href="/delete-account" label="Excluir conta" destructive />
+      <LogoutButton />
     </ContentPage>
   );
 }

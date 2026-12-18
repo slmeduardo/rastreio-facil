@@ -1,0 +1,107 @@
+import type { AuthUser } from "@rastreio/shared";
+import type { Href } from "expo-router";
+import { usePathname } from "expo-router";
+import { TabList, TabSlot, Tabs, TabTrigger } from "expo-router/ui";
+import { useState } from "react";
+import { InTabsContext } from "@/components/in-tabs-context";
+import { AppBar } from "@/components/ui/app-bar";
+import { PageTitle } from "@/components/ui/page-title";
+import { TabBar, TabBarButton } from "@/components/ui/tab-bar";
+import { useAuth } from "@/features/auth/auth-context";
+import { tabsFor } from "./sections";
+import { useWideWeb } from "./use-wide-web";
+
+const HISTORY_HREF: Href = "/history" as string as Href;
+
+/** The fixed route order, so the navigator's route names do not change with the role. */
+const ALL_TABS: readonly { name: "index" | "wallet" | "history" | "account"; href: Href }[] = [
+  { name: "index", href: "/" },
+  { name: "wallet", href: "/wallet" },
+  { name: "account", href: "/account" },
+  { name: "history", href: HISTORY_HREF },
+];
+
+/** The signed-in area's tabs, by role (spec 02, stage 2: the driver's tabs and the shipper's narrow tabs). */
+export function AppTabs() {
+  const { state } = useAuth();
+  if (state.status !== "signedIn") {
+    return null; // The guard only mounts the signed-in area.
+  }
+  return <SignedInTabs user={state.user} />;
+}
+
+function SignedInTabs({ user }: { user: AuthUser }) {
+  const pathname = usePathname();
+  const wideWeb = useWideWeb();
+  const tabs = tabsFor(user.role);
+  // Above the tabs (a stacked screen) the pathname matches no tab: keep the last tab, so the
+  // covered header does not change while that screen opens or is swiped away.
+  const matched = tabs.find((tab) => tab.href === pathname);
+  const [last, setLast] = useState(matched ?? tabs[0]);
+  if (matched !== undefined && matched !== last) {
+    setLast(matched);
+  }
+  const active = matched ?? last;
+  const hidden = user.role === "driver" ? "history" : "wallet";
+  const visualOrder = [...tabs.map((tab) => tab.name), hidden];
+  const wideShipper = wideWeb && user.role === "shipper";
+  const title = wideShipper && active.name === "history" ? "Histórico" : active.title;
+  const subtitle = active.name === "index" ? `Você entrou como ${user.email}` : undefined;
+
+  return (
+    <InTabsContext.Provider value={true}>
+      <Tabs>
+        {wideShipper ? (
+          <PageTitle title={title} subtitle={subtitle} />
+        ) : (
+          <AppBar title={active.title} subtitle={subtitle} subtitleWraps />
+        )}
+        <TabSlot />
+        {wideShipper ? (
+          // The triggers stay mounted to register the routes, hidden and out of the a11y tree.
+          <TabList
+            style={{ display: "none" }}
+            aria-hidden
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {ALL_TABS.map((item) => (
+              <TabTrigger
+                key={item.name}
+                name={item.name}
+                href={item.href}
+                accessible={false}
+                focusable={false}
+                importantForAccessibility="no-hide-descendants"
+                style={{ display: "none" }}
+              />
+            ))}
+          </TabList>
+        ) : (
+          <TabList asChild>
+            <TabBar order={visualOrder}>
+              {ALL_TABS.map((item) => {
+                const tab = tabs.find((candidate) => candidate.name === item.name);
+                return tab === undefined ? (
+                  <TabTrigger
+                    key={item.name}
+                    name={item.name}
+                    href={item.href}
+                    accessible={false}
+                    focusable={false}
+                    importantForAccessibility="no-hide-descendants"
+                    style={{ display: "none" }}
+                  />
+                ) : (
+                  <TabTrigger key={item.name} name={item.name} href={item.href} asChild>
+                    <TabBarButton icon={tab.icon} label={tab.label} />
+                  </TabTrigger>
+                );
+              })}
+            </TabBar>
+          </TabList>
+        )}
+      </Tabs>
+    </InTabsContext.Provider>
+  );
+}

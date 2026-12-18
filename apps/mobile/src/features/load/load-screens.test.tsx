@@ -117,7 +117,11 @@ describe("paid load", () => {
 
     await press("Cancelar carga");
     expect(http.callsTo(`POST /loads/${LOAD.id}/cancel`)).toHaveLength(0);
-    await press("Voltar");
+    // The last "Voltar" is the confirmation's; the first is the bar's (spec 02).
+    const confirmationBack = screen.getAllByRole("button", { name: "Voltar" }).at(-1);
+    if (confirmationBack === undefined) throw new Error("no Voltar button");
+    await fireEvent.press(confirmationBack);
+    await flush();
     expect(screen.queryByRole("button", { name: "Confirmar cancelamento" })).toBeNull();
     await press("Cancelar carga");
     await press("Confirmar cancelamento");
@@ -168,5 +172,39 @@ describe("releasing the driver", () => {
     await press("Confirmar liberação");
 
     expect(screen.getByText("ZZZZ-ZZZZ-2345")).toBeOnTheScreen();
+  });
+});
+
+describe("AC-02.7 — creating a load does not leave the form behind", () => {
+  it("AC-02.7 after creating the load, the header Voltar goes to / (Cargas ativas), not /loads/new", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    for (const place of [PICKUP, DROPOFF]) {
+      http.script(`GET /places/search?q=${encodeURIComponent(place.label)}`, {
+        status: 200,
+        body: { places: [place] },
+      });
+    }
+    http.script("GET /loads/quote", { status: 200, body: QUOTE });
+    http.script("POST /loads", { status: 201, body: LOAD });
+    http.script(`GET /loads/${LOAD.id}`, { status: 200, body: LOAD });
+    http.script("GET /loads", { status: 200, body: { loads: [LOAD] } });
+    await renderWithAuth(store, { initialUrl: "/loads/new" });
+
+    await pick("Coleta", PICKUP.label);
+    await pick("Entrega", DROPOFF.label);
+    await press("Gerar Pix");
+
+    expect(screen).toHavePathname(`/loads/${LOAD.id}`);
+    // The header's Voltar comes before any confirmation's Voltar.
+    const headerBack = screen.getAllByRole("button", { name: "Voltar" })[0];
+    if (headerBack === undefined) {
+      throw new Error("no header Voltar");
+    }
+    await fireEvent.press(headerBack);
+    await flush();
+
+    expect(screen).toHavePathname("/");
+    expect(screen.getByRole("header", { name: "Cargas ativas" })).toBeOnTheScreen();
+    expect(screen.queryByLabelText("Coleta")).toBeNull();
   });
 });
