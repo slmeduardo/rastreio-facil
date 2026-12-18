@@ -5,16 +5,21 @@ export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
 
 /**
- * Account name (rule 3, ADR 0051): trimmed, 1 to 60 characters, no control characters. Does not
- * require a single word ("Ana Paula" is valid).
+ * Account name (rule 3, ADR 0051): NFC, trimmed, single spaces, 1 to 60 code points, at least one
+ * letter, no control, format (bidi, zero-width), surrogate, private-use, line or paragraph
+ * separators. Does not require a single word ("Ana Paula" is valid).
  */
 export const NAME_MAX_LENGTH = 60;
+const NAME_FORBIDDEN_PATTERN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u;
+const NAME_LETTER_PATTERN = /\p{L}/u;
 export const nameSchema = z
   .string()
-  .trim()
+  .overwrite((value) => value.normalize("NFC"))
+  .refine((value) => !NAME_FORBIDDEN_PATTERN.test(value))
+  .overwrite((value) => value.replace(/\s+/g, " ").trim())
   .min(1)
   .max(NAME_MAX_LENGTH)
-  .regex(/^[^\p{Cc}]+$/u);
+  .refine((value) => NAME_LETTER_PATTERN.test(value));
 
 /** Same limit as the `terms_acceptances_version_length` check in apps/api/src/db/schema.ts. */
 export const TERMS_VERSION_MAX_LENGTH = 32;

@@ -331,7 +331,13 @@ describe("POST /auth/password-reset/confirm", () => {
     expect(res.statusCode).toBe(200);
     expectNoStore(res);
     const body = authResponseSchema.parse(JSON.parse(res.body));
-    expect(body.user).toEqual({ id: user.id, email, role: "driver", emailVerified: true });
+    expect(body.user).toEqual({
+      id: user.id,
+      name: null,
+      email,
+      role: "driver",
+      emailVerified: true,
+    });
     expect((await me(firstSession)).statusCode).toBe(401);
     expect((await me(secondSession)).statusCode).toBe(401);
     expect((await me(body.token)).statusCode).toBe(200);
@@ -400,6 +406,17 @@ describe("POST /auth/password-reset/confirm", () => {
       fields: ["token"],
     });
     expect(expectApiError(await confirm(token, "x".repeat(7)), 400, "invalid_body")).toEqual({
+      code: "invalid_body",
+      fields: ["password"],
+    });
+    expect((await confirm(token)).statusCode).toBe(200);
+  });
+
+  it("AC-03.7 refuses a new password of 9 characters, keeping the token", async () => {
+    const { email } = await account();
+    const token = await requestToken(email);
+
+    expect(expectApiError(await confirm(token, "123456789"), 400, "invalid_body")).toEqual({
       code: "invalid_body",
       fields: ["password"],
     });

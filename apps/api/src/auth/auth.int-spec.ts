@@ -1,14 +1,16 @@
+import { UnauthorizedException } from "@nestjs/common";
 import { CURRENT_TERMS_VERSION, type UserRole } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapacityExceededError } from "../common/http-errors.js";
-import { sessions } from "../db/schema.js";
+import { sessions, users } from "../db/schema.js";
 import { assertDefaultInjectIpUnused } from "../db/test-database.js";
 import {
   ageSession,
   createUserWithSession,
   expectApiError,
   inject,
+  markAccountDeleted,
   rowsFor,
   seedThrottle,
   storedThrottleRow,
@@ -18,7 +20,9 @@ import {
 } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
 import { SESSION_MAX_AGE_DAYS, SESSION_TTL_DAYS, THROTTLE_RULES } from "./auth.constants.js";
-import { getDummyHash, hashLimiter, verifyPassword } from "./password.js";
+import { AuthService } from "./auth.service.js";
+import { getDummyHash, hashLimiter, hashPassword, verifyPassword } from "./password.js";
+import { SessionService } from "./session.service.js";
 import { hashSessionToken } from "./session-token.js";
 
 // Wraps the real functions, so the login can be checked for the dummy-hash comparison.
@@ -52,8 +56,8 @@ function signup(body: Record<string, unknown>, remoteAddress?: string) {
   return inject(testApp.app, { method: "POST", url: "/auth/signup", payload: body, remoteAddress });
 }
 
-function signupBody(email: string, role: UserRole = "driver") {
-  return { email, password: PASSWORD, role, acceptedTermsVersion: CURRENT_TERMS_VERSION };
+function signupBody(email: string, role: UserRole = "driver", name = "Ricardo") {
+  return { name, email, password: PASSWORD, role, acceptedTermsVersion: CURRENT_TERMS_VERSION };
 }
 
 function login(email: string, password = PASSWORD, remoteAddress?: string) {
@@ -70,6 +74,15 @@ function me(token?: string, authorization = token === undefined ? undefined : `B
     method: "GET",
     url: "/auth/me",
     headers: authorization === undefined ? {} : { authorization },
+  });
+}
+
+function patchMe(token: string | undefined, payload: Record<string, unknown>) {
+  return testApp.app.inject({
+    method: "PATCH",
+    url: "/auth/me",
+    headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+    payload,
   });
 }
 
@@ -102,6 +115,7 @@ describe("POST /auth/signup", () => {
     expect(body.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(body.user).toEqual({
       id: expect.any(String),
+      name: "Ricardo",
       email,
       role: "driver",
       emailVerified: false,
@@ -109,6 +123,7 @@ describe("POST /auth/signup", () => {
 
     const rows = await rowsFor(testApp.db, email);
     expect(rows.users).toHaveLength(1);
+    expect(rows.users[0]?.name).toBe("Ricardo");
     expect(rows.users[0]?.email).toBe(email);
     expect(rows.users[0]?.passwordHash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
     expect(rows.users[0]?.passwordHash).not.toContain(PASSWORD);
@@ -146,15 +161,74 @@ describe("POST /auth/signup", () => {
     expect((await rowsFor(testApp.db, email)).users).toHaveLength(0);
   });
 
+  it("AC-03.1 trims the name and stores it on the account and in the response", async () => {
+    const email = uniqueEmail();
+
+    const res = await signup({ ...signupBody(email), name: "  Ricardo  " });
+
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body).user.name).toBe("Ricardo");
+    const rows = await rowsFor(testApp.db, email);
+    expect(rows.users[0]?.name).toBe("Ricardo");
+  });
+
+  it.each([
+    ["without a name", { name: undefined }],
+    ["with a name of only spaces", { name: "   " }],
+  ])("AC-03.1 answers 400 invalid_body %s and creates nothing", async (_label, change) => {
+    const email = uniqueEmail();
+    const body = { ...signupBody(email), ...change };
+
+    const res = await signup(body);
+
+    expect(expectApiError(res, 400, "invalid_body")).toEqual({
+      code: "invalid_body",
+      fields: ["name"],
+    });
+    expect((await rowsFor(testApp.db, email)).users).toHaveLength(0);
+  });
+
+  it("AC-03.1 never echoes an invalid name in the error body", async () => {
+    const email = uniqueEmail();
+    const name = "NomeSecreto".padEnd(61, "x");
+
+    const res = await signup({ ...signupBody(email), name });
+
+    expect(expectApiError(res, 400, "invalid_body")).toEqual({
+      code: "invalid_body",
+      fields: ["name"],
+    });
+    expect(res.body).not.toContain("NomeSecreto");
+    expect(res.body).not.toContain(name);
+    expect((await rowsFor(testApp.db, email)).users).toHaveLength(0);
+  });
+
+  it("AC-03.7 refuses a signup password of 9 characters and creates nothing", async () => {
+    const email = uniqueEmail();
+
+    const res = await signup({ ...signupBody(email), password: "123456789" });
+
+    expect(expectApiError(res, 400, "invalid_body")).toEqual({
+      code: "invalid_body",
+      fields: ["password"],
+    });
+    expect((await rowsFor(testApp.db, email)).users).toHaveLength(0);
+  });
+
   it("answers 400 invalid_body with the fields, never echoing the password", async () => {
-    const res = await signup({ email: "not an email", password: "short-pw", role: "admin" });
+    const res = await signup({
+      name: "Ricardo",
+      email: "not an email",
+      password: "not the password",
+      role: "admin",
+    });
 
     const error = expectApiError(res, 400, "invalid_body");
     expect(error).toEqual({
       code: "invalid_body",
       fields: ["email", "role", "acceptedTermsVersion"],
     });
-    expect(res.body).not.toContain("short-pw");
+    expect(res.body).not.toContain("not the password");
     expect(res.body).not.toContain("not an email");
   });
 
@@ -211,6 +285,23 @@ describe("POST /auth/login", () => {
     expect(verifyPassword).toHaveBeenCalledOnce();
     expect(verifyPassword).toHaveBeenCalledWith("some password", await getDummyHash());
   });
+
+  it("AC-03.7 still logs in an old account whose password has 8 characters", async () => {
+    const email = uniqueEmail();
+    const oldPassword = "12345678";
+    await testApp.db
+      .insert(users)
+      .values({ email, passwordHash: await hashPassword(oldPassword), role: "driver" });
+
+    const res = await login(email, oldPassword);
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).user).toMatchObject({
+      email,
+      role: "driver",
+      emailVerified: false,
+    });
+  });
 });
 
 describe("GET /auth/me", () => {
@@ -222,7 +313,48 @@ describe("GET /auth/me", () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(JSON.parse(res.body)).toEqual({
-      user: { id: user.id, email: user.email, role: "shipper", emailVerified: false },
+      user: {
+        id: user.id,
+        name: null,
+        email: user.email,
+        role: "shipper",
+        emailVerified: false,
+      },
+    });
+  });
+
+  it("returns the name of the account", async () => {
+    const email = uniqueEmail();
+    const token = tokenOf(await signup(signupBody(email, "driver", "Ricardo")));
+
+    const res = await me(token);
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({
+      user: {
+        id: expect.any(String),
+        name: "Ricardo",
+        email,
+        role: "driver",
+        emailVerified: false,
+      },
+    });
+  });
+
+  it("returns name: null for an old account inserted with a null name", async () => {
+    const email = uniqueEmail();
+    const [user] = await testApp.db
+      .insert(users)
+      .values({ email, passwordHash: "hash", role: "driver", name: null })
+      .returning({ id: users.id });
+    if (!user) throw new Error("insert returned no row");
+    const token = await testApp.app.get(SessionService).create(testApp.db, user.id);
+
+    const res = await me(token);
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({
+      user: { id: user.id, name: null, email, role: "driver", emailVerified: false },
     });
   });
 
@@ -232,6 +364,93 @@ describe("GET /auth/me", () => {
     ["an unknown token", `Bearer ${"A".repeat(43)}`],
   ])("answers 401 unauthorized with %s", async (_label, authorization) => {
     expectApiError(await me(undefined, authorization), 401, "unauthorized");
+  });
+});
+
+describe("PATCH /auth/me", () => {
+  it("updates the name, answers the new user and stores it", async () => {
+    const email = uniqueEmail();
+    const signedUp = JSON.parse((await signup(signupBody(email))).body);
+
+    const res = await patchMe(signedUp.token, { name: "Ana Paula" });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(res.body)).toEqual({
+      user: {
+        id: signedUp.user.id,
+        name: "Ana Paula",
+        email,
+        role: "driver",
+        emailVerified: false,
+      },
+    });
+    expect((await rowsFor(testApp.db, email)).users[0]?.name).toBe("Ana Paula");
+  });
+
+  it("normalizes internal spaces before storing and answering", async () => {
+    const email = uniqueEmail();
+    const signedUp = JSON.parse((await signup(signupBody(email))).body);
+
+    const res = await patchMe(signedUp.token, { name: "  Ana    Paula  " });
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).user.name).toBe("Ana Paula");
+    expect((await rowsFor(testApp.db, email)).users[0]?.name).toBe("Ana Paula");
+  });
+
+  it("changes only the name of the session's user", async () => {
+    const ownerEmail = uniqueEmail();
+    const owner = JSON.parse((await signup(signupBody(ownerEmail, "driver", "Ricardo"))).body);
+    const otherEmail = uniqueEmail();
+    expect((await signup(signupBody(otherEmail, "shipper", "Beto"))).statusCode).toBe(201);
+
+    const res = await patchMe(owner.token, { name: "Ana Paula" });
+
+    expect(res.statusCode).toBe(200);
+    expect((await rowsFor(testApp.db, ownerEmail)).users[0]?.name).toBe("Ana Paula");
+    expect((await rowsFor(testApp.db, otherEmail)).users[0]?.name).toBe("Beto");
+  });
+
+  it("answers 401 unauthorized without a session", async () => {
+    expectApiError(await patchMe(undefined, { name: "Ana Paula" }), 401, "unauthorized");
+  });
+
+  it("answers 401 unauthorized when the account is deleted before the update", async () => {
+    const { user } = await createUserWithSession(testApp.app, { role: "driver" });
+    await markAccountDeleted(testApp.db, user.id);
+
+    const error = await testApp.app
+      .get(AuthService)
+      .updateName(user.id, { name: "Ana Paula" })
+      .then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+
+    expect(error).toBeInstanceOf(UnauthorizedException);
+    expect((error as UnauthorizedException).getStatus()).toBe(401);
+    expect((error as UnauthorizedException).getResponse()).toEqual({ code: "unauthorized" });
+  });
+
+  it.each([
+    ["without a name", {}],
+    ["with a blank name", { name: "   " }],
+    ["with a name of 61 characters", { name: "NomeSecreto".padEnd(61, "x") }],
+    ["with a newline", { name: "Ana\nPaula" }],
+    ["with a bidi override", { name: "Ana\u202EPaula" }],
+  ])("answers 400 invalid_body %s and keeps the stored name", async (_label, payload) => {
+    const email = uniqueEmail();
+    const signedUp = JSON.parse((await signup(signupBody(email, "driver", "Ricardo"))).body);
+
+    const res = await patchMe(signedUp.token, payload);
+
+    expect(expectApiError(res, 400, "invalid_body")).toEqual({
+      code: "invalid_body",
+      fields: ["name"],
+    });
+    expect(res.body).not.toContain("NomeSecreto");
+    expect((await rowsFor(testApp.db, email)).users[0]?.name).toBe("Ricardo");
   });
 });
 

@@ -202,14 +202,15 @@ export class AccountDeletionService {
 
   /**
    * Pseudonymizes the row (decision 2): `deleted-<id>@invalid`, a hash that never matches, no
-   * verification or password change dates, and `deleted_at`. `users_deleted_anonymized` refuses the
-   * UPDATE if any of them is forgotten. Returns `deleted_at`. The caller deletes `email_tokens` and
-   * then `sessions` in the same transaction, before this.
+   * name, no verification or password change dates, and `deleted_at`. `users_deleted_anonymized`
+   * refuses the UPDATE if any of them is forgotten. Returns `deleted_at`. The caller deletes
+   * `email_tokens` and then `sessions` in the same transaction, before this.
    */
   async anonymize(executor: DbExecutor, userId: string): Promise<Date> {
     const [row] = await executor
       .update(users)
       .set({
+        name: null,
         email: sql`'deleted-' || ${users.id}::text || '@invalid'`,
         passwordHash: "!",
         emailVerifiedAt: null,

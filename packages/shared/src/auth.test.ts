@@ -92,9 +92,17 @@ describe("userRoleSchema", () => {
 });
 
 describe("nameSchema", () => {
-  it("accepts a single name and a full name", () => {
+  it("AC-03.1: accepts a single name, a full name and a company name", () => {
     expect(nameSchema.parse("Ana")).toBe("Ana");
     expect(nameSchema.parse("Ana Paula")).toBe("Ana Paula");
+    expect(nameSchema.parse("Transportes Alvorada Ltda.")).toBe("Transportes Alvorada Ltda.");
+    expect(nameSchema.parse("José")).toBe("José");
+    expect(nameSchema.parse("Zé 2")).toBe("Zé 2");
+  });
+
+  it("AC-03.1: normalizes to NFC and collapses internal spaces", () => {
+    expect(nameSchema.parse("  Ana    Paula  ")).toBe("Ana Paula");
+    expect(nameSchema.parse("Jose\u0301")).toBe("José");
   });
 
   it("AC-03.1: accepts 60 characters and rejects 61", () => {
@@ -102,11 +110,24 @@ describe("nameSchema", () => {
     expect(nameSchema.safeParse("a".repeat(NAME_MAX_LENGTH + 1)).success).toBe(false);
   });
 
+  it("AC-03.1: counts code points, not UTF-16 units", () => {
+    const sixty = `A${"😀".repeat(NAME_MAX_LENGTH - 1)}`;
+    const sixtyOne = `A${"😀".repeat(NAME_MAX_LENGTH)}`;
+    expect([...sixty]).toHaveLength(NAME_MAX_LENGTH);
+    expect(nameSchema.safeParse(sixty).success).toBe(true);
+    expect(nameSchema.safeParse(sixtyOne).success).toBe(false);
+  });
+
   it.each([
     ["empty", ""],
     ["only spaces", "   "],
     ["a newline", "Ana\nPaula"],
     ["a tab inside", "Ana\tPaula"],
+    ["a bidi override", "Ana\u202EPaula"],
+    ["a zero-width space", "\u200B"],
+    ["a line separator", "Ana\u2028Suporte"],
+    ["combining marks only", "\u0301\u0301"],
+    ["digits only", "123"],
   ])("AC-03.1: rejects %s", (_label, name) => {
     expect(nameSchema.safeParse(name).success).toBe(false);
   });

@@ -76,8 +76,9 @@ Os testes de cada etapa são do `test-engineer`.
 | `GET /auth/me`      | —          | `{ user }` com `name` | —                                            |
 | `PATCH /auth/me`    | `{ name }` | `{ user }`            | `invalid_body`; `unauthorized`               |
 
-- `nameSchema`: texto sem espaços nas pontas, de 1 a 60 caracteres, sem caracteres de controle. Não exige uma
-  palavra só ("Ana Paula" vale).
+- `nameSchema`: normaliza em NFC, tira espaços das pontas e troca espaços internos por um só; de 1 a 60
+  caracteres (code points), com pelo menos uma letra; recusa controle, formatação (bidi, largura zero),
+  surrogate, uso privado e separadores de linha/parágrafo. Não exige uma palavra só ("Ana Paula" vale).
 - `authUserSchema` ganha `name: string | null`. Ao ler a sessão guardada no aparelho, a falta de `name` vira `null`:
   ninguém é deslogado ao atualizar o app.
 - `PASSWORD_MIN_LENGTH` passa a 10. O login continua sem mínimo.
@@ -218,4 +219,11 @@ Cada etapa termina com `pnpm check` verde (e `pnpm test:db` quando a API mudar) 
 
 ## Decisões tomadas na execução
 
-Vazio até a parte começar.
+- **2026-12-18, etapa 1:** a parte 02 já estava na `main` (PR #45), então a branch saiu da `main` e as etapas
+  seguem em sequência, sem esperar a 02.
+- **2026-12-18, etapa 1:** a revisão de segurança pediu um nome que não engane quem o vê na parte 04: sem
+  caracteres invisíveis, bidi ou quebra de linha, e com pelo menos uma letra.
+- **2026-12-18, etapa 1:** o commit da etapa 1 deixa 19 testes do app vermelhos (textos de 8 caracteres e o
+  cadastro sem nome). Eles fecham na etapa 2, que muda essas telas; o PR só sai com tudo verde.
+- **2026-12-18, em aberto para o dono:** o nome pode ser trocado a qualquer momento, inclusive durante uma carga,
+  sem histórico. A [0056](../../decisions/0056-editable-name.md) já prevê reabrir no antifraude (parte 09).

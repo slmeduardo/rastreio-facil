@@ -141,7 +141,13 @@ function signup(email: string, role: UserRole) {
   return inject(testApp.app, {
     method: "POST",
     url: "/auth/signup",
-    payload: { email, password: NEW_PASSWORD, role, acceptedTermsVersion: CURRENT_TERMS_VERSION },
+    payload: {
+      name: "Ricardo",
+      email,
+      password: NEW_PASSWORD,
+      role,
+      acceptedTermsVersion: CURRENT_TERMS_VERSION,
+    },
   });
 }
 
@@ -322,6 +328,42 @@ function loggedText(spies: MockInstance[]): string {
 }
 
 describe("POST /auth/account/delete: success", () => {
+  it("AC-03.4 deletes the name of an account along with the personal data", async () => {
+    const spies = spyLogs();
+    const { user, token } = await account();
+    await testApp.db.update(users).set({ name: "Ricardo" }).where(eq(users.id, user.id));
+    expect((await userRow(testApp.db, user.id))?.name).toBe("Ricardo");
+
+    const res = await deleteAccount(token);
+
+    expect(res.statusCode).toBe(204);
+    expect((await userRow(testApp.db, user.id))?.name).toBeNull();
+    expect(loggedText(spies)).not.toContain("Ricardo");
+  });
+
+  it("AC-03.4 refuses in the database a deleted account that keeps its name (users_deleted_anonymized)", async () => {
+    const { user } = await account();
+    await testApp.db.update(users).set({ name: "Ricardo" }).where(eq(users.id, user.id));
+
+    await expect(
+      testApp.db
+        .update(users)
+        .set({
+          email: sql`'deleted-' || ${users.id}::text || '@invalid'`,
+          passwordHash: "!",
+          emailVerifiedAt: null,
+          passwordChangedAt: null,
+          deletedAt: sql`now()`,
+        })
+        .where(eq(users.id, user.id)),
+    ).rejects.toMatchObject({ cause: { constraint_name: "users_deleted_anonymized" } });
+
+    expect(await userRow(testApp.db, user.id)).toMatchObject({
+      name: "Ricardo",
+      deletedAt: null,
+    });
+  });
+
   it("answers 204, pseudonymizes the row and treats every FK as the inventory says", async () => {
     const acc = await fullAccount();
     const before = await userRow(testApp.db, acc.user.id);
