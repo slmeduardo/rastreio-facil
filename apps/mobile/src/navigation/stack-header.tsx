@@ -11,15 +11,27 @@ import { useWideWeb } from "./use-wide-web";
 const BACK_TO: Readonly<Record<string, Href>> = { "delete-account": "/account" };
 
 /**
- * The graphite header (`AppBar`) for every screen of the stacks: the route title and a back button
- * when there is somewhere to go back to. On the shipper's wide website it becomes the light page
- * title, under the top menu (spec 02).
+ * The graphite header (`AppBar`) for every screen of the root and `(auth)` stacks: the route title
+ * and a back button when there is somewhere to go back to. Terms and email links stay graphite even
+ * on the shipper's wide website, since they have no top menu.
  */
 export function stackHeader(props: NativeStackHeaderProps) {
-  return <StackHeader {...props} />;
+  return <StackHeader {...props} lightOnWideShipper={false} />;
 }
 
-function StackHeader({ options, route, navigation, back }: NativeStackHeaderProps) {
+/**
+ * The header of the signed-in `(app)` stack: on the shipper's wide website it becomes the light page
+ * title, under the top menu (spec 02).
+ */
+export function appStackHeader(props: NativeStackHeaderProps) {
+  return <StackHeader {...props} lightOnWideShipper />;
+}
+
+function StackHeader({
+  lightOnWideShipper,
+  ...props
+}: NativeStackHeaderProps & { lightOnWideShipper: boolean }) {
+  const { options, route, navigation, back } = props;
   const { state } = useAuth();
   const wideWeb = useWideWeb();
   const wideShipper = wideWeb && state.status === "signedIn" && state.user.role === "shipper";
@@ -31,7 +43,7 @@ function StackHeader({ options, route, navigation, back }: NativeStackHeaderProp
       : backTo === undefined
         ? () => navigation.goBack()
         : () => router.dismissTo(backTo);
-  if (wideShipper) {
+  if (lightOnWideShipper && wideShipper) {
     return <PageTitle title={title} onBack={onBack} />;
   }
   return <AppBar title={title} onBack={onBack} />;

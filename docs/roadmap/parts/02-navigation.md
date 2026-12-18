@@ -82,17 +82,17 @@ features/
 
 ### Endereços
 
-| Endereço                           | Motorista, no app                 | Embarcador, no site                | Voltar leva para                    |
-| ---------------------------------- | --------------------------------- | ---------------------------------- | ----------------------------------- |
-| `/`                                | Aba Início: código ou carga atual | Cargas ativas                      | Primeira tela                       |
-| `/wallet`                          | Aba Carteira                      | Não aparece                        | Início                              |
-| `/history`                         | Não aparece                       | Histórico; no estreito, aba Cargas | Cargas ativas                       |
-| `/account`                         | Aba Conta, com "Sair da conta"    | Conta, com "Sair da conta"         | Início                              |
-| `/loads/new`                       | Não aparece                       | Nova carga                         | Cargas ativas                       |
-| `/loads/:id`                       | Não aparece                       | Detalhe da carga                   | De onde veio; aberto direto, Cargas |
-| `/delete-account`                  | Por cima das abas                 | Dentro de Conta                    | Conta                               |
-| `/terms`                           | Por cima das abas                 | Página com cabeçalho               | De onde veio, ou "Ir para o início" |
-| `/reset-password`, `/verify-email` | Abrem com ou sem login            | Abrem com ou sem login             | "Ir para o início"                  |
+| Endereço                           | Motorista, no app                 | Embarcador, no site                | Voltar leva para                           |
+| ---------------------------------- | --------------------------------- | ---------------------------------- | ------------------------------------------ |
+| `/`                                | Aba Início: código ou carga atual | Cargas ativas                      | Primeira tela                              |
+| `/wallet`                          | Aba Carteira                      | Não aparece                        | Início                                     |
+| `/history`                         | Não aparece                       | Histórico; no estreito, aba Cargas | Cargas ativas                              |
+| `/account`                         | Aba Conta, com "Sair da conta"    | Conta, com "Sair da conta"         | Início                                     |
+| `/loads/new`                       | Não aparece                       | Nova carga                         | De onde veio; aberto direto, Cargas ativas |
+| `/loads/:id`                       | Não aparece                       | Detalhe da carga                   | De onde veio; aberto direto, Cargas        |
+| `/delete-account`                  | Por cima das abas                 | Dentro de Conta                    | Conta                                      |
+| `/terms`                           | Por cima das abas                 | Página com cabeçalho               | De onde veio, ou "Ir para o início"        |
+| `/reset-password`, `/verify-email` | Abrem com ou sem login            | Abrem com ou sem login             | "Ir para o início"                         |
 
 "Não aparece" quer dizer: o endereço digitado leva a `/`, sem tela de erro.
 
@@ -244,3 +244,7 @@ Cada etapa termina com `pnpm check` verde e um commit.
   0014 (e-mail inteiro).
 - **Autopreenchimento da senha em "Excluir conta":** o campo pede a senha atual (`current-password`); o robô de
   teste não tem senha salva, então a conferência fica com o dono no Chrome dele.
+- **Revisão das etapas 3 e 4:** os links do menu do topo respondem ao Enter (`onKeyDown` no web); trocar de seção
+  pelo menu fecha as telas por cima das abas antes (`dismissAll`), e "Nova carga" usa `navigate`, para nunca
+  empilhar dois formulários; termos e links de e-mail mantêm o cabeçalho grafite no site largo
+  (`appStackHeader` só na pilha de `(app)`).

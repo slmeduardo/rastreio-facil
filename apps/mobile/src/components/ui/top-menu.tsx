@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from "react-native";
+import { type KeyDownEvent, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   colors,
@@ -22,6 +22,24 @@ export type TopMenuProps = {
   items: TopMenuItem[];
   action: { label: string; onPress: () => void };
 };
+
+/**
+ * Web only: a link without an `href` is drawn as `<div role="link" tabindex="0">`, and
+ * react-native-web does not press it on Enter. `preventDefault` keeps the key from doing anything
+ * else once the link has been activated.
+ */
+function enterKeyHandler(action: () => void): ((event: KeyDownEvent) => void) | undefined {
+  if (Platform.OS !== "web") {
+    return undefined;
+  }
+  return (event) => {
+    if (event.nativeEvent.key !== "Enter") {
+      return;
+    }
+    event.preventDefault();
+    action();
+  };
+}
 
 /**
  * The shipper's wide website menu: a graphite bar with the amber fascia stripe, a brand on the
@@ -49,6 +67,7 @@ export function TopMenu({ brand, items, action }: TopMenuProps) {
       accessibilityLabel={item.label}
       aria-current={item.current ? "page" : undefined}
       onPress={item.onPress}
+      onKeyDown={enterKeyHandler(item.onPress)}
       style={linkStyle(item.current)}
     >
       <Text

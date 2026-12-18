@@ -11,7 +11,7 @@ import { View } from "react-native";
 import { TopMenu, type TopMenuItem } from "@/components/ui/top-menu";
 import { useAuth } from "@/features/auth/auth-context";
 import { APP_GROUP, APP_HOME, APP_TABS } from "./route-names";
-import { stackHeader } from "./stack-header";
+import { appStackHeader } from "./stack-header";
 import { useWideWeb } from "./use-wide-web";
 
 /** The fixed order of the tab routes (all four are always declared; one is hidden by role). */
@@ -58,6 +58,14 @@ function sectionForPath(pathname: string): Section {
   return null;
 }
 
+/** Closes any screen above the tabs before switching sections, so the stack never stacks `(tabs)`. */
+function goToSection(href: Href): void {
+  if (router.canDismiss()) {
+    router.dismissAll();
+  }
+  router.navigate(href);
+}
+
 function ShipperTopMenu() {
   const pathname = usePathname();
   const section = sectionForPath(pathname);
@@ -66,26 +74,26 @@ function ShipperTopMenu() {
       key: "loads",
       label: "Cargas",
       current: section === "loads",
-      onPress: () => router.navigate("/"),
+      onPress: () => goToSection("/"),
     },
     {
       key: "history",
       label: "Histórico",
       current: section === "history",
-      onPress: () => router.navigate(HISTORY_HREF),
+      onPress: () => goToSection(HISTORY_HREF),
     },
     {
       key: "account",
       label: "Conta",
       current: section === "account",
-      onPress: () => router.navigate("/account"),
+      onPress: () => goToSection("/account"),
     },
   ];
   return (
     <TopMenu
       brand="Rastreio Fácil"
       items={items}
-      action={{ label: "Nova carga", onPress: () => router.push("/loads/new") }}
+      action={{ label: "Nova carga", onPress: () => router.navigate("/loads/new") }}
     />
   );
 }
@@ -124,7 +132,7 @@ export function AccountStack() {
     <View style={{ flex: 1 }}>
       {wideShipper ? <ShipperTopMenu /> : null}
       <View style={{ flex: 1 }}>
-        <Stack key={userId} screenOptions={{ header: stackHeader }}>
+        <Stack key={userId} screenOptions={{ header: appStackHeader }}>
           {/* The tabs draw their own AppBar (or, on the wide site, the page title). */}
           <Stack.Screen name={APP_TABS} options={{ headerShown: false }} />
         </Stack>

@@ -1,12 +1,14 @@
 import type { AuthResponse, Load } from "@rastreio/shared";
+import { router, useRootNavigationState } from "expo-router";
 import { ExpoRoot } from "expo-router/build/ExpoRoot";
 import { getMockContext } from "expo-router/build/testing-library/mock-config";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { useWindowDimensions } from "react-native";
 import type { SessionStore } from "@/features/auth/session-store";
 import { AppRoot } from "@/navigation/app-root";
 import { click, mount } from "@/test/render-dom";
 import { createTestStore, DRIVER_SESSION, SHIPPER_SESSION } from "@/test/render-with-auth";
+import { colors } from "@/theme";
 
 // Project `web` (jsdom): renders the real routes with react-native-web and reads the DOM.
 // RNTL's test renderer does not support react-native-web's Text, so the router is mounted with
@@ -75,6 +77,34 @@ function scriptForPath(http: ReturnType<typeof createTestStore>["http"], path: s
   }
 }
 
+type ProbeState = {
+  routes?: { name?: string; state?: ProbeState }[];
+};
+let latestNavigationState: unknown = null;
+
+function StateProbe() {
+  const state = useRootNavigationState();
+  useEffect(() => {
+    latestNavigationState = state;
+  }, [state]);
+  return null;
+}
+
+function routeNamesInStack(state: unknown): string[] {
+  if (typeof state !== "object" || state === null) {
+    return [];
+  }
+  const node = state as ProbeState;
+  const names: string[] = [];
+  for (const route of node.routes ?? []) {
+    if (typeof route.name === "string") {
+      names.push(route.name);
+    }
+    names.push(...routeNamesInStack(route.state));
+  }
+  return names;
+}
+
 async function openApp(options: {
   store: SessionStore;
   initialUrl: string;
@@ -84,12 +114,28 @@ async function openApp(options: {
   setViewport(options.width);
   window.history.replaceState(null, "", options.initialUrl);
   await options.store.hydrate();
+  latestNavigationState = null;
   const context = getMockContext({
     appDir: "src/app",
-    overrides: { _layout: () => <AppRoot store={options.store} /> },
+    overrides: {
+      _layout: () => (
+        <>
+          <AppRoot store={options.store} />
+          <StateProbe />
+        </>
+      ),
+    },
   });
   const { container } = await mount(<ExpoRoot context={context} location={options.initialUrl} />);
   return container;
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  });
 }
 
 async function waitFor<T>(probe: () => T | null, description: string): Promise<T> {
@@ -103,11 +149,7 @@ async function waitFor<T>(probe: () => T | null, description: string): Promise<T
       throw new Error(`Timed out waiting for ${description}`);
     }
     // Let the router, fetches and React effects settle inside act.
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+    await settle();
   }
 }
 
@@ -179,6 +221,45 @@ function isKeyboardFocusable(element: HTMLElement): boolean {
   return element.getAttribute("tabindex") === "0" || element.tabIndex === 0;
 }
 
+async function pressKey(element: HTMLElement, key: string): Promise<void> {
+  await act(async () => {
+    element.focus();
+    element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+}
+
+function formCount(): number {
+  return document.querySelectorAll('[aria-label="Coleta"]').length;
+}
+
+function rgbOf(hex: string): string {
+  const value = hex.replace("#", "");
+  const red = parseInt(value.slice(0, 2), 16);
+  const green = parseInt(value.slice(2, 4), 16);
+  const blue = parseInt(value.slice(4, 6), 16);
+  return `rgb(${red}, ${green}, ${blue})`;
+}
+
+function nearestOpaqueBackground(element: HTMLElement): string {
+  let current: HTMLElement | null = element;
+  while (current !== null) {
+    const background = window.getComputedStyle(current).backgroundColor;
+    if (background !== "rgba(0, 0, 0, 0)" && background !== "transparent") {
+      return background;
+    }
+    current = current.parentElement;
+  }
+  return "";
+}
+
+function headingWithText(title: string): HTMLElement {
+  const heading =
+    Array.from(document.querySelectorAll<HTMLElement>('[role="heading"]')).find(
+      (element) => (element.textContent ?? "").trim() === title,
+    ) ?? null;
+  return requireElement(heading, `heading ${title}`);
+}
+
 describe("AC-02.4 — shipper top menu on the wide web", () => {
   const WIDE_CASES: { path: string; current: string[]; title?: string }[] = [
     { path: "/", current: ["Cargas"], title: "Cargas ativas" },
@@ -246,6 +327,39 @@ describe("AC-02.4 — shipper top menu on the wide web", () => {
 
     expect(currentLabels(await waitForNavigation())).toEqual(["Histórico"]);
     expect(window.location.pathname).toBe("/history");
+  });
+
+  it("AC-02.4 Nova carga on /loads/new keeps one form, and Cargas leaves one (tabs) with nowhere to go back", async () => {
+    const { store, http } = storeFor(SHIPPER_SESSION);
+    http.script("GET /loads", { status: 200, body: { loads: [] } });
+    await openApp({ store, initialUrl: "/loads/new", width: 1280 });
+    await waitForHeading("Nova carga");
+
+    const nav = await waitForNavigation();
+    await click(
+      requireElement(elementWithRoleAndText(nav, "button", "Nova carga"), "Nova carga button"),
+    );
+    await settle();
+    expect(
+      routeNamesInStack(latestNavigationState).filter((name) => name === "loads/new"),
+    ).toHaveLength(1);
+    expect(formCount()).toBe(1);
+
+    await click(
+      requireElement(
+        elementWithRoleAndText(await waitForNavigation(), "link", "Cargas"),
+        "Cargas link",
+      ),
+    );
+    await waitForHeading("Cargas ativas");
+    await settle();
+
+    expect(window.location.pathname).toBe("/");
+    expect(router.canGoBack()).toBe(false);
+    expect(
+      routeNamesInStack(latestNavigationState).filter((name) => name === "(tabs)"),
+    ).toHaveLength(1);
+    expect(formCount()).toBe(0);
   });
 });
 
@@ -341,6 +455,58 @@ describe("AC-02.6 — Cargas ativas on the site lists only the active loads", ()
   });
 });
 
+describe("AC-02.7 — going from Nova carga to a section leaves no form behind", () => {
+  beforeAll(() => {
+    (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
+      ResizeObserverStub;
+  });
+
+  beforeEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("AC-02.7 Histórico from /loads/new resets the stack to one (tabs) with nothing to go back to", async () => {
+    const { store, http } = storeFor(SHIPPER_SESSION);
+    http.script("GET /loads", { status: 200, body: { loads: [LOAD] } });
+    await openApp({ store, initialUrl: "/loads/new", width: 1280 });
+    await waitForHeading("Nova carga");
+
+    const nav = await waitForNavigation();
+    await click(requireElement(elementWithRoleAndText(nav, "link", "Histórico"), "Histórico link"));
+    await waitForHeading("Histórico");
+    await settle();
+
+    expect(window.location.pathname).toBe("/history");
+    expect(router.canDismiss()).toBe(false);
+    expect(routeNamesInStack(latestNavigationState)).not.toContain("loads/new");
+    expect(
+      routeNamesInStack(latestNavigationState).filter((name) => name === "(tabs)"),
+    ).toHaveLength(1);
+    expect(formCount()).toBe(0);
+  });
+});
+
+describe("AC-02.8 — header at /terms on the wide web", () => {
+  beforeAll(() => {
+    (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
+      ResizeObserverStub;
+  });
+
+  beforeEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("AC-02.8 a signed-in shipper at 1280 px sees the graphite AppBar header, not the light PageTitle", async () => {
+    const { store } = storeFor(SHIPPER_SESSION);
+    await openApp({ store, initialUrl: "/terms", width: 1280 });
+    await waitForHeading("Termos de uso");
+    await settle();
+
+    const heading = headingWithText("Termos de uso");
+    expect(nearestOpaqueBackground(heading)).toBe(rgbOf(colors.chrome));
+  });
+});
+
 describe("AC-02.9 — endSession on the wide web", () => {
   beforeAll(() => {
     (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
@@ -399,6 +565,27 @@ describe("AC-02.10 — keyboard focus in the shipper site", () => {
       "Conta",
     ]);
     expect(items.every(isKeyboardFocusable)).toBe(true);
+  });
+
+  it("AC-02.10 at 1280 px Enter on the focused Histórico link opens /history with Histórico current", async () => {
+    const { store, http } = storeFor(SHIPPER_SESSION);
+    http.script(
+      "GET /loads",
+      { status: 200, body: { loads: [] } },
+      { status: 200, body: { loads: [LOAD] } },
+    );
+    await openApp({ store, initialUrl: "/", width: 1280 });
+
+    const nav = await waitForNavigation();
+    const historyLink = requireElement(
+      elementWithRoleAndText(nav, "link", "Histórico"),
+      "Histórico link",
+    );
+    await pressKey(historyLink, "Enter");
+    await waitForHeading("Histórico");
+
+    expect(window.location.pathname).toBe("/history");
+    expect(currentLabels(await waitForNavigation())).toEqual(["Histórico"]);
   });
 
   it("AC-02.10 at 390 px every shipper tab is keyboard focusable", async () => {

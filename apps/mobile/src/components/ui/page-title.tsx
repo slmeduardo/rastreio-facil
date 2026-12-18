@@ -23,19 +23,15 @@ export type PageTitleProps = {
  */
 export function PageTitle({ title, subtitle, onBack }: PageTitleProps) {
   return (
-    <View
-      style={{
-        backgroundColor: colors.background,
-        paddingTop: spacing.lg,
-        paddingBottom: spacing.sm,
-        paddingHorizontal: spacing.lg,
-      }}
-    >
+    <View style={{ backgroundColor: colors.background }}>
       <View
         style={{
           width: "100%",
           maxWidth: FORM_MAX_WIDTH,
           alignSelf: "center",
+          paddingTop: spacing.lg,
+          paddingBottom: spacing.sm,
+          paddingHorizontal: spacing.lg,
           flexDirection: "row",
           alignItems: "center",
           gap: spacing.sm,
