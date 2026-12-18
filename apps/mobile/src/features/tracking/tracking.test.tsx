@@ -64,6 +64,7 @@ const answer = (status: "linked" | "tracking"): DriverActiveLoad => ({
     pickup: { address: "A", lat: 0, lng: 0 },
     dropoff: { address: "B", lat: 1, lng: 1 },
     rewardCents: 700,
+    addressChanges: [],
   },
 });
 const points = (count: number): TrackingPoint[] =>

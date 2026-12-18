@@ -287,3 +287,29 @@ describe("AC-04.10 — Ações com confirmação", () => {
     expect(http.callsTo(route)).toHaveLength(1);
   });
 });
+
+describe("AC-06.5 — Corrigir endereços", () => {
+  it.each<[string, Partial<Load>, string | null]>([
+    [
+      "paga com 2 correções",
+      { status: "paid", addressEditsLeft: 2 },
+      "2 correções restantes, antes do rastreio",
+    ],
+    [
+      "vinculada com 1 correção",
+      { status: "linked", code: null, addressEditsLeft: 1 },
+      "1 correção restante, antes do rastreio",
+    ],
+    ["paga sem correções", { status: "paid", addressEditsLeft: 0 }, null],
+    ["em rastreio", { status: "tracking", code: null, addressEditsLeft: 2 }, null],
+  ])("AC-06.5 %s", async (_state, overrides, caption) => {
+    await renderActions(makeLoad(overrides));
+
+    if (caption === null) {
+      expect(screen.queryByRole("button", { name: "Corrigir endereços" })).toBeNull();
+      return;
+    }
+    expect(screen.getByRole("button", { name: "Corrigir endereços" })).toBeOnTheScreen();
+    expect(screen.getByText(caption)).toBeOnTheScreen();
+  });
+});

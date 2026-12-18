@@ -6,9 +6,11 @@ telas em [mobile.md](mobile.md).
 
 ## Rotas de carga
 
-**Rotas** (só embarcador): `GET /loads/quote`, `POST /loads`, `GET /loads` (100 mais recentes) e
-`GET /loads/:id`. `POST /loads` é idempotente por `requestId`; no máximo 3 cargas aguardando pagamento
-`[A CONFIRMAR]`; provedor fora do ar desfaz a carga (`503 pix_unavailable`), que some das listas.
+**Rotas** (só embarcador): `GET /loads/quote`, `POST /loads`, `GET /loads` (100 mais recentes),
+`GET /loads/:id` e `PATCH /loads/:id/addresses` (corrige coleta/entrega em `paid`/`linked`, até 2 vezes;
+`409 addresses_locked` fora disso e `409 address_edits_exhausted` depois de 2). `POST /loads` é idempotente
+por `requestId`; no máximo 3 cargas aguardando pagamento `[A CONFIRMAR]`; provedor fora do ar desfaz a carga
+(`503 pix_unavailable`), que some das listas.
 
 **O que a carga traz** (parte 04): `name` opcional (até `RULES.LOAD_NAME_MAX_LENGTH`, coluna `loads.name` com
 `CHECK`, gravado só em `load-payments.service.ts`), `timeline` (eventos em ordem, montados em `load-timeline.ts`

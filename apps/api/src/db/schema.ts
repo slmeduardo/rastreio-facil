@@ -387,6 +387,41 @@ export const loads = pgTable(
   ],
 );
 
+const LOAD_ADDRESS_EDIT_FIELDS = ["pickup", "dropoff"] as const;
+
+/**
+ * Every address correction of a load (section 5.4): append-only, one row per changed point.
+ * Rows of the same correction share `created_at` (the database clock of the request).
+ */
+export const loadAddressEdits = pgTable(
+  "load_address_edits",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    loadId: uuid()
+      .notNull()
+      .references(() => loads.id),
+    field: text({ enum: LOAD_ADDRESS_EDIT_FIELDS }).notNull(),
+    fromAddress: text().notNull(),
+    fromLat: doublePrecision().notNull(),
+    fromLng: doublePrecision().notNull(),
+    toAddress: text().notNull(),
+    toLat: doublePrecision().notNull(),
+    toLng: doublePrecision().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "load_address_edits_field_valid",
+      sql`${t.field} in ${LOAD_ADDRESS_EDIT_FIELDS}`.inlineParams(),
+    ),
+    check(
+      "load_address_edits_coordinates_valid",
+      sql`${t.fromLat} between -90 and 90 and ${t.fromLng} between -180 and 180 and ${t.toLat} between -90 and 90 and ${t.toLng} between -180 and 180`,
+    ),
+    index("load_address_edits_load_idx").on(t.loadId, t.createdAt),
+  ],
+);
+
 const LOAD_CODE_STATUSES = ["active", "used", "revoked", "expired"] as const;
 /** Who revoked a load code: the shipper, the driver (on a swap) or the idle-deadline job (section 5.6). */
 export const LOAD_CODE_REVOKERS = ["shipper", "driver", "idle"] as const;

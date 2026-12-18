@@ -2,9 +2,9 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import type { ApiError, Load, LoadLive, LoadReceipt } from "@rastreio/shared";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
-import { deliveryReceipts, loadCodes, loads, pixCharges } from "../db/schema.js";
+import { deliveryReceipts, loadAddressEdits, loadCodes, loads, pixCharges } from "../db/schema.js";
 import { liveNumbers } from "./live-numbers.js";
-import { loadTimeline, type TimelineCode } from "./load-timeline.js";
+import { loadTimeline, type TimelineAddressEdit, type TimelineCode } from "./load-timeline.js";
 import { ReceiptStorage } from "./receipt-storage.js";
 import { readNewestTrackingPoints, type TrackingPointReading } from "./tracking.service.js";
 
@@ -81,7 +81,9 @@ export class LoadsService {
       .orderBy(desc(loads.createdAt), desc(loads.id))
       .limit(LIST_LIMIT);
     if (rows.length === 0) return [];
-    const codesByLoad = await this.codesByLoad(rows.map(({ load }) => load.id));
+    const loadIds = rows.map(({ load }) => load.id);
+    const codesByLoad = await this.codesByLoad(loadIds);
+    const addressEditsByLoad = await this.addressEditsByLoad(loadIds);
     const trackingIds = [
       ...new Set(
         rows
@@ -116,6 +118,9 @@ export class LoadsService {
           load.coveragePercent !== null && { coveragePercent: load.coveragePercent }),
         code: load.status === "paid" ? code : null,
         ...(load.status === "linked" && load.driverSwaps === 0 && { canReleaseDriver: true }),
+        ...((load.status === "paid" || load.status === "linked") && {
+          addressEditsLeft: 2 - load.addressEdits,
+        }),
         pix:
           charge === null || charge.status === "failed"
             ? null
@@ -136,6 +141,7 @@ export class LoadsService {
             closedAt: load.closedAt,
           },
           codes: codesByLoad.get(load.id) ?? [],
+          addressEdits: addressEditsByLoad.get(load.id) ?? [],
           receiptTakenAt,
         }),
         live,
@@ -161,6 +167,22 @@ export class LoadsService {
       const codes = byLoad.get(row.loadId) ?? [];
       codes.push({ createdAt: row.createdAt, usedAt: row.usedAt, revokedAt: row.revokedAt });
       byLoad.set(row.loadId, codes);
+    }
+    return byLoad;
+  }
+
+  /** Every address correction of the listed loads in a single query, in creation order. */
+  private async addressEditsByLoad(loadIds: string[]): Promise<Map<string, TimelineAddressEdit[]>> {
+    const rows = await this.database.db
+      .select({ loadId: loadAddressEdits.loadId, createdAt: loadAddressEdits.createdAt })
+      .from(loadAddressEdits)
+      .where(inArray(loadAddressEdits.loadId, loadIds))
+      .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id));
+    const byLoad = new Map<string, TimelineAddressEdit[]>();
+    for (const row of rows) {
+      const edits = byLoad.get(row.loadId) ?? [];
+      edits.push({ createdAt: row.createdAt });
+      byLoad.set(row.loadId, edits);
     }
     return byLoad;
   }

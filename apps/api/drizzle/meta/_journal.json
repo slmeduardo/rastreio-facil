@@ -225,6 +225,13 @@
       "when": 1797629962075,
       "tag": "0031_pay_on_arrival",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797634544756,
+      "tag": "0032_address_edits",
+      "breakpoints": true
     }
   ]
 }

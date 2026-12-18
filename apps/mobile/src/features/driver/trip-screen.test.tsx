@@ -57,6 +57,7 @@ const TRACKING_LOAD = {
   pickup: { address: "Avenida Paulista, 1000", lat: -23.5, lng: -46.6 },
   dropoff: DROPOFF,
   rewardCents: 700,
+  addressChanges: [],
 };
 
 const NONE: DriverActiveLoad = { load: null };

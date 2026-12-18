@@ -4,6 +4,7 @@ import {
   type DriverLoadPreview,
   driverActiveLoadSchema,
   driverLoadPreviewSchema,
+  type EditLoadAddressesRequest,
   type Load,
   type LoadList,
   type LoadQuote,
@@ -72,6 +73,22 @@ export function createLoad(
   return api.request({
     method: "POST",
     path: "/loads",
+    body,
+    response: loadSchema,
+    ...inScope(scope),
+  });
+}
+
+/** Corrects pickup and/or dropoff before tracking starts (section 5.4). */
+export function editLoadAddresses(
+  api: ApiClient,
+  scope: RequestScope,
+  id: string,
+  body: EditLoadAddressesRequest,
+): Promise<ApiResult<Load>> {
+  return api.request({
+    method: "PATCH",
+    path: `/loads/${encodeURIComponent(id)}/addresses`,
     body,
     response: loadSchema,
     ...inScope(scope),

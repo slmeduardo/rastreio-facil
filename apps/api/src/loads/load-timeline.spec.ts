@@ -133,6 +133,22 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
     ]);
   });
 
+  it("emits one address_edited event per correction request at its time", () => {
+    const timeline = loadTimeline({
+      load: { ...emptyLoad, paidAt: at(1) },
+      codes: [code(1, 2)],
+      addressEdits: [{ createdAt: at(3) }, { createdAt: at(3) }, { createdAt: at(4) }],
+    });
+
+    expect(timeline).toEqual([
+      { kind: "created", at: iso(0) },
+      { kind: "paid", at: iso(1) },
+      { kind: "driver_linked", at: iso(2) },
+      { kind: "address_edited", at: iso(3) },
+      { kind: "address_edited", at: iso(4) },
+    ]);
+  });
+
   it("keeps the fixed order on ties", () => {
     const timeline = loadTimeline({
       load: {
@@ -143,6 +159,7 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
         closedAt: at(0),
       },
       codes: [code(0, 0), code(0, 0)],
+      addressEdits: [{ createdAt: at(0) }],
       receiptTakenAt: at(0),
     });
 
@@ -152,6 +169,7 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
       "driver_linked",
       "driver_linked",
       "driver_released",
+      "address_edited",
       "tracking_started",
       "shipper_closed",
       "receipt_sent",

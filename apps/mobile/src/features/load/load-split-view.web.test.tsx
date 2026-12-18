@@ -196,4 +196,43 @@ describe("AC-04.2 — Lista e detalhe lado a lado no site largo", () => {
     expect(selectedRegion()).toBeNull();
     expect(currentRows()).toHaveLength(0);
   });
+
+  it("AC-06.5 o botão Corrigir endereços do detalhe abre a tela de correção", async () => {
+    const editable: Load = { ...LOAD_A, addressEditsLeft: 2 };
+    const { store, http } = storeFor();
+    http.script("GET /loads", { status: 200, body: { loads: [editable, LOAD_B] } });
+    http.script(
+      `GET /loads/${editable.id}`,
+      { status: 200, body: editable },
+      { status: 200, body: editable },
+    );
+    http.script(
+      `GET /loads/${LOAD_B.id}`,
+      { status: 200, body: LOAD_B },
+      { status: 200, body: LOAD_B },
+    );
+    await openApp({ store, width: 1280 });
+
+    await waitFor(() => {
+      const region = selectedRegion();
+      return region !== null && (region.textContent ?? "").includes("2 correções restantes")
+        ? true
+        : null;
+    }, "the selected region with Corrigir endereços");
+    const editButton = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (element) => (element.textContent ?? "") === "Corrigir endereços",
+    );
+    if (editButton === undefined) {
+      throw new Error("No Corrigir endereços button");
+    }
+
+    await click(editButton);
+    await waitFor(
+      () => (text().includes("Salvar correção") ? true : null),
+      "the edit addresses screen",
+    );
+    expect(window.location.pathname).toBe(`/loads/${editable.id}/edit-addresses`);
+    expect(text()).toContain("Coleta: Avenida Paulista, 1000 - São Paulo, SP");
+    expect(text()).toContain("Entrega: Porto de Santos - Santos, SP");
+  });
 });

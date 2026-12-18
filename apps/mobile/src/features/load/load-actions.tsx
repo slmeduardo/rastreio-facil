@@ -1,4 +1,5 @@
 import { formatCents, type Load, RULES } from "@rastreio/shared";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -14,6 +15,12 @@ type OpenDialog = "cancel" | "release" | "close" | null;
 
 /** What the actions depend on: after one runs, they stay hidden until the load comes back changed. */
 const actionState = (load: Load): string => `${load.status}|${load.canReleaseDriver === true}`;
+
+function editsLeftCaption(left: number): string {
+  return left === 1
+    ? "1 correção restante, antes do rastreio"
+    : `${left} correções restantes, antes do rastreio`;
+}
 
 function Action({
   label,
@@ -43,6 +50,7 @@ function Action({
 /** The actions of a load, each behind a confirmation with its consequences (spec 04, "Ações"). */
 export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => void }) {
   const { api, accountScope } = useAuth();
+  const router = useRouter();
   const cancelling = useSubmit<Load>();
   const releasing = useSubmit<Load>();
   const closing = useSubmit<Load>();
@@ -51,6 +59,10 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
   const [ranOn, setRanOn] = useState<string | null>(null);
   const settled = ranOn !== actionState(load);
 
+  const canEditAddresses =
+    settled &&
+    (load.status === "paid" || load.status === "linked") &&
+    (load.addressEditsLeft ?? 0) > 0;
   const canCancel = settled && (load.status === "paid" || load.status === "linked");
   const canRelease = settled && load.canReleaseDriver === true;
   const canClose = settled && load.status === "tracking";
@@ -77,13 +89,25 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
     }
   }
 
-  if (!canCancel && !canRelease && !canClose && failure === null) {
+  if (!canEditAddresses && !canCancel && !canRelease && !canClose && failure === null) {
     return null;
   }
 
   return (
     <>
       <View style={{ gap: spacing.md }}>
+        {canEditAddresses ? (
+          <Action
+            label="Corrigir endereços"
+            caption={editsLeftCaption(load.addressEditsLeft ?? 0)}
+            onPress={() =>
+              router.push({
+                pathname: "/loads/[id]/edit-addresses",
+                params: { id: load.id },
+              })
+            }
+          />
+        ) : null}
         {canCancel ? (
           <Action
             label="Cancelar carga"
