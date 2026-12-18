@@ -9,7 +9,9 @@ import {
   type AuthResponse,
   CURRENT_TERMS_VERSION,
   type LoginRequest,
+  type MeResponse,
   type SignupRequest,
+  type UpdateNameRequest,
 } from "@rastreio/shared";
 import { and, eq, isNull } from "drizzle-orm";
 import { isUniqueViolation } from "../common/db-errors.js";
@@ -72,7 +74,7 @@ export class AuthService implements OnModuleInit {
       return await this.database.db.transaction(async (tx) => {
         const [user] = await tx
           .insert(users)
-          .values({ email: input.email, passwordHash, role: input.role })
+          .values({ name: input.name, email: input.email, passwordHash, role: input.role })
           .returning();
         if (!user) throw new Error("insert returned no row");
         await tx
@@ -148,5 +150,28 @@ export class AuthService implements OnModuleInit {
     await this.throttle.clear("login_email_ip", subject);
     await this.throttle.clear("login_email", subject);
     return { token, user: toAuthUser(user) };
+  }
+
+  /**
+   * `PATCH /auth/me` (ADR 0056): changes the name of the session's account only. The name is
+   * already trimmed by `nameSchema`; it is never logged.
+   */
+  async updateName(userId: string, input: UpdateNameRequest): Promise<MeResponse> {
+    const [user] = await this.database.db
+      .update(users)
+      .set({ name: input.name })
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+      .returning({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        emailVerifiedAt: users.emailVerifiedAt,
+      });
+    if (!user) {
+      const body: ApiError = { code: "unauthorized" };
+      throw new UnauthorizedException(body);
+    }
+    return { user: toAuthUser(user) };
   }
 }

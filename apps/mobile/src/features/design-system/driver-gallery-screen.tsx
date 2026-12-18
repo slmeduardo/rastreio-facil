@@ -57,6 +57,7 @@ function staticSubmit<T>(error: ClientError | null = null): Submit<T> {
     submit: async () => null,
     busy: false,
     coolingDown: false,
+    cooldownRemaining: 0,
     error,
     clearError: () => {},
   };

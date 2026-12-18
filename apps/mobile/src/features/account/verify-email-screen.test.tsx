@@ -19,20 +19,24 @@ import {
   fromOutside,
   type Reply,
   renderWithAuth,
+  SHIPPER,
   SHIPPER_SESSION,
 } from "@/test/render-with-auth";
-import {
-  VERIFIED_MESSAGE,
-  VERIFY_ONLY_IF_YOURS,
-  VERIFY_SIGNED_OUT_HINT,
-  VerifyEmailContent,
-} from "./verify-email-screen";
+import { VERIFY_SIGNED_OUT_HINT, VerifyEmailContent } from "./verify-email-screen";
 
 const CONFIRM = "POST /auth/email-verification/confirm";
 const ME = "GET /auth/me";
 const TOKEN = `${"v".repeat(21)}-_${"V".repeat(20)}`;
 const NEW_TOKEN = "n".repeat(43);
 const REQUEST_NEW = "Pedir um novo link";
+// AC-03.8: the notice before and after the confirmation; neutral about the account, never the
+// email of the session (the link may be of another account).
+const FOI_VOCE = "Foi você?";
+const ONLY_YOURS =
+  "Só confirme se foi você quem criou uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta página.";
+const CONFIRM_WARNING = "Confirmar libera o saque da carteira.";
+const VERIFIED_TITLE = "E-mail confirmado";
+const VERIFIED_MESSAGE = "O e-mail deste link foi confirmado. Você já pode voltar.";
 const VERIFIED_DRIVER_SESSION: AuthResponse = {
   ...DRIVER_SESSION,
   user: { ...DRIVER, emailVerified: true },
@@ -95,9 +99,46 @@ describe("VerifyEmailScreen: no request without a tap (contract, item 4)", () =>
     await captureLink(VERIFY_EMAIL_PATH, TOKEN);
     await openVerify();
     const tree = JSON.stringify(screen.toJSON());
-    expect(tree.indexOf(VERIFY_ONLY_IF_YOURS)).toBeGreaterThan(-1);
+    expect(screen.getByText(FOI_VOCE)).toBeOnTheScreen();
+    expect(screen.getByText(ONLY_YOURS)).toBeOnTheScreen();
+    expect(tree.indexOf(ONLY_YOURS)).toBeGreaterThan(-1);
     // lastIndexOf: the first "Confirmar e-mail" is the screen title, in the bar above.
-    expect(tree.indexOf(VERIFY_ONLY_IF_YOURS)).toBeLessThan(tree.lastIndexOf('"Confirmar e-mail"'));
+    expect(tree.indexOf(ONLY_YOURS)).toBeLessThan(tree.lastIndexOf('"Confirmar e-mail"'));
+  });
+});
+
+describe("AC-03.8 — confirmar e-mail: the notice and the confirmation", () => {
+  it("AC-03.8 signed out: Foi você? with este e-mail, the wallet line, nothing sent before the tap", async () => {
+    await captureLink(VERIFY_EMAIL_PATH, TOKEN);
+    const { http } = await openVerify();
+    expect(screen.getByText(FOI_VOCE)).toBeOnTheScreen();
+    expect(screen.getByText(ONLY_YOURS)).toBeOnTheScreen();
+    expect(screen.getByText(CONFIRM_WARNING)).toBeOnTheScreen();
+    expect(http.callsTo(CONFIRM)).toHaveLength(0);
+    http.script(CONFIRM, { status: 204 });
+    await confirm();
+    expect(http.callsTo(CONFIRM)).toHaveLength(1);
+    expect(screen.getByText(VERIFIED_TITLE)).toBeOnTheScreen();
+    expect(screen.getByText(VERIFIED_MESSAGE)).toBeOnTheScreen();
+    expect(screen.getByText("Ir para o início")).toBeOnTheScreen();
+  });
+
+  it("AC-03.8 signed in as another account: the same neutral texts, never the session email", async () => {
+    await captureLink(VERIFY_EMAIL_PATH, TOKEN);
+    const { http } = await openVerify({ session: SHIPPER_SESSION });
+    expect(screen.getByText(FOI_VOCE)).toBeOnTheScreen();
+    expect(screen.getByText(ONLY_YOURS)).toBeOnTheScreen();
+    expect(screen.getByText(CONFIRM_WARNING)).toBeOnTheScreen();
+    expect(screen.queryByText(SHIPPER.email, { exact: false })).toBeNull();
+    expect(screen.queryByText("b…@example.com", { exact: false })).toBeNull();
+    expect(http.callsTo(CONFIRM)).toHaveLength(0);
+    http.script(CONFIRM, { status: 204 });
+    await confirm();
+    expect(screen.getByText(VERIFIED_TITLE)).toBeOnTheScreen();
+    expect(screen.getByText(VERIFIED_MESSAGE)).toBeOnTheScreen();
+    expect(screen.queryByText(SHIPPER.email, { exact: false })).toBeNull();
+    expect(screen.queryByText("b…@example.com", { exact: false })).toBeNull();
+    expect(screen.getByText("Ir para o início")).toBeOnTheScreen();
   });
 });
 
@@ -110,7 +151,8 @@ describe("VerifyEmailScreen: the 204 (rule 3)", () => {
     const [sent] = http.callsTo(CONFIRM);
     expect(JSON.parse(sent?.init.body ?? "")).toEqual({ token: TOKEN });
     expect(sent?.init.headers.Authorization).toBeUndefined();
-    expect(screen.getByRole("alert")).toHaveTextContent(VERIFIED_MESSAGE);
+    expect(screen.getByText(VERIFIED_TITLE)).toBeOnTheScreen();
+    expect(screen.getByText(VERIFIED_MESSAGE)).toBeOnTheScreen();
     expect(linkTokens.get(VERIFY_EMAIL_PATH)).toBeNull();
     expect(http.callsTo(ME)).toHaveLength(0);
     expect(JSON.stringify(result.getRouterState())).not.toContain(TOKEN);
@@ -134,7 +176,9 @@ describe("VerifyEmailScreen: the 204 (rule 3)", () => {
     );
     await flush();
     expect(store.getState()).toEqual({ status: "signedIn", user: VERIFIED_DRIVER_SESSION.user });
-    expect(screen.getByRole("alert")).toHaveTextContent(VERIFIED_MESSAGE);
+    expect(screen.getByText(VERIFIED_TITLE)).toBeOnTheScreen();
+    expect(screen.getByText(VERIFIED_MESSAGE)).toBeOnTheScreen();
+    expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
     await fireEvent.press(screen.getByText("Ir para o início"));
     await flush();
     expect(screen).toHavePathname("/");
@@ -298,7 +342,8 @@ describe("VerifyEmailScreen: a new link with the page open", () => {
     const { held } = await heldWithNewLink();
     await act(async () => held.answer({ status: 204 }));
     await flush();
-    expect(screen.getByRole("alert")).toHaveTextContent(VERIFIED_MESSAGE);
+    expect(screen.getByText(VERIFIED_TITLE)).toBeOnTheScreen();
+    expect(screen.getByText(VERIFIED_MESSAGE)).toBeOnTheScreen();
     expect(linkTokens.get(VERIFY_EMAIL_PATH)).toBe(NEW_TOKEN);
   });
 

@@ -39,6 +39,8 @@ Embarcador e motorista **não ficam vinculados**. O vínculo existe só dentro d
 ## 3. Contas
 
 - Cadastro **só com nome, e-mail e senha**. O nome é o **primeiro nome** do motorista ou o **nome da empresa** do embarcador. O embarcador vê o primeiro nome de quem leva a carga, e nada mais.
+- O nome pode ser trocado em Minha conta ([0056](../decisions/0056-editable-name.md)).
+- Senha com **pelo menos 10 caracteres** ao criar conta ou trocar a senha ([0055](../decisions/0055-password-minimum-ten.md)).
 - Uma conta tem **um papel** (embarcador **ou** motorista). Quem quiser os dois usa dois e-mails.
 - Recuperação de senha por e-mail.
 - **Verificação de e-mail:** o login é livre; a verificação só é exigida para **sacar dinheiro**.

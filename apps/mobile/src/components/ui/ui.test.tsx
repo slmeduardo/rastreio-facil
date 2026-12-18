@@ -4,13 +4,15 @@ import {
   render,
   screen,
 } from "@testing-library/react-native";
-import { type StyleProp, StyleSheet, type ViewStyle } from "react-native";
+import { AccessibilityInfo, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { colors, palette } from "@/theme";
 import { AppBar } from "./app-bar";
 import { Button } from "./button";
+import { Chip } from "./chip";
 import { CodeChips, codeGroups } from "./code-chips";
 import { ICON_NAMES, Icon } from "./icon";
+import { Notice } from "./notice";
 import { StepBar } from "./step-bar";
 import { TabBar, TabBarButton } from "./tab-bar";
 import { TopMenu } from "./top-menu";
@@ -194,6 +196,20 @@ describe("AC-02.10 — top menu: names, roles, current section and touch targets
   });
 });
 
+describe("Chip", () => {
+  test.each<["pending" | "ok" | "live", string]>([
+    ["pending", "Pendente"],
+    ["ok", "Confirmado"],
+    ["live", "Em rastreio"],
+  ])("%s shows %s as visible, accessible text and is not a button", async (tone, label) => {
+    await render(<Chip label={label} tone={tone} />);
+    const text = screen.getByText(label);
+    expect(text).toBeOnTheScreen();
+    expect(isHiddenFromAccessibility(text)).toBe(false);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
 describe("CodeChips", () => {
   test("groups the code in fours, upper case, spaces ignored", () => {
     expect(codeGroups("k7pm 4qxr9twd")).toEqual(["K7PM", "4QXR", "9TWD"]);
@@ -202,5 +218,75 @@ describe("CodeChips", () => {
   test("is read letter by letter", async () => {
     await render(<CodeChips code="K7PM4QXR9TWD" />);
     expect(screen.getByLabelText("Código K 7 P M   4 Q X R   9 T W D")).toBeOnTheScreen();
+  });
+});
+
+describe("Notice", () => {
+  const TITLE = "Muitas tentativas";
+  const WAIT_4_52 = "Espere 4:52 para tentar de novo, ou troque a senha.";
+  const WAIT_4_51 = "Espere 4:51 para tentar de novo, ou troque a senha.";
+
+  test("with a title shows the title above the message, both in design tokens", async () => {
+    await render(<Notice tone="error" title={TITLE} message={WAIT_4_52} />);
+    const title = screen.getByText(TITLE);
+    const message = screen.getByText(WAIT_4_52);
+    expect(title).toBeOnTheScreen();
+    expect(message).toBeOnTheScreen();
+    expect(title).toHaveStyle({ color: colors.label, fontWeight: "800" });
+    expect(message).toHaveStyle({ color: colors.label });
+  });
+
+  test("announces on iOS when it appears and when the text changes, not twice for the same text", async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => {});
+    announce.mockClear();
+    try {
+      const view = await render(<Notice tone="error" title={TITLE} message={WAIT_4_52} />);
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith(`${TITLE}. ${WAIT_4_52}`);
+      await view.rerender(<Notice tone="error" title={TITLE} message={WAIT_4_52} />);
+      expect(announce).toHaveBeenCalledTimes(1);
+      await view.rerender(<Notice tone="error" title={TITLE} message={WAIT_4_51} />);
+      expect(announce).toHaveBeenCalledTimes(2);
+      expect(announce).toHaveBeenLastCalledWith(`${TITLE}. ${WAIT_4_51}`);
+    } finally {
+      announce.mockRestore();
+    }
+  });
+
+  test("a countdown with live off is out of the live region and announces only the frozen text", async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => {});
+    announce.mockClear();
+    const spoken = `${TITLE}. ${WAIT_4_52}`;
+    try {
+      const view = await render(
+        <Notice
+          tone="error"
+          title={TITLE}
+          message={WAIT_4_52}
+          live={false}
+          announcement={spoken}
+        />,
+      );
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith(spoken);
+      expect(screen.getByText(WAIT_4_52).parent?.props.accessibilityLiveRegion).toBe("none");
+      await view.rerender(
+        <Notice
+          tone="error"
+          title={TITLE}
+          message={WAIT_4_51}
+          live={false}
+          announcement={spoken}
+        />,
+      );
+      expect(screen.getByText(WAIT_4_51)).toBeOnTheScreen();
+      expect(announce).toHaveBeenCalledTimes(1);
+    } finally {
+      announce.mockRestore();
+    }
   });
 });

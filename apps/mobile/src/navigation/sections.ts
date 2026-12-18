@@ -45,3 +45,25 @@ export function tabsFor(role: UserRole): readonly [SectionTab, SectionTab, Secti
     }
   }
 }
+
+export type Section = "loads" | "history" | "account" | null;
+
+/** The top-menu section of a path: /edit-name stays in Conta, like /delete-account. */
+export function sectionForPath(pathname: string): Section {
+  if (pathname === "/") {
+    return "loads";
+  }
+  if (pathname === "/loads/new") {
+    return null;
+  }
+  if (pathname.startsWith("/loads/")) {
+    return "loads";
+  }
+  if (pathname === "/history") {
+    return "history";
+  }
+  if (pathname === "/account" || pathname === "/delete-account" || pathname === "/edit-name") {
+    return "account";
+  }
+  return null;
+}

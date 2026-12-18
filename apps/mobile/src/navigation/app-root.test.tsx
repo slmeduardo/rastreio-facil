@@ -601,6 +601,7 @@ describe("/reset-password (plan 0015)", () => {
         "Você está conectado como a…@example.com. Ao salvar a nova senha, você entra na conta deste link.",
       ),
     ).toBeOnTheScreen();
+    expect(screen.getByText("Ao salvar, você sai dos outros aparelhos.")).toBeOnTheScreen();
     expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
     http.script(CONFIRM, { status: 200, body: B_SESSION });
     http.script("POST /auth/logout", { status: 401, body: { code: "unauthorized" } });

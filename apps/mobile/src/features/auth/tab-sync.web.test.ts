@@ -144,12 +144,14 @@ describe("tabSync of the module", () => {
 describe("the store with the real browser storage and tab sync (plan 0013)", () => {
   const USER_A: AuthUser = {
     id: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60",
+    name: null,
     email: "ana@example.com",
     role: "driver",
     emailVerified: false,
   };
   const USER_B: AuthUser = {
     id: "0b7d4c2e-1a3f-4e5d-8c9b-2a1b3c4d5e6f",
+    name: null,
     email: "bia@example.com",
     role: "shipper",
     emailVerified: true,

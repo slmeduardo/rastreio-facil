@@ -32,6 +32,7 @@ class TestController {
 
 const DRIVER: AuthUser = {
   id: "00000000-0000-4000-8000-000000000003",
+  name: null,
   email: "driver@example.com",
   role: "driver",
   emailVerified: false,

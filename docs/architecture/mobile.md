@@ -72,15 +72,18 @@ terminou com ela aberta), "Ir para o início" faz `replace("/")` e o guarda esco
 `/reset-password` e sai depois do `200` por
 `router.dismissTo("/")`, que troca a rota mesmo quando `/` não está na pilha. Títulos com
 `Stack.Title`, desenhados pelo cabeçalho comum (abaixo); o título da aba do navegador é fixo. A tela inicial escolhe o conteúdo pelo papel e por
-`process.env.EXPO_OS` (regra 1) e nunca esconde rota: autorização é da API (`403`). **Toda tela
-inicial por papel mantém a linha "Você entrou como {e-mail}" (inteiro)**, hoje no subtítulo do
-cabeçalho de Início, que quebra a linha em vez de cortar (`subtitleWraps`): depois de uma troca de
-senha por link, é a pista contra um link repassado por outra pessoa, até o contrato do `peek`
-(mostrar a conta do link antes de usá-lo) ser cumprido (0014, Desenho B; plano 0030).
+`process.env.EXPO_OS` (regra 1) e nunca esconde rota: autorização é da API (`403`). **O Início sempre mostra o e-mail inteiro da conta no subtítulo** (AC-03.2): com nome, o subtítulo
+fica em duas linhas, "Olá, {nome}" no motorista ou o nome da empresa no embarcador e, abaixo, o
+e-mail completo; sem nome, "Você entrou como {e-mail}". No celular, o `AppBar` quebra a linha em
+vez de cortar (`subtitleWraps`); no site largo, o `PageTitle` do embarcador mostra as mesmas linhas.
+Em Minha conta o subtítulo é o nome (sem "Olá"), ou o e-mail quando não há nome. Depois de uma troca
+de senha por link, o e-mail inteiro no Início continua sendo a pista contra um link repassado por
+outra pessoa, até o contrato do `peek` (mostrar a conta do link antes de usá-lo) ser cumprido
+(0014, Desenho B; plano 0030).
 
 **Casca (parte 02).** Toda pilha usa `stackHeader` (`src/navigation/stack-header.tsx`): o `AppBar`
-grafite com o título e "Voltar" quando há para onde voltar; `/delete-account` volta sempre à Conta
-(`router.dismissTo`). A área logada é `(app)` → `(tabs)` (`src/navigation/app-tabs.tsx`, com as abas
+grafite com o título e "Voltar" quando há para onde voltar; `/delete-account` e `/edit-name` voltam
+sempre à Conta (`router.dismissTo`). A área logada é `(app)` → `(tabs)` (`src/navigation/app-tabs.tsx`, com as abas
 sem visual do `expo-router/ui`): as quatro rotas de aba (`index`, `wallet`, `account`, `history`)
 existem para os dois papéis em ordem fixa, e `tabsFor(role)` (`sections.ts`) escolhe as três visíveis,
 na ordem do papel; a do outro papel tem gatilho escondido e `RoleGate` manda para `/`. As abas ficam
@@ -185,6 +188,18 @@ novo, como o `endedToken`. `endSession` continua incondicional: quem o chama enc
 mudou pede a releitura em vez de sobrescrever outra aba; se o `user` da resposta é igual ao do
 estado e ao guardado (`sameUser`), sai sem `setState` nem escrita (0017: nenhum `useAuth`
 re-renderiza a cada foco).
+
+**`replaceUser(user)`** (parte 03, AC-03.3; ADR 0056) troca o usuário da mesma conta no estado e no
+armazenamento mantendo o token e o escopo; roda como transição (`inTransition`), para uma releitura
+de outra aba esperar a gravação. Guarda `generation` e token no início e avança um `userEpoch` que o
+`refreshUser` confere: um `GET /auth/me` que saiu antes do `PATCH` não traz o nome antigo de volta.
+Depois de cada `await` confere se a `generation` mudou, se o token atual é o mesmo e se o
+armazenamento ainda guarda esse token (`await storage.read()`, repetida porque uma leitura lenta
+pode devolver um retrato anterior à escrita de outra aba); se outro token está guardado, não grava
+nem muda o estado e pede uma releitura pelo runner (que adota a sessão da outra aba). Ignora outra
+conta, sessão ausente, logout/limpeza no meio e falha de leitura; a gravação avisa as outras abas
+pelo `TabSync`. No celular, a limpeza de um logout, de um `401` ou da exclusão pode terminar antes da
+gravação: se o token encerrado (`endedToken`) ficou guardado, `replaceUser` limpa de novo.
 
 **`requestRefresh()`** (0017) passa o `refreshUser` por um
 `createCoalescedRunner` próprio, sempre liberado: uma rajada (foco e primeiro plano juntos) vira no
@@ -298,7 +313,8 @@ envio ser anunciado de novo).
 **Tokens** (`src/theme/`): a paleta do [DESIGN.md](../../DESIGN.md) em `palette.ts`, os nomes usados pelas
 telas (`colors`, `spacing`, `radius`, `type`, `elevation`) em `index.ts` e a Archivo Narrow dos números em
 `fonts.ts`. Só tema claro. Cor escrita fora de `src/theme/` reprova em `no-raw-colors.test.ts`. Os componentes
-ficam em `src/components/ui/`, com a galeria em `/design-system` e a das telas do motorista em `/driver-gallery` (dados fictícios, `?only=<id>` para uma tela só), só em dev.
+ficam em `src/components/ui/`, com a galeria em `/design-system` e a das telas do motorista em `/driver-gallery` (dados fictícios, `?only=<id>` para uma tela só), só em dev. O `Chip` (`components/ui/chip.tsx`)
+marca estado (`pending`, `ok`, `live`) com texto visível e lido pelo leitor de tela, sem papel de botão.
 
 ## Captura do token dos links
 
@@ -401,20 +417,25 @@ sem gastá-lo.
 **`429` do `confirm` = link inválido:** a API só conta tokens inválidos, então a
 tela esquece o token e mostra o `LinkProblem` com a espera, sem formulário e sem reenvio. `503` e
 falta de rede mantêm o token e a senha; um `invalid_body` com `password` fica na tela (texto do
-campo). Entrado, o formulário mostra a conta atual mascarada (`maskEmail`: `a…@example.com`) e
-avisa que salvar entra na conta do link.
+campo). Com ou sem sessão, o formulário mostra "Ao salvar, você sai dos outros aparelhos.";
+entrado, mostra também o aviso de troca de conta ("Você está conectado como {e-mail mascarado}.
+Ao salvar a nova senha, você entra na conta deste link."), com a conta atual mascarada (`maskEmail`:
+`a…@example.com`); o app não sabe de qual conta é o link.
 
-**Confirmar e-mail** (0017;
+**Confirmar e-mail** (0017; parte 03;
 `features/account/verify-email-screen.tsx`, rota `/verify-email`): `Verified = { kind: "verified" }`
 como final, `useLinkOutcome` e `linkView` sem visão própria. O formulário (`key={token}`) mostra o
-aviso do link trocado, "Toque no botão para confirmar o e-mail da sua conta.", o aviso do item 6 e
-o botão `VERIFY_EMAIL_ACTION_LABEL` ("Confirmar e-mail", do `shared`, o mesmo nome do aviso de
-envio). `confirmEmailVerification` é `auth: false`: **nunca** sai com `Authorization`, nem entrado.
-`204` → `verified` ("O e-mail deste link foi confirmado. Você já pode voltar ao app.", neutro
-quanto à conta, e `<Link href="/" dismissTo>` "Ir para o início") e `requestRefresh()` (sem sessão,
-nada). `invalid_token`/`429` esquecem o token; `invalid_body` com `token` o guarda; `503` e rede
-mantêm o botão. `next`: motorista entrado e não confirmado → `request` para `/account`; sem
-sessão → `hint` "Para pedir outro link, entre no app e abra Minha conta."; senão `null`.
+aviso do link trocado, o aviso "Foi você?" com "Só confirme se foi você quem criou uma conta no
+Rastreio Fácil com este e-mail. Se não foi, feche esta página." e "Confirmar libera o saque da
+carteira.", e o botão `VERIFY_EMAIL_ACTION_LABEL` ("Confirmar e-mail", do `shared`, o mesmo nome do
+aviso de envio). Nunca mostra o e-mail da sessão aberta (nem mascarado): o link pode ser de outra
+conta. `confirmEmailVerification` é `auth: false`: **nunca** sai com `Authorization`, nem entrado.
+`204` → `verified` (`Notice` de sucesso "E-mail confirmado" · "O e-mail deste link foi confirmado.
+Você já pode voltar.", neutro quanto à conta, e `<Link href="/" dismissTo>` "Ir para o início") e
+`requestRefresh()` (sem sessão, nada). `invalid_token`/`429` esquecem o token; `invalid_body` com
+`token` o guarda; `503` e rede mantêm o botão. `next`: motorista entrado e não confirmado →
+`request` para `/account`; sem sessão → `hint` "Para pedir outro link, entre no app e abra Minha
+conta."; senão `null`.
 
 ## Cadastro
 
@@ -438,33 +459,48 @@ e-mail normalizado (`emailSchema`); outro e-mail religa na hora, e editar não r
 
 ## Minha conta
 
-**Minha conta** (0017; `features/account/account-screen.tsx`, rota `/account` no `(app)`, aberta
-pelo link "Minha conta" da inicial, acima de "Você entrou como"): e-mail inteiro, tipo de conta
-(`ROLE_LABEL`), a confirmação do e-mail, o link "Termos de uso e privacidade" (regra 13) e, por
-último, o link "Excluir conta" em `colors.danger` (0018, os dois papéis).
+**Minha conta** (0017; parte 03; `features/account/account-screen.tsx`, rota `/account` no `(app)`):
+linhas Nome (abre `/edit-name`, `accessibilityRole="link"` e rótulo "Nome, {nome}. Alterar nome" ou
+"Nome. Adicionar nome"), E-mail inteiro, Tipo de conta (`ROLE_LABEL`), a confirmação do e-mail do
+motorista com `Chip` "Confirmado" ou "Pendente", o link "Termos de uso e privacidade" (regra 13) e,
+por último, o link "Excluir conta" em `colors.danger` (0018, os dois papéis).
 `emailVerificationOf(user)` (`features/account/email-verification.ts`, puro): embarcador →
-`notApplicable` (nada), motorista → `verified` ("E-mail confirmado.") ou `pending`
-(`EmailVerificationSection`, montada só nesse caso: some com o estado do envio quando a conta é
-confirmada). A seção pede o link com `requestEmailVerification(api, scope)` (escopo da conta,
-`sessionExpiry` padrão), mostra um `FormAlert` (interrupção, senão o erro pelo
+`notApplicable` (nada), motorista → `verified` (`Chip` "Confirmado") ou `pending` (`Chip`
+"Pendente" + `EmailVerificationSection`, montada só nesse caso: some com o estado do envio quando a
+conta é confirmada). A seção pede o link com `requestEmailVerification(api, scope)` (escopo da
+conta, `sessionExpiry` padrão), mostra um `FormAlert` (interrupção, senão o erro pelo
 `messageForSignedInAction`, senão o aviso do `202` com `resendAgainText`) e desliga o botão por
 60 s com o `useResendCooldown` (sem `sentTo`: o e-mail é o da conta). Depois do `202`,
 `requestRefresh()`: uma conta já confirmada recebe `202` sem e-mail, e a releitura corrige a tela.
+
+**Alterar nome** (parte 03, AC-03.3; ADR 0056; `features/account/edit-name-screen.tsx`, rota
+`/edit-name` por cima das abas, voltar leva a Conta): o mesmo `nameSchema` do cadastro, com rótulo
+e ajuda por papel ("Seu primeiro nome" no motorista, "Nome da empresa" no embarcador), `PATCH
+/auth/me` no escopo da conta e, no `200`, `replaceUser` e `router.dismissTo("/account")`. Se o
+escopo abortou depois do envio: mesma conta (token novo de outra aba) mostra o texto neutro
+`SIGNED_IN_ACTION_FAILED`; outra conta sai calada (`AccountStack` remonta). O nome fica só no estado
+da tela e no corpo do pedido; nunca na rota, navegação ou log.
 
 **Releitura no foco** (`useFocusEffect` → `requestRefresh()`); a volta ao primeiro plano é do
 `AuthProvider`. Nenhum dado novo no aparelho (nenhum cleaner novo).
 
 ## Excluir conta
 
-**Excluir conta** (0018; `features/account/delete-account-screen.tsx`, rota `/delete-account` no
-`(app)`): os textos do contrato da tela ([Exclusão de conta](auth.md#exclusão-de-conta)) antes do campo "Senha"
-(`current-password`) e do `SubmitButton` `destructive` "Excluir conta"/"Excluindo…"; sem diálogo
-a mais. Validação local com o `accountDeletionRequestSchema` e as mensagens da senha do login
-(vazio → "Digite a senha.", nada enviado). O envio captura o `accountScope()`, manda
-`deleteAccount(api, scope.token, body)` e, **dentro** da ação do `useSubmit`, chama
-`endDeletedAccount` no `204` ou `requestRefresh()` em rede/inesperado. O texto geral é
-`deletionErrorMessage(error, role)` (puro); `invalid_body` vai para o campo. Quem navega é o
-guarda. A senha só existe no estado da tela e no corpo do `POST`.
+**Excluir conta** (0018; parte 03, AC-03.9; `features/account/delete-account-screen.tsx`, rota
+`/delete-account` no `(app)`): os textos do contrato da tela ([Exclusão de conta](auth.md#exclusão-de-conta),
+com o nome apagado) antes do campo "Para confirmar, digite a sua senha" (`current-password`) e do
+`SubmitButton` `destructive` "Excluir conta"/"Excluindo…"; sem diálogo a mais. Validação local com o
+`accountDeletionRequestSchema` e as mensagens da senha do login (vazio → "Digite a senha.", nada
+enviado). O envio captura o `accountScope()`, manda `deleteAccount(api, scope.token, body)` e,
+**dentro** da ação do `useSubmit`, chama `endDeletedAccount` no `204` ou `requestRefresh()` em
+rede/inesperado. O texto geral é `deletionErrorMessage(error, role)` (puro); `invalid_body` vai para o
+campo. Em `409 balance_not_acknowledged` (motorista: saldo; embarcador: crédito), um `Notice` mostra o
+valor com `formatCents` e o que se perde; o motorista vê o botão "Ir para a carteira" (`/wallet`), e a
+caixa "Aceito perder {valor} de saldo|crédito" mantém o botão desligado até ser marcada; o envio
+seguinte leva `acknowledgeBalanceLoss: true`. Em `409 active_load`, um `Notice` de erro com título
+"Carga em andamento" (`ACTIVE_LOAD_TITLE`) mostra `activeLoadMessage(role, loadStatus)` (sem prazos
+automáticos) e o botão "Ver cargas" leva a `/`. Quem navega é o guarda. A senha só existe no estado da
+tela e no corpo do `POST`.
 
 ## Telas do embarcador
 

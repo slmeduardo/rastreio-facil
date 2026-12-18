@@ -124,8 +124,10 @@ export function DriverHome() {
     );
   }
   const email = state.status === "signedIn" ? state.user.email : null;
+  const name = state.status === "signedIn" ? state.user.name : null;
   return (
     <HomeWithoutLoad
+      name={name}
       email={email}
       data={data}
       error={error}
@@ -146,6 +148,7 @@ export function DriverHome() {
 }
 
 export function HomeWithoutLoad({
+  name = null,
   email,
   data,
   error,
@@ -160,6 +163,8 @@ export function HomeWithoutLoad({
   onRateLimitNotice,
   onPreview,
 }: {
+  /** The account name (AC-03.2): the header greets the driver by it; without one, "Início". */
+  name?: string | null;
   email: string | null;
   data: DriverActiveLoad | null;
   error: ClientError | null;
@@ -242,7 +247,7 @@ export function HomeWithoutLoad({
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <AppBar title="Início" subtitle="Tem um código de carga?">
+      <AppBar title={name === null ? "Início" : `Olá, ${name}`} subtitle="Tem um código de carga?">
         <CodeInput
           value={code}
           onChangeText={(text) => {

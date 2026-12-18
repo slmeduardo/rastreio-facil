@@ -235,6 +235,7 @@ export async function issueEmailToken(
 
 /** The values `users_deleted_anonymized` requires (decision 2 of plan 0008), plus `deleted_at`. */
 export const ANONYMIZED_USER = {
+  name: null,
   email: sql`'deleted-' || ${users.id}::text || '@invalid'`,
   passwordHash: "!",
   emailVerifiedAt: null,

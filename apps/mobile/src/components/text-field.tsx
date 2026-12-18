@@ -1,4 +1,4 @@
-import { type Ref, useState } from "react";
+import { type Ref, useId, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -8,7 +8,7 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
-import { colors, continuousCorners, radius, spacing, type } from "@/theme";
+import { colors, continuousCorners, radius, spacing, TOUCH_TARGET, type } from "@/theme";
 
 /** Props the password lock fixes: never overridden by the screen. */
 type LockedByPassword = "secureTextEntry" | "autoCorrect" | "autoCapitalize" | "spellCheck";
@@ -58,11 +58,14 @@ export function TextField({
     : { autoCorrect, autoCapitalize, keyboardType };
   const toggleLabel = revealed ? "Ocultar senha" : "Mostrar senha";
   const hint = error ?? description;
+  const hintId = useId();
 
   return (
     <View style={{ gap: spacing.xs }}>
       {/* The toggle sits on the label row: on the web, Tab reaches it before the field. */}
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+      <View
+        style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" }}
+      >
         <Text style={[type.footnote, { color: colors.secondaryLabel, fontWeight: "600" }]}>
           {label}
         </Text>
@@ -71,7 +74,14 @@ export function TextField({
             onPress={() => setRevealed((current) => !current)}
             accessibilityRole="button"
             accessibilityLabel={toggleLabel}
-            hitSlop={spacing.md}
+            hitSlop={{ left: spacing.md, right: spacing.md }}
+            style={{
+              minHeight: TOUCH_TARGET,
+              justifyContent: "flex-end",
+              // Text on the label baseline. The 48 px target grows only upward, into the empty
+              // space between fields: growing downward would cover the input and steal its taps.
+              marginTop: -spacing.md,
+            }}
           >
             <Text style={[type.footnote, { color: colors.tint }]}>{toggleLabel}</Text>
           </Pressable>
@@ -84,6 +94,8 @@ export function TextField({
         editable={!disabled}
         accessibilityLabel={label}
         accessibilityHint={hint}
+        {...(error === undefined ? {} : { "aria-invalid": true })}
+        {...(hint === undefined ? {} : { "aria-describedby": hintId })}
         placeholderTextColor={colors.secondaryLabel}
         style={[
           type.body,
@@ -101,6 +113,7 @@ export function TextField({
       />
       {hint === undefined ? null : (
         <Text
+          nativeID={hintId}
           selectable
           style={[
             type.footnote,

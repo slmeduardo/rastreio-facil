@@ -54,6 +54,11 @@ export const users = pgTable(
   "users",
   {
     id: uuid().primaryKey().defaultRandom(),
+    /**
+     * Account name (rule 3, ADR 0051): driver's first name or company name. Null on accounts created
+     * before the column existed; trimmed by `nameSchema` before it reaches here.
+     */
+    name: text(),
     /** Always lowercase (`users_email_lowercase`), so the plain unique index is case-insensitive. */
     email: text().notNull(),
     passwordHash: text().notNull(),
@@ -72,12 +77,14 @@ export const users = pgTable(
   },
   (t) => [
     check("users_role_valid", sql`${t.role} in ${USER_ROLES}`.inlineParams()),
+    // 60 = NAME_MAX_LENGTH in @rastreio/shared.
+    check("users_name_length", sql`${t.name} is null or char_length(${t.name}) between 1 and 60`),
     check("users_email_lowercase", sql`${t.email} = lower(${t.email})`),
     // Rule 3: a deleted account keeps no account data (`deleted-<id>@invalid`, a hash that never
-    // matches, no verification or password change dates).
+    // matches, no name, no verification or password change dates).
     check(
       "users_deleted_anonymized",
-      sql`${t.deletedAt} is null or (${t.email} = 'deleted-' || ${t.id}::text || '@invalid' and ${t.passwordHash} = '!' and ${t.emailVerifiedAt} is null and ${t.passwordChangedAt} is null)`,
+      sql`${t.deletedAt} is null or (${t.email} = 'deleted-' || ${t.id}::text || '@invalid' and ${t.passwordHash} = '!' and ${t.name} is null and ${t.emailVerifiedAt} is null and ${t.passwordChangedAt} is null)`,
     ),
     uniqueIndex("users_email_unique").on(t.email),
   ],

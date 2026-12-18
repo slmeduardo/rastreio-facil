@@ -4,6 +4,7 @@ import { ScrollView, Text, View } from "react-native";
 import { Card } from "@/components/card";
 import { AppBar } from "@/components/ui/app-bar";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { CodeChips } from "@/components/ui/code-chips";
 import { CodeInput } from "@/components/ui/code-input";
 import { Dialog } from "@/components/ui/dialog";
@@ -255,6 +256,14 @@ export function DesignSystemScreen() {
           <Notice message="Sem sinal desde 21:40. É normal na estrada; os pontos chegam quando a internet voltar." />
           <Notice message="Entrega comprovada às 21:48, a 0,4 km do destino." tone="success" />
           <Notice message="Código não encontrado. Confira as 12 letras e números." tone="error" />
+        </Section>
+
+        <Section title="Marcadores de estado">
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            <Chip label="Pendente" tone="pending" />
+            <Chip label="Confirmado" tone="ok" />
+            <Chip label="Em rastreio" tone="live" />
+          </View>
         </Section>
 
         <Section title="Painel sobre o mapa">

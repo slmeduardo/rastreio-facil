@@ -3,6 +3,23 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 03 — Telas de conta (2026-12-18)
+
+Entrar, criar conta, senha, e-mail, Minha conta e excluir conta no visual novo, e a conta ganha um nome.
+
+### Adicionado
+
+- Nome na conta: primeiro nome do motorista ou nome da empresa, pedido no cadastro e trocado em Minha conta
+  ([0056](docs/decisions/0056-editable-name.md)). Aparece no Início e some quando a conta é excluída.
+- Aviso "Muitas tentativas" no login, com o tempo de espera contando.
+- Excluir conta mostra o saldo ou crédito que se perde e, com carga em andamento, leva às cargas.
+
+### Mudado
+
+- Senha nova com pelo menos 10 caracteres ([0055](docs/decisions/0055-password-minimum-ten.md)).
+- "Esqueci a senha" confirma com o e-mail mascarado; confirmar e-mail não mostra mais de qual conta é o link.
+- Termos de uso dizem que o nome é guardado e apagado na exclusão.
+
 ## Parte 05 — Telas do motorista (2026-12-18)
 
 O motorista vê a carga antes de pegar, viaja com o mapa em tela cheia e sabe sempre como a carga terminou.

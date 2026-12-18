@@ -20,6 +20,7 @@ type ReceiptFlow = ReceiptCameraProps["flow"];
 
 export const GALLERY_USER: AuthUser = {
   id: "8d2f4a6c-1b3e-4d5f-9a7b-2c4e6f8a0b1d",
+  name: "Marcos",
   email: "motorista@exemplo.com",
   role: "driver",
   emailVerified: true,
@@ -220,6 +221,7 @@ export function createGalleryStore(api: ApiClient): SessionStore {
     endSession: async () => {},
     endDeletedAccount: async () => {},
     refreshUser: async () => {},
+    replaceUser: async () => {},
     requestRefresh: () => {},
     getToken: () => token,
     accountScope: () => scope,

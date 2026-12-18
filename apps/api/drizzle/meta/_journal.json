@@ -204,6 +204,13 @@
       "when": 1797575166332,
       "tag": "0028_driver_trip_end",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797628662086,
+      "tag": "0029_user_name",
+      "breakpoints": true
     }
   ]
 }

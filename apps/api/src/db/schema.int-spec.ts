@@ -223,6 +223,29 @@ describe("users", () => {
       );
     });
   });
+
+  it.each([
+    ["0 characters", ""],
+    ["61 characters", "x".repeat(61)],
+  ])("rejects a name with %s", async (_label, name) => {
+    await inRollback(async (tx) => {
+      await expect(
+        tx.transaction(async (sp) => {
+          await sp.execute(sql`update users set name = ${name} where id = ${DRIVER}`);
+        }),
+      ).rejects.toMatchObject({ cause: { code: "23514" } });
+    });
+  });
+
+  it.each([1, 60])("accepts a name of %i characters", async (length) => {
+    await inRollback(async (tx) => {
+      const name = "n".repeat(length);
+      const rows = await tx.execute<{ name: string }>(
+        sql`update users set name = ${name} where id = ${DRIVER} returning name`,
+      );
+      expect(rows[0]?.name).toBe(name);
+    });
+  });
 });
 
 type UserInsert = typeof schema.users.$inferInsert;
@@ -248,6 +271,7 @@ const ANONYMIZED_COLUMN_VALUES: Record<string, { deleted: SQL; active: SQL }> = 
   password_hash: { deleted: sql`'!'`, active: sql`'hash'` },
   email_verified_at: { deleted: sql`null`, active: sql`now()` },
   password_changed_at: { deleted: sql`null`, active: sql`now()` },
+  name: { deleted: sql`null`, active: sql`'driver'` },
 };
 
 const INVENTORY_ANONYMIZED_COLUMNS = Object.entries(ACCOUNT_DELETION_INVENTORY.usersColumns)

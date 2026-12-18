@@ -205,10 +205,12 @@ function ResetPasswordForm({
       </Text>
       {signedInAs === null ? null : (
         <Text style={[type.body, { color: colors.secondaryLabel }]}>
-          Você está conectado como {signedInAs}. Ao salvar a nova senha, você entra na conta deste
-          link.
+          {`Você está conectado como ${signedInAs}. Ao salvar a nova senha, você entra na conta deste link.`}
         </Text>
       )}
+      <Text style={[type.body, { color: colors.secondaryLabel }]}>
+        Ao salvar, você sai dos outros aparelhos.
+      </Text>
       <PasswordField
         ref={passwordRef}
         label="Nova senha"
@@ -218,7 +220,7 @@ function ResetPasswordForm({
           setFieldErrors((current) => withoutField(current, "password"));
         }}
         error={fieldErrors.password}
-        description={`De ${PASSWORD_MIN_LENGTH} a ${PASSWORD_MAX_LENGTH} caracteres.`}
+        description={`Pelo menos ${PASSWORD_MIN_LENGTH} caracteres`}
         disabled={busy}
         autoComplete="new-password"
         textContentType="newPassword"

@@ -143,6 +143,7 @@ describe("only application/json bodies (rule 11)", () => {
     const ip = uniqueIp();
     const email = uniqueEmail();
     const form = new URLSearchParams({
+      name: "Ricardo",
       email,
       password: PASSWORD,
       role: "driver",
@@ -183,6 +184,7 @@ describe("only application/json bodies (rule 11)", () => {
     const ip = uniqueIp();
     const email = uniqueEmail();
     const body = JSON.stringify({
+      name: "Ricardo",
       email,
       password: PASSWORD,
       role: "driver",
