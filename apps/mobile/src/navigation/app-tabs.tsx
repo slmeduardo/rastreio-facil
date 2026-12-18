@@ -30,6 +30,26 @@ export function AppTabs() {
   return <SignedInTabs user={state.user} />;
 }
 
+/**
+ * AC-03.2: Início shows "Olá, {name}" (driver) or the company name (shipper) with the whole email
+ * right below; without a name, "Você entrou como {email}". Conta's subtitle is the name (no "Olá")
+ * or the email without a name.
+ */
+function subtitleFor(user: AuthUser, tab: (typeof ALL_TABS)[number]["name"]): string | undefined {
+  const name = user.name !== null && user.name.length > 0 ? user.name : null;
+  if (tab === "index") {
+    if (name === null) {
+      return `Você entrou como ${user.email}`;
+    }
+    const greeting = user.role === "driver" ? `Olá, ${name}` : name;
+    return `${greeting}\n${user.email}`;
+  }
+  if (tab === "account") {
+    return name ?? user.email;
+  }
+  return undefined;
+}
+
 function SignedInTabs({ user }: { user: AuthUser }) {
   const pathname = usePathname();
   const wideWeb = useWideWeb();
@@ -46,7 +66,7 @@ function SignedInTabs({ user }: { user: AuthUser }) {
   const visualOrder = [...tabs.map((tab) => tab.name), hidden];
   const wideShipper = wideWeb && user.role === "shipper";
   const title = wideShipper && active.name === "history" ? "Histórico" : active.title;
-  const subtitle = active.name === "index" ? `Você entrou como ${user.email}` : undefined;
+  const subtitle = subtitleFor(user, active.name);
 
   return (
     <InTabsContext.Provider value={true}>

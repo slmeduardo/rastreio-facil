@@ -1,5 +1,5 @@
 import type { AuthResponse, AuthUser } from "@rastreio/shared";
-import { act } from "@testing-library/react-native";
+import { act, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
 import { AccessibilityInfo } from "react-native";
@@ -9,12 +9,14 @@ import {
   createTestStore,
   DRIVER,
   DRIVER_AGAIN,
+  DRIVER_NAMED,
   DRIVER_SESSION,
   flush,
   fromOutside,
   type Reply,
   renderWithAuth,
   SHIPPER,
+  SHIPPER_NAMED,
   SHIPPER_SESSION,
 } from "@/test/render-with-auth";
 import { verificationSentMessage } from "./email-verification-section";
@@ -22,8 +24,8 @@ import { verificationSentMessage } from "./email-verification-section";
 const REQUEST = "POST /auth/email-verification/request";
 const ME = "GET /auth/me";
 const ACCEPTED: Reply = { status: 202 };
-const PENDING = "E-mail não confirmado. Você precisa confirmar o e-mail para sacar o prêmio.";
-const VERIFIED = "E-mail confirmado.";
+const PENDING = "Pendente";
+const VERIFIED = "Confirmado";
 const NEUTRAL = "Não foi possível concluir. Tente de novo.";
 const SENT_WAITING = verificationSentMessage(DRIVER.email, true);
 const SENT_AGAIN = verificationSentMessage(DRIVER.email, false);
@@ -98,7 +100,13 @@ describe("Minha conta: content (rules 3, 4.5 and 13)", () => {
     ["shipper", SHIPPER_SESSION, "Embarcador", null, false],
   ])("%s", async (_name, session, role, status, hasButton) => {
     await openAccount({ session });
-    expect(screen.getByText(session.user.email)).toBeOnTheScreen();
+    expect(screen.getByText("Nome")).toBeOnTheScreen();
+    expect(screen.getByText("Adicionar nome")).toBeOnTheScreen();
+    expect(screen.getByText("E-mail")).toBeOnTheScreen();
+    const emailRow = screen.getByText("E-mail").parent;
+    if (emailRow === null) throw new Error("no E-mail row");
+    expect(within(emailRow).getByText(session.user.email)).toBeOnTheScreen();
+    expect(screen.getByText("Tipo de conta")).toBeOnTheScreen();
     expect(screen.getByText(role)).toBeOnTheScreen();
     if (status === null) {
       expect(screen.queryByText("Confirmação do e-mail")).toBeNull();
@@ -111,6 +119,9 @@ describe("Minha conta: content (rules 3, 4.5 and 13)", () => {
     expect(screen.queryAllByRole("button", { name: "Enviar link de confirmação" })).toHaveLength(
       hasButton ? 1 : 0,
     );
+    expect(screen.getByText("Termos de uso e privacidade")).toBeOnTheScreen();
+    expect(screen.getByText("Sair da conta")).toBeOnTheScreen();
+    expect(screen.getByText("Excluir conta")).toBeOnTheScreen();
     await fireEvent.press(screen.getByText("Termos de uso e privacidade"));
     await flush();
     expect(screen).toHavePathname("/terms");
@@ -143,6 +154,65 @@ describe("Minha conta: content (rules 3, 4.5 and 13)", () => {
     const { result } = await openAccount();
     expect(screen).toHaveSearchParams({});
     expect(JSON.stringify(result.getRouterState())).not.toContain(DRIVER.email);
+  });
+});
+
+describe("Minha conta: the name and the header (AC-03.2 and AC-03.3)", () => {
+  it.each<[string, AuthResponse, string]>([
+    ["driver", { ...DRIVER_SESSION, user: DRIVER_NAMED }, "Ricardo"],
+    ["shipper", { ...SHIPPER_SESSION, user: SHIPPER_NAMED }, "Transportes Alvorada"],
+  ])(
+    "AC-03.2 %s with a name: the header subtitle and the Nome row show it",
+    async (_role, session, name) => {
+      await openAccount({ session });
+      expect(screen.getByText("Nome")).toBeOnTheScreen();
+      // One in the header subtitle, one in the Nome row.
+      expect(screen.getAllByText(name)).toHaveLength(2);
+      expect(screen.queryByText("Adicionar nome")).toBeNull();
+    },
+  );
+
+  it.each<[string, AuthResponse, string]>([
+    ["driver", DRIVER_SESSION, DRIVER.email],
+    ["shipper", SHIPPER_SESSION, SHIPPER.email],
+  ])(
+    "AC-03.2 %s without a name: header subtitle is the email, the Nome row says Adicionar nome",
+    async (_role, session, email) => {
+      await openAccount({ session });
+      expect(screen.getByText("Adicionar nome")).toBeOnTheScreen();
+      // One in the header subtitle, one in the E-mail row.
+      expect(screen.getAllByText(email)).toHaveLength(2);
+    },
+  );
+
+  it.each<[string, AuthResponse, string]>([
+    ["driver with a name", { ...DRIVER_SESSION, user: DRIVER_NAMED }, "Nome"],
+    ["driver without a name", DRIVER_SESSION, "Adicionar nome"],
+    ["shipper with a name", { ...SHIPPER_SESSION, user: SHIPPER_NAMED }, "Nome"],
+    ["shipper without a name", SHIPPER_SESSION, "Adicionar nome"],
+  ])("AC-03.3 %s: the Nome row opens /edit-name", async (_label, session, target) => {
+    await openAccount({ session });
+    await fireEvent.press(screen.getByText(target));
+    await flush();
+    expect(screen).toHavePathname("/edit-name");
+  });
+
+  it.each<[string, AuthResponse, string]>([
+    [
+      "driver with a name",
+      { ...DRIVER_SESSION, user: DRIVER_NAMED },
+      "Nome, Ricardo. Alterar nome",
+    ],
+    ["driver without a name", DRIVER_SESSION, "Nome. Adicionar nome"],
+    [
+      "shipper with a name",
+      { ...SHIPPER_SESSION, user: SHIPPER_NAMED },
+      "Nome, Transportes Alvorada. Alterar nome",
+    ],
+    ["shipper without a name", SHIPPER_SESSION, "Nome. Adicionar nome"],
+  ])("AC-03.10 %s: the Nome row is a link labelled %s", async (_label, session, label) => {
+    await openAccount({ session });
+    expect(screen.getByRole("link", { name: label })).toBeOnTheScreen();
   });
 });
 

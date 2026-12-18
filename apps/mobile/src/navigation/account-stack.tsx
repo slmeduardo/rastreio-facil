@@ -11,6 +11,7 @@ import { View } from "react-native";
 import { TopMenu, type TopMenuItem } from "@/components/ui/top-menu";
 import { useAuth } from "@/features/auth/auth-context";
 import { APP_GROUP, APP_HOME, APP_TABS } from "./route-names";
+import { sectionForPath } from "./sections";
 import { appStackHeader } from "./stack-header";
 import { useWideWeb } from "./use-wide-web";
 
@@ -36,27 +37,6 @@ const APP_AT_HOME: Omit<Route<string>, "key"> & { state: PartialState<Navigation
     ],
   },
 };
-
-type Section = "loads" | "history" | "account" | null;
-
-function sectionForPath(pathname: string): Section {
-  if (pathname === "/") {
-    return "loads";
-  }
-  if (pathname === "/loads/new") {
-    return null;
-  }
-  if (pathname.startsWith("/loads/")) {
-    return "loads";
-  }
-  if (pathname === "/history") {
-    return "history";
-  }
-  if (pathname === "/account" || pathname === "/delete-account") {
-    return "account";
-  }
-  return null;
-}
 
 /** Closes any screen above the tabs before switching sections, so the stack never stacks `(tabs)`. */
 function goToSection(href: Href): void {

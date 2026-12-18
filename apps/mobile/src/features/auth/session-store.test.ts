@@ -834,7 +834,7 @@ describe("tab sync (plan 0013)", () => {
     // Typed per key: a new field in the schema breaks tsc until it gets an alternative here.
     const ALTERNATIVES: { [K in keyof AuthUser]: AuthUser[K] } = {
       id: USER_C.id,
-      name: null,
+      name: "Ana",
       email: "ana.nova@example.com",
       role: "shipper",
       emailVerified: true,
@@ -1573,5 +1573,157 @@ describe("endDeletedAccount (plan 0018)", () => {
     expect(t.accountData).toHaveBeenCalledTimes(1);
     expect(t.clearSession).toHaveBeenCalledTimes(1);
     expect(urls(t, "/auth/logout")).toHaveLength(1);
+  });
+});
+
+describe("replaceUser (AC-03.3, ADR 0056)", () => {
+  /** Signed in as A, its /auth/me answered: nothing of the hydrate is left running. */
+  async function settledAsA() {
+    const t = setup({ session: SESSION_A, owner: USER_A.id, tabs: true });
+    await t.store.hydrate();
+    await flush();
+    t.http.calls[0]?.resolve(json(200, { user: USER_A }));
+    await flush();
+    t.events.length = 0;
+    return t;
+  }
+
+  it("changes the user, keeps the token and the scope, writes the storage for the other tabs", async () => {
+    const t = await settledAsA();
+    const callsBefore = t.http.calls.length;
+    const scope = t.store.accountScope();
+    const listener = jest.fn();
+    t.store.subscribe(listener);
+    const updated: AuthUser = { ...USER_A, name: "Ana" };
+
+    await t.store.replaceUser(updated);
+
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: updated });
+    expect(t.store.getToken()).toBe(TOKEN_A);
+    expect(t.session.current()).toEqual({ token: TOKEN_A, user: updated });
+    expect(t.owner.current()).toBe(USER_A.id);
+    expect(scope?.signal.aborted).toBe(false);
+    expect(t.store.accountScope()?.token).toBe(TOKEN_A);
+    expect(listener).toHaveBeenCalled();
+    // The write is what tells another tab to adopt the same token with the newer user.
+    expect(t.events).toContain("write session");
+    expect(t.http.calls).toHaveLength(callsBefore);
+    expect(t.accountData).not.toHaveBeenCalled();
+  });
+
+  it("a response of another account (different id) is ignored", async () => {
+    const t = await settledAsA();
+    const listener = jest.fn();
+    t.store.subscribe(listener);
+
+    await t.store.replaceUser({ ...USER_B, name: "Outra" });
+
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_A });
+    expect(t.store.getToken()).toBe(TOKEN_A);
+    expect(t.session.current()).toEqual(SESSION_A);
+    expect(listener).not.toHaveBeenCalled();
+    expect(t.events).not.toContain("write session");
+  });
+
+  it("signed out: ignored", async () => {
+    const t = setup();
+    await t.store.hydrate();
+
+    await t.store.replaceUser({ ...USER_A, name: "Ana" });
+
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+    expect(t.session.current()).toBeNull();
+    expect(t.events).not.toContain("write session");
+  });
+
+  it("a logout while the write is held clears the device and leaves no session stored", async () => {
+    const t = await settledAsA();
+    const updated: AuthUser = { ...USER_A, name: "Ana" };
+    t.session.storage.hold = true;
+    const replacing = t.store.replaceUser(updated);
+    await flush(); // write issued and held
+
+    await expect(t.store.logout()).resolves.toEqual({ ok: true });
+    t.session.openGates();
+    await replacing;
+    await flush();
+
+    expect(t.session.current()).toBeNull();
+    expect(t.store.getToken()).toBeNull();
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+  });
+
+  it("native order: the held write lands after the logout cleared the device → cleared again", async () => {
+    const t = await settledAsA();
+    const updated: AuthUser = { ...USER_A, name: "Ana" };
+    t.session.storage.hold = true;
+    const replacing = t.store.replaceUser(updated);
+    await flush(); // write issued and held
+
+    await expect(t.store.logout()).resolves.toEqual({ ok: true });
+    // The secure store finished the write after the delete: the ended session is back on disk.
+    t.session.otherTab.write({ token: TOKEN_A, user: updated }, { notify: false });
+    t.session.openGates();
+    await replacing;
+    await flush();
+
+    expect(t.session.current()).toBeNull();
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: null });
+  });
+
+  it.each<[string, StoredSession, AuthUser]>([
+    ["another account", SESSION_B, USER_B],
+    ["a new token of the same account", { token: "N".repeat(43), user: USER_A }, USER_A],
+  ])(
+    "another tab stored %s while replaceUser read the storage → not overwritten, the stored session is adopted",
+    async (_label, stored, expectedUser) => {
+      const t = await settledAsA();
+      const read = t.session.holdNextRead();
+      const replacing = t.store.replaceUser({ ...USER_A, name: "Ana" });
+      await flush(); // the first read is held with the old snapshot
+
+      await t.owner.storage.write(stored.user.id);
+      t.session.otherTab.write(stored, { notify: false });
+      read.open();
+      await replacing;
+      await flush();
+
+      expect(t.session.current()).toEqual(stored);
+      expect(t.store.getToken()).toBe(stored.token);
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: expectedUser });
+    },
+  );
+
+  it("another tab already stored another token: replaceUser does not overwrite it", async () => {
+    const t = await settledAsA();
+    await t.owner.storage.write(USER_B.id);
+    t.session.otherTab.write(SESSION_B, { notify: false });
+
+    await t.store.replaceUser({ ...USER_A, name: "Ana" });
+    await flush();
+
+    expect(t.session.current()).toEqual(SESSION_B);
+    expect(t.store.getToken()).toBe(TOKEN_B);
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: USER_B });
+  });
+
+  it("a /auth/me sent before replaceUser never brings the old name back", async () => {
+    const t = await settledAsA();
+    const refreshing = t.store.refreshUser();
+    await flush();
+    const updated: AuthUser = { ...USER_A, name: "Ana" };
+
+    await t.store.replaceUser(updated);
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: updated });
+    expect(t.session.current()).toEqual({ token: TOKEN_A, user: updated });
+
+    const late = t.http.calls.filter((call) => call.url === "http://localhost:3000/auth/me").at(-1);
+    late?.resolve(json(200, { user: USER_A }));
+    await refreshing;
+    await flush();
+
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: updated });
+    expect(t.session.current()).toEqual({ token: TOKEN_A, user: updated });
+    expect(t.events.filter((event) => event === "write session")).toHaveLength(1);
   });
 });

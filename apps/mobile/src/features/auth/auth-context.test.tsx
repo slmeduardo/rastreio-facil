@@ -37,6 +37,7 @@ function fakeStore() {
     logout: jest.fn(() => Promise.resolve({ ok: true as const })),
     endSession: jest.fn(() => Promise.resolve()),
     endDeletedAccount: jest.fn(() => Promise.resolve()),
+    replaceUser: jest.fn(() => Promise.resolve()),
     refreshUser: jest.fn(() => Promise.resolve()),
     requestRefresh: jest.fn(),
     getToken: () => null,

@@ -115,9 +115,12 @@ valem desde o 0014, em `src/links/`):
 5. depois do `200`/`204`, guardar a sessão devolvida (quando houver) e sair da rota. Exceção:
    `/verify-email` mostra a confirmação na própria página (não há sessão devolvida, e sair mandaria
    quem está sem sessão ao login sem dizer que deu certo); o token já foi esquecido;
-6. `/verify-email`: antes do botão "confirmar e-mail", mostrar "Só confirme se foi você quem criou
-   uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta página." (a tela não tem o
-   papel nem a data do cadastro: a confirmação é pública e o token só é lido no `POST`).
+6. `/verify-email`: antes do botão "confirmar e-mail", mostrar o aviso "Foi você?" com "Só confirme
+   se foi você quem criou uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta
+   página." e "Confirmar libera o saque da carteira."; depois do `204`, "E-mail confirmado" com
+   "O e-mail deste link foi confirmado. Você já pode voltar.". Nunca mostrar o e-mail da sessão
+   aberta (nem mascarado): o link pode ser de outra conta (a tela não tem o papel nem a data do
+   cadastro: a confirmação é pública e o token só é lido no `POST`).
 
 ## Recuperação de senha
 

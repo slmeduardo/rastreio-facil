@@ -1,6 +1,6 @@
 import { VERIFY_EMAIL_ACTION_LABEL } from "@rastreio/shared";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import * as authApi from "@/api/auth-api";
 import { messageForSignedInAction, SIGNED_IN_ACTION_FAILED } from "@/api/error-messages";
 import { FormAlert } from "@/components/form-alert";
@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { useAuth } from "@/features/auth/auth-context";
 import { resendAgainText, useResendCooldown } from "@/hooks/use-resend-cooldown";
 import { useSubmit } from "@/hooks/use-submit";
-import { colors, spacing, type } from "@/theme";
+import { spacing } from "@/theme";
 
 /**
  * The notice after a `202`. The account is the signed-in one, so it never says "if there is an
@@ -73,9 +73,6 @@ export function EmailVerificationSection({ email }: { email: string }) {
 
   return (
     <View style={{ gap: spacing.md }}>
-      <Text style={[type.body, { color: colors.label }]}>
-        E-mail não confirmado. Você precisa confirmar o e-mail para sacar o prêmio.
-      </Text>
       <FormAlert message={errorText ?? notice} tone={errorText === null ? "info" : "error"} />
       <SubmitButton
         label={sent ? "Enviar de novo" : "Enviar link de confirmação"}

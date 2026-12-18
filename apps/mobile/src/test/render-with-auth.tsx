@@ -26,6 +26,8 @@ export const SHIPPER: AuthUser = {
   role: "shipper",
   emailVerified: true,
 };
+export const DRIVER_NAMED: AuthUser = { ...DRIVER, name: "Ricardo" };
+export const SHIPPER_NAMED: AuthUser = { ...SHIPPER, name: "Transportes Alvorada" };
 export const DRIVER_SESSION: AuthResponse = { token: "A".repeat(43), user: DRIVER };
 export const SHIPPER_SESSION: AuthResponse = { token: "B".repeat(43), user: SHIPPER };
 /** A new token of the driver's account (another tab signed in again, or changed the password). */

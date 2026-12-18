@@ -10,6 +10,7 @@ import { messageForError } from "@/api/error-messages";
 import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
 import { SubmitButton } from "@/components/submit-button";
+import { Notice } from "@/components/ui/notice";
 import { useAuth } from "@/features/auth/auth-context";
 import type { AuthState } from "@/features/auth/session-store";
 import { useSubmit } from "@/hooks/use-submit";
@@ -32,8 +33,13 @@ export const VERIFY_SIGNED_OUT_HINT = "Para pedir outro link, entre no app e abr
 export const VERIFY_ONLY_IF_YOURS =
   "Só confirme se foi você quem criou uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta página.";
 
+/** The title and the wallet line of the confirmation warning (AC-03.8). */
+export const VERIFY_WARNING_TITLE = "Foi você?";
+export const VERIFY_WALLET_LINE = "Confirmar libera o saque da carteira.";
+
 /** Neutral about the account: the link may be of another account than the signed-in one. */
-export const VERIFIED_MESSAGE = "O e-mail deste link foi confirmado. Você já pode voltar ao app.";
+export const VERIFIED_TITLE = "E-mail confirmado";
+export const VERIFIED_MESSAGE = "O e-mail deste link foi confirmado. Você já pode voltar.";
 
 /** The `204` ends the flow, whatever the link (a new link may have arrived meanwhile). */
 type Verified = { kind: "verified" };
@@ -76,7 +82,7 @@ export function VerifyEmailContent({ platform }: { platform: string | undefined 
     case "verified":
       return (
         <ContentPage title={TITLE}>
-          <FormAlert message={VERIFIED_MESSAGE} tone="info" />
+          <Notice tone="success" title={VERIFIED_TITLE} message={VERIFIED_MESSAGE} />
           <Link href="/" dismissTo style={[type.body, { color: colors.tint }]}>
             <Text>Ir para o início</Text>
           </Link>
@@ -147,10 +153,8 @@ function VerifyEmailForm({
   return (
     <ContentPage title={TITLE}>
       {replaced ? <FormAlert message={LINK_TEXTS[VERIFY_EMAIL_PATH].replaced} /> : null}
-      <Text style={[type.body, { color: colors.secondaryLabel }]}>
-        Toque no botão para confirmar o e-mail da sua conta.
-      </Text>
-      <Text style={[type.body, { color: colors.label }]}>{VERIFY_ONLY_IF_YOURS}</Text>
+      <Notice title={VERIFY_WARNING_TITLE} message={VERIFY_ONLY_IF_YOURS} />
+      <Text style={[type.body, { color: colors.label }]}>{VERIFY_WALLET_LINE}</Text>
       <FormAlert message={general} />
       <SubmitButton
         label={VERIFY_EMAIL_ACTION_LABEL}

@@ -5,7 +5,7 @@ import { newPasswordMessage } from "./password-messages";
 /** The keys of `signupRequestSchema`. */
 export type SignupField = "name" | "email" | "password" | "role" | "acceptedTermsVersion";
 
-function nameMessage(role: UserRole | null): string {
+export function nameMessage(role: UserRole | null): string {
   return role === "shipper" ? "Digite o nome da empresa." : "Digite o seu primeiro nome.";
 }
 
