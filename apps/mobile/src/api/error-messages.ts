@@ -40,6 +40,9 @@ export function messageForError(error: ClientError, overrides?: MessageOverrides
 /** Title of the login notice while a `429` keeps the password and the button off. */
 export const TOO_MANY_ATTEMPTS_TITLE = "Muitas tentativas";
 
+/** Title of the deletion notice when an active load blocks it (`409 active_load`). */
+export const ACTIVE_LOAD_TITLE = "Carga em andamento";
+
 /**
  * Body of that notice, with the time left as `m:ss`. A screen never writes this text itself.
  */

@@ -486,15 +486,21 @@ da tela e no corpo do pedido; nunca na rota, navegação ou log.
 
 ## Excluir conta
 
-**Excluir conta** (0018; `features/account/delete-account-screen.tsx`, rota `/delete-account` no
-`(app)`): os textos do contrato da tela ([Exclusão de conta](auth.md#exclusão-de-conta)) antes do campo "Senha"
-(`current-password`) e do `SubmitButton` `destructive` "Excluir conta"/"Excluindo…"; sem diálogo
-a mais. Validação local com o `accountDeletionRequestSchema` e as mensagens da senha do login
-(vazio → "Digite a senha.", nada enviado). O envio captura o `accountScope()`, manda
-`deleteAccount(api, scope.token, body)` e, **dentro** da ação do `useSubmit`, chama
-`endDeletedAccount` no `204` ou `requestRefresh()` em rede/inesperado. O texto geral é
-`deletionErrorMessage(error, role)` (puro); `invalid_body` vai para o campo. Quem navega é o
-guarda. A senha só existe no estado da tela e no corpo do `POST`.
+**Excluir conta** (0018; parte 03, AC-03.9; `features/account/delete-account-screen.tsx`, rota
+`/delete-account` no `(app)`): os textos do contrato da tela ([Exclusão de conta](auth.md#exclusão-de-conta),
+com o nome apagado) antes do campo "Para confirmar, digite a sua senha" (`current-password`) e do
+`SubmitButton` `destructive` "Excluir conta"/"Excluindo…"; sem diálogo a mais. Validação local com o
+`accountDeletionRequestSchema` e as mensagens da senha do login (vazio → "Digite a senha.", nada
+enviado). O envio captura o `accountScope()`, manda `deleteAccount(api, scope.token, body)` e,
+**dentro** da ação do `useSubmit`, chama `endDeletedAccount` no `204` ou `requestRefresh()` em
+rede/inesperado. O texto geral é `deletionErrorMessage(error, role)` (puro); `invalid_body` vai para o
+campo. Em `409 balance_not_acknowledged` (motorista: saldo; embarcador: crédito), um `Notice` mostra o
+valor com `formatCents` e o que se perde; o motorista vê o botão "Ir para a carteira" (`/wallet`), e a
+caixa "Aceito perder {valor} de saldo|crédito" mantém o botão desligado até ser marcada; o envio
+seguinte leva `acknowledgeBalanceLoss: true`. Em `409 active_load`, um `Notice` de erro com título
+"Carga em andamento" (`ACTIVE_LOAD_TITLE`) mostra `activeLoadMessage(role, loadStatus)` (sem prazos
+automáticos) e o botão "Ver cargas" leva a `/`. Quem navega é o guarda. A senha só existe no estado da
+tela e no corpo do `POST`.
 
 ## Telas do embarcador
 

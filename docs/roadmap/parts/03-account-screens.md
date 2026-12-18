@@ -23,7 +23,7 @@ Aprovadas pelo dono em 2026-12-18, sobre o modelo clicável.
 | Cabeçalho do Início | Motorista: "Olá, {nome}". Embarcador: o nome da empresa. Nos dois, o e-mail completo continua logo abaixo: o nome é escolhido pela pessoa, e o e-mail é o que identifica a conta. Sem nome: "Você entrou como {e-mail}", como na parte 02             |
 | Confirmar e-mail    | Aviso "Foi você?" · "Só confirme se foi você quem criou uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta página." · "Confirmar libera o saque da carteira." Nunca mostra o e-mail da sessão aberta: o link pode ser de outra conta |
 | Excluir com saldo   | Aviso com o valor e caixa "Aceito perder"; o motorista vê também "Ir para a carteira". Crédito do embarcador não se saca ([0042](../../decisions/0042-deleted-account-balance.md))                                                                    |
-| Excluir com carga   | Sem a menção às 96 horas. "Interromper a viagem" só entra no texto quando existir (partes 14 e 05)                                                                                                                                                    |
+| Excluir com carga   | Sem a menção às 96 horas. "Interromper a viagem" só entra no texto quando existir (partes 14 e 05). A API diz só a situação da carga, não qual é: o aviso não mostra o cartão da carga, e o botão leva ao Início                                      |
 | Termos              | Ganham o parágrafo do nome. As regras de dinheiro mudam na parte 14                                                                                                                                                                                   |
 | Marcador de estado  | Componente novo `Chip` no design system, para "Pendente" e "Confirmado"; as partes 04 e 05 também usam                                                                                                                                                |
 | Dependências        | Nenhuma nova                                                                                                                                                                                                                                          |
@@ -111,8 +111,7 @@ Os testes de cada etapa são do `test-engineer`.
 | Excluir conta                   | "Apagamos o seu nome, e-mail e senha, e você sai do Rastreio Fácil em todos os aparelhos." · "As cargas e os registros de pagamento ficam guardados pelo prazo da lei, ligados a um código interno, e não ao seu nome." · "Não dá para desfazer. O seu e-mail fica livre para criar uma conta nova." · campo "Para confirmar, digite a sua senha" |
 | Excluir, motorista com saldo    | "Você tem {valor} de saldo" · "Saque antes de excluir. Se excluir agora, você perde esse valor." · "Ir para a carteira" · caixa "Aceito perder {valor} de saldo"                                                                                                                                                                                  |
 | Excluir, embarcador com crédito | "Você tem {valor} de crédito" · "Crédito não pode ser sacado. Se excluir a conta, você perde esse valor." · caixa "Aceito perder {valor} de crédito"                                                                                                                                                                                              |
-| Excluir, motorista com carga    | "Você tem uma carga em rastreio" · "Entregue a carga e envie o canhoto. Depois, tente de novo."                                                                                                                                                                                                                                                   |
-| Excluir, embarcador com carga   | "Você tem uma carga em andamento" · "Encerre ou cancele a carga antes de excluir a conta."                                                                                                                                                                                                                                                        |
+| Excluir com carga               | Aviso com título "Carga em andamento" e o texto de hoje para cada situação (`active-load-message.ts`), sem a menção às 96 horas: com carga em rastreio, o motorista lê "Você tem uma carga em rastreio. Envie o canhoto para concluir a carga. Depois, tente de novo." Botão "Ver cargas", que leva ao Início                                     |
 | Termos, parágrafo novo          | "Seu nome" · "Guardamos o primeiro nome do motorista e o nome da empresa do embarcador. O embarcador vê só o primeiro nome de quem leva a carga dele."                                                                                                                                                                                            |
 
 Gerenciadores de senha: o e-mail continua com `autoComplete="username"` no login, no cadastro e em esqueci a senha,
@@ -197,8 +196,8 @@ Cada etapa termina com `pnpm check` verde (e `pnpm test:db` quando a API mudar) 
 
 - **Dado** uma conta com saldo, crédito ou carga em andamento
 - **Quando** abre "Excluir conta"
-- **Então** com saldo ou crédito, o botão só liga com o aceite do valor; com carga, a exclusão é bloqueada e a carga
-  aparece
+- **Então** com saldo ou crédito, o botão só liga com o aceite do valor; com carga, a exclusão é bloqueada, o aviso
+  diz o que fazer e um botão leva às cargas
 - **Prova:** teste `apps/mobile/src/features/account/delete-account-screen.test.tsx`
 
 ### AC-03.10 — Teclado, leitor de tela e tamanhos
