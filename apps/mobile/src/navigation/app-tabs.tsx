@@ -51,7 +51,9 @@ function SignedInTabs({ user }: { user: AuthUser }) {
   const hidden = user.role === "driver" ? "history" : "wallet";
   const visualOrder = [...tabs.map((tab) => tab.name), hidden];
   const wideShipper = wideWeb && user.role === "shipper";
-  const ownDriverHeader = user.role === "driver" && active.name === "index";
+  // Only the phone draws the driver's own Início (spec 05); the site keeps the shared header.
+  const ownDriverHeader =
+    user.role === "driver" && active.name === "index" && process.env.EXPO_OS !== "web";
   const hideTabBar = wideShipper || tabsHidden;
   const title = wideShipper && active.name === "history" ? "Histórico" : active.title;
   const subtitle = active.name === "index" ? `Você entrou como ${user.email}` : undefined;
