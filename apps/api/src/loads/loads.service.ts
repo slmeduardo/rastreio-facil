@@ -80,6 +80,7 @@ export class LoadsService {
       id: load.id,
       status: load.status,
       outcome: load.outcome,
+      name: null,
       priceCents: load.priceCents,
       creditAppliedCents: load.creditAppliedCents,
       pickup: { address: load.pickupAddress, lat: load.pickupLat, lng: load.pickupLng },
@@ -102,6 +103,8 @@ export class LoadsService {
               copyPasteCode: charge.copyPasteCode,
               expiresAt: charge.expiresAt.toISOString(),
             },
+      timeline: [],
+      live: null,
     }));
   }
 }

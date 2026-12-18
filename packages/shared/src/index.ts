@@ -1,4 +1,5 @@
 export * from "./auth.ts";
+export * from "./credits.ts";
 export * from "./errors.ts";
 export * from "./geo.ts";
 export * from "./links.ts";

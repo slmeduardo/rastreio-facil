@@ -24,6 +24,7 @@ const LOAD: Load = {
   id: "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
   status: "awaiting_payment",
   outcome: null,
+  name: null,
   priceCents: 1500,
   creditAppliedCents: 0,
   pickup: { address: PICKUP.label, lat: PICKUP.lat, lng: PICKUP.lng },
@@ -39,6 +40,8 @@ const LOAD: Load = {
     copyPasteCode: "000201-fake-code",
     expiresAt: "2026-12-07T12:30:00.000Z",
   },
+  timeline: [],
+  live: null,
 };
 
 async function press(name: string): Promise<void> {

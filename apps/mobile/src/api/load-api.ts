@@ -8,6 +8,7 @@ import {
   type LoadReceipt,
   type LoadTracking,
   loadListSchema,
+  loadLiveSchema,
   loadQuoteSchema,
   loadReceiptSchema,
   loadSchema,
@@ -172,22 +173,22 @@ const isPosition = (value: unknown): value is LoadTracking["points"][number] =>
   typeof value.lat === "number" &&
   typeof value.lng === "number";
 
+/** Hand-written for the points array, which can be long; the live numbers go through their schema. */
 const loadTracking: ResponseSchema<LoadTracking> = {
-  safeParse: (input) =>
-    isObject(input) &&
-    typeof input.startedAt === "string" &&
-    (input.lastSignalAt === null || typeof input.lastSignalAt === "string") &&
-    Array.isArray(input.points) &&
-    input.points.every(isPosition)
-      ? {
-          success: true,
-          data: {
-            startedAt: input.startedAt,
-            lastSignalAt: input.lastSignalAt,
-            points: input.points,
-          },
-        }
-      : { success: false },
+  safeParse: (input) => {
+    if (
+      !isObject(input) ||
+      typeof input.startedAt !== "string" ||
+      !Array.isArray(input.points) ||
+      !input.points.every(isPosition)
+    ) {
+      return { success: false };
+    }
+    const live = loadLiveSchema.safeParse(input);
+    return live.success
+      ? { success: true, data: { ...live.data, startedAt: input.startedAt, points: input.points } }
+      : { success: false };
+  },
 };
 
 export function startTracking(

@@ -154,6 +154,10 @@ export class TrackingService {
     return {
       startedAt: load.startedAt.toISOString(),
       lastSignalAt: newestFirst[0]?.recordedAt.toISOString() ?? null,
+      remainingKm: null,
+      coveragePercent: 0,
+      quietSince: null,
+      stoppedSince: null,
       points: newestFirst
         .reverse()
         .map((point) => ({ ...point, recordedAt: point.recordedAt.toISOString() })),

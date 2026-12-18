@@ -66,6 +66,7 @@ const answer = (status: "linked" | "tracking"): DriverActiveLoad => ({
   load: {
     id: LOAD_ID,
     status,
+    name: null,
     pickup: { address: "A", lat: 0, lng: 0 },
     dropoff: { address: "B", lat: 1, lng: 1 },
     rewardCents: 700,

@@ -278,4 +278,6 @@ Cada etapa termina com `pnpm check` verde e um commit; as etapas 1 e 2 também c
 
 ## Decisões tomadas na execução
 
-Vazio até a parte começar.
+- **Etapa 1:** `LoadTracking` estende `LoadLive` em vez de repetir os campos; o mesmo `loadLiveSchema` serve à
+  lista e ao rastreio. Até a etapa 2, a API devolve `name: null`, `timeline: []` e `live: null`.
+- **Etapa 1:** o `knip` ignora `qrcode` e `@types/qrcode` até a etapa 4 usar o QR; a etapa 4 tira a exceção.

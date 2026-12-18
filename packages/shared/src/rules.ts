@@ -18,6 +18,10 @@ export const RULES = {
   PICKUP_GEOFENCE_METERS: 500,
   /** Max distance from destination to accept the delivery receipt photo (section 6.4). */
   RECEIPT_MAX_DISTANCE_METERS: 2000,
+  /** Optional load name (section 5.1). */
+  LOAD_NAME_MAX_LENGTH: 60,
+  /** Silence that shows "Aguardando sinal" or "Parado desde" (section 6.2). */
+  SIGNAL_QUIET_MINUTES: 15,
   /** Load code: length and validity (section 5.2). */
   CODE_LENGTH: 12,
   CODE_VALID_DAYS: 30,

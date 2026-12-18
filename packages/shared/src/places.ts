@@ -13,3 +13,13 @@ export type Place = z.infer<typeof placeSchema>;
 
 export const placeSearchResponseSchema = z.object({ places: z.array(placeSchema) });
 export type PlaceSearchResponse = z.infer<typeof placeSearchResponseSchema>;
+
+/** Reverse geocoding for a point marked on the map: `GET /places/reverse?lat=&lng=`. */
+export const placeReverseQuerySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+});
+export type PlaceReverseQuery = z.infer<typeof placeReverseQuerySchema>;
+
+export const placeReverseResponseSchema = z.object({ place: placeSchema });
+export type PlaceReverseResponse = z.infer<typeof placeReverseResponseSchema>;
