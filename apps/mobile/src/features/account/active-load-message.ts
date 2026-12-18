@@ -1,15 +1,8 @@
 import { type AccountDeletionBlockingStatus, type AuthUser, RULES } from "@rastreio/shared";
 
 /**
- * Rule 6.4: a load without a delivery receipt nor the shipper's confirmation closes on its own after
- * this much tracking (`[A CONFIRMAR]`, "padrão: 96 h"). Local until plan 0029 (closing) moves it to
- * the shared package for the API; then this imports it.
- */
-const RECEIPT_DEADLINE_HOURS = 96;
-
-/**
  * Why a `409 active_load` blocks the deletion, by role and `loadStatus` (plan 0008, decision 7;
- * rules 4.2, 4.3, 5.5, 5.6 and 6.4): the action in the app that unblocks it, and the deadline when
+ * rules 4.2, 4.3, 5.5 and 5.6): the action in the app that unblocks it, and the deadline when
  * waiting does. Exhaustive in both: a new role or blocking status breaks the typecheck until it
  * gets a text. Plans 0024 to 0029 add the button of each action.
  */
@@ -53,8 +46,7 @@ function driverMessage(status: AccountDeletionBlockingStatus): string {
       // Rule 5.6: giving up loses the reward.
       return "Você tem uma carga vinculada. Desista da carga para excluir a conta. Você não recebe o prêmio dela.";
     case "tracking":
-      // Rule 6.4: without a receipt the load closes on its own and the driver gets nothing.
-      return `Você tem uma carga em rastreio. Envie o canhoto para concluir a carga. Sem canhoto, ela termina sozinha em até ${RECEIPT_DEADLINE_HOURS} horas de rastreio, e você não recebe o prêmio. Depois, tente de novo.`;
+      return "Você tem uma carga em rastreio. Envie o canhoto para concluir a carga. Depois, tente de novo.";
     case "awaiting_payment":
     case "paid":
       // The API never sends these for a driver (only `linked` and `tracking` block one).

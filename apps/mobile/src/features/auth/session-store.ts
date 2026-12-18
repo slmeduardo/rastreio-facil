@@ -65,6 +65,14 @@ export type SessionStore = {
    * `/auth/logout` (the API already deleted every session).
    */
   endDeletedAccount(deleted: Pick<AccountScope, "token" | "userId">): Promise<void>;
+  /**
+   * Replaces the signed-in user with a newer snapshot of the same account (AC-03.3, ADR 0056):
+   * keeps the token and the account scope, writes the session for the other tabs, and ignores a
+   * different account, no session, a token changed meanwhile (another tab or a cleanup) or a
+   * storage that holds another token. Runs as a transition so a tab re-read waits for the write,
+   * and bumps `userEpoch` so a `/auth/me` sent before the PATCH never brings the old name back.
+   */
+  replaceUser(user: AuthUser): Promise<void>;
   refreshUser(): Promise<void>;
   /**
    * Re-reads the account (plan 0017: focus, foreground): a burst becomes at most one `GET /auth/me`
@@ -126,6 +134,9 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   // Bumped by every token change (replaceToken): a /auth/me answer of an older generation is
   // dropped, so a late answer of account A never overwrites the session of account B.
   let generation = 0;
+  // Bumped by every replaceUser: a /auth/me sent before the PATCH is dropped, so its late answer
+  // never brings the old name back.
+  let userEpoch = 0;
   // Aborted and replaced by every token change (replaceToken): ends the actions of the account.
   let scope = new AbortController();
   let hydration: Promise<void> | null = null;
@@ -288,16 +299,84 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     }
   }
 
+  async function replaceUserOnce(user: AuthUser): Promise<void> {
+    if (state.status !== "signedIn" || currentToken === null || state.user.id !== user.id) {
+      return;
+    }
+    const token = currentToken;
+    const startedAt = generation;
+    // Drops a /auth/me that started before this replacement (its answer may have the old name).
+    userEpoch += 1;
+    const stillCurrent = (): boolean =>
+      generation === startedAt &&
+      currentToken === token &&
+      state.status === "signedIn" &&
+      state.user.id === user.id;
+    const storedTokenIsCurrent = async (): Promise<"ok" | "changed" | "unknown"> => {
+      try {
+        const stored = await storage.read();
+        return stored?.token === token ? "ok" : "changed";
+      } catch {
+        return "unknown";
+      }
+    };
+
+    // Check before writing. A slow read may answer with a snapshot taken before another tab wrote
+    // the session, so read again: the second read starts after the first one resolved.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const check = await storedTokenIsCurrent();
+      if (check === "unknown" || !stillCurrent()) {
+        return; // unknown storage or a transition won: never write over it, nor change state
+      }
+      if (check === "changed") {
+        runner.request(); // another tab changed the session: adopt it instead of writing over it
+        return;
+      }
+    }
+    try {
+      await storage.write({ token, user });
+    } catch {
+      // The state still gets the new user below; the next launch or /auth/me corrects the stored one.
+    }
+    if (!stillCurrent()) {
+      // A logout, a 401 or a deletion won while the write was in flight. On native the clear and
+      // this write may land in any order: if the ended token is what the device kept, clear again.
+      if (endedToken === token && (await storedTokenIsCurrent()) === "ok") {
+        try {
+          await storage.clear();
+        } catch {
+          // The re-read never adopts an ended token (`endedToken`); the next launch's /auth/me ends it.
+        }
+      }
+      return;
+    }
+    const after = await storedTokenIsCurrent();
+    if (after === "unknown" || !stillCurrent()) {
+      return;
+    }
+    if (after === "changed") {
+      runner.request(); // another tab changed the session during the write
+      return;
+    }
+    setState({ status: "signedIn", user });
+  }
+
   async function refreshUser(): Promise<void> {
     const token = currentToken;
     const startedAt = generation;
+    const startedEpoch = userEpoch;
     if (token === null) {
       return;
     }
     const result = await authApi.me(api);
     // Network, 5xx or an unexpected body: stay signed in (offline). A 401 already went through
-    // onSessionExpired. A sign-in, logout or session end that started meanwhile wins.
-    if (!result.ok || generation !== startedAt || currentToken !== token) {
+    // onSessionExpired. A sign-in, logout, session end or replaceUser that started meanwhile wins.
+    if (
+      !result.ok ||
+      generation !== startedAt ||
+      currentToken !== token ||
+      userEpoch !== startedEpoch
+    ) {
       return;
     }
     let stored: StoredSession | null;
@@ -306,7 +385,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     } catch {
       return; // unknown storage: never write over it
     }
-    if (generation !== startedAt || currentToken !== token) {
+    if (generation !== startedAt || currentToken !== token || userEpoch !== startedEpoch) {
       return;
     }
     if (stored?.token !== token) {
@@ -523,6 +602,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const endSession = (notice: SessionEndNotice) => inTransition(() => endSessionOnce(notice));
   const endDeletedAccount = (deleted: Pick<AccountScope, "token" | "userId">) =>
     inTransition(() => endDeletedAccountOnce(deleted));
+  const replaceUser = (user: AuthUser) => inTransition(() => replaceUserOnce(user));
   const handleExpiredToken = (sentToken: string) =>
     inTransition(() => handleExpiredTokenOnce(sentToken));
 
@@ -556,6 +636,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     logout,
     endSession,
     endDeletedAccount,
+    replaceUser,
     refreshUser,
     requestRefresh: () => refreshRunner.request(),
     getToken: () => currentToken,

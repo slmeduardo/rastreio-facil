@@ -2,6 +2,7 @@ import { act, type ReactElement, useState } from "react";
 import { click, type Mounted, mount } from "@/test/render-dom";
 import { CheckboxField } from "./checkbox-field";
 import { SubmitButton } from "./submit-button";
+import { TextField } from "./text-field";
 import { Button } from "./ui/button";
 import { TabBar, TabBarButton } from "./ui/tab-bar";
 
@@ -61,6 +62,48 @@ describe("ARIA states on the web", () => {
 
     await click(byRole(container, "checkbox"));
     expect(byRole(container, "checkbox").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("text field exposes aria-invalid and links the hint with aria-describedby", async () => {
+    const { container, root } = await mount(
+      <TextField
+        label="Senha"
+        description="De 10 a 128 caracteres."
+        value=""
+        onChangeText={() => {}}
+      />,
+    );
+    const input = () => {
+      const element = container.querySelector<HTMLInputElement>("input");
+      if (element === null) throw new Error("no input");
+      return element;
+    };
+
+    expect(input().getAttribute("aria-invalid")).toBeNull();
+    const hintId = input().getAttribute("aria-describedby");
+    expect(hintId).toBeTruthy();
+    expect(document.getElementById(hintId ?? "")?.textContent).toBe("De 10 a 128 caracteres.");
+
+    await rerender(
+      { container, root },
+      <TextField
+        label="Senha"
+        description="De 10 a 128 caracteres."
+        error="Confira a senha."
+        value=""
+        onChangeText={() => {}}
+      />,
+    );
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(input().getAttribute("aria-describedby")).toBe(hintId);
+    expect(document.getElementById(hintId ?? "")?.textContent).toBe("Confira a senha.");
+
+    await rerender(
+      { container, root },
+      <TextField label="Senha" value="" onChangeText={() => {}} />,
+    );
+    expect(input().getAttribute("aria-invalid")).toBeNull();
+    expect(input().getAttribute("aria-describedby")).toBeNull();
   });
 
   it("submit button exposes aria-busy false and true", async () => {

@@ -37,7 +37,7 @@ export type FetchInit = {
 export type FetchLike = (url: string, init: FetchInit) => Promise<FetchResponseLike>;
 
 type RequestBase = {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH";
   path: string;
   body?: unknown;
   /** `true` sends the current token; `{ token }` sends that token (logout of a cleared session). */

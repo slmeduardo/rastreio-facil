@@ -47,6 +47,7 @@ export class SessionService {
         // Renew when less than TTL - RENEW_AFTER days are left, unless already at the cap.
         needsRenewal: sql<boolean>`(${sessions.expiresAt} < now() + ${RENEW_BELOW} and ${sessions.expiresAt} < ${sessions.createdAt} + ${MAX_AGE})`,
         id: users.id,
+        name: users.name,
         email: users.email,
         role: users.role,
         emailVerifiedAt: users.emailVerifiedAt,

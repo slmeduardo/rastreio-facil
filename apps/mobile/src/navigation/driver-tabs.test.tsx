@@ -2,6 +2,7 @@ import { fireEvent, screen } from "expo-router/testing-library";
 import {
   createTestStore,
   DRIVER,
+  DRIVER_NAMED,
   DRIVER_SESSION,
   flush,
   renderWithAuth,
@@ -51,7 +52,7 @@ describe("AC-02.1 — driver tabs", () => {
 
     expect(screen).toHavePathname("/");
     expect(screen.getByRole("tab", { name: "Início", selected: true })).toBeOnTheScreen();
-    expect(screen.getByLabelText("Código da carga")).toHaveDisplayValue("K7PM4QXR9TWD");
+    expect(screen.getByLabelText("Código da carga")).toHaveDisplayValue("K7PM 4QXR 9TWD");
   });
 });
 
@@ -62,6 +63,55 @@ describe("AC-02.1 — the account on Início (decision 0014)", () => {
 
     const line = screen.getByText(`Você entrou como ${DRIVER.email}`);
     expect(line.props.numberOfLines).toBeUndefined();
+  });
+});
+
+describe("AC-03.2 — the name in the header and in Minha conta", () => {
+  it("AC-03.2 a driver with a name sees Olá, {name} and the full email below on Início", async () => {
+    const { store } = createTestStore({
+      session: { ...DRIVER_SESSION, user: DRIVER_NAMED },
+    });
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    // On the phone the driver's Início draws its own header (spec 05): the name is its title and
+    // the whole email stays on the screen, right below the code field.
+    expect(screen.getByRole("header", { name: "Olá, Ricardo" })).toBeOnTheScreen();
+    expect(screen.getByText(`Você entrou como ${DRIVER.email}`)).toBeOnTheScreen();
+  });
+
+  it("AC-03.2 a driver without a name still sees Você entrou como {email} on Início", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    expect(screen.getByText(`Você entrou como ${DRIVER.email}`)).toBeOnTheScreen();
+    expect(screen.queryByText(/^Olá, /)).toBeNull();
+  });
+
+  it("AC-03.2 Minha conta shows the name as the header subtitle, not Olá", async () => {
+    const { store } = createTestStore({
+      session: { ...DRIVER_SESSION, user: DRIVER_NAMED },
+    });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
+    await flush();
+
+    expect(screen).toHavePathname("/account");
+    expect(screen.getByRole("header", { name: "Conta" })).toBeOnTheScreen();
+    // One in the header subtitle, one in the Nome row.
+    expect(screen.getAllByText("Ricardo")).toHaveLength(2);
+    expect(screen.queryByText("Olá, Ricardo")).toBeNull();
+  });
+
+  it("AC-03.2 Minha conta without a name shows the email as the header subtitle", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
+    await flush();
+
+    expect(screen).toHavePathname("/account");
+    // One in the header subtitle, one in the E-mail row.
+    expect(screen.getAllByText(DRIVER.email)).toHaveLength(2);
+    expect(screen.getByText("Adicionar nome")).toBeOnTheScreen();
   });
 });
 

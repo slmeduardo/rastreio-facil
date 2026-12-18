@@ -10,6 +10,12 @@ state="${TMPDIR:-/tmp}/rastreio-evidence"
 export COMPOSE_PROJECT_NAME=rastreio-facil # every checkout shares one database container
 
 down() {
+  # The state is shared by every worktree: only the checkout that started the servers may stop them.
+  here="$(git rev-parse --show-toplevel)"
+  if [ -f "$state/owner" ] && [ "$(cat "$state/owner")" != "$here" ]; then
+    echo "started by $(cat "$state/owner"), not by this checkout: left running" >&2
+    return 1
+  fi
   agent-browser --session evidence close >/dev/null 2>&1 || true
   if [ -f "$state/env-link" ]; then
     { read -r link; read -r target; } <"$state/env-link"
@@ -19,7 +25,7 @@ down() {
   [ -f "$state/started" ] || { echo "nothing started by this script"; return; }
   # dev:api is a chain (turbo, pnpm, node --watch): end the whole process groups, not only the ports.
   while read -r group; do kill -TERM -- "-$group" 2>/dev/null || true; done <"$state/started"
-  rm -f "$state/started"
+  rm -f "$state/started" "$state/owner"
   for _ in $(seq 20); do
     [ -z "$(listening 3000)$(listening 8081)" ] && { echo "stopped"; return; }
     sleep 0.5
@@ -60,6 +66,7 @@ up() {
     for _ in $(seq 90); do docker info >/dev/null 2>&1 && break; sleep 2; done
   fi
   mkdir -p "$state"
+  echo "$PWD" >"$state/owner"
   docker compose up -d --wait >"$state/db.log" 2>&1 || { tail -5 "$state/db.log" >&2; exit 1; }
   pnpm db:migrate >"$state/migrate.log" 2>&1 || { tail -5 "$state/migrate.log" >&2; exit 1; }
   set -m # each server gets its own process group, so down() can end all of it

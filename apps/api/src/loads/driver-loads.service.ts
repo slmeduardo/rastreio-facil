@@ -4,11 +4,20 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
-import type { ApiError, AuthUser, DriverActiveLoad, DriverLoad } from "@rastreio/shared";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  type ApiError,
+  type AuthUser,
+  type DriverActiveLoad,
+  type DriverLoad,
+  type DriverLoadPreview,
+  type DriverLoadResult,
+  distanceMeters,
+  type LoadPlace,
+} from "@rastreio/shared";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
-import { loadCodes, loads, users } from "../db/schema.js";
+import { driverWalletEntries, loadCodes, loads, users } from "../db/schema.js";
 
 type LinkResult =
   | { kind: "linked"; load: DriverLoad }
@@ -28,28 +37,93 @@ export class DriverLoadsService {
   async current(driverId: string): Promise<DriverActiveLoad> {
     const load = await this.active(driverId);
     if (load) return { load };
-    const [last] = await this.database.db
+    const { db } = this.database;
+    const [last] = await db
       .select()
       .from(loads)
       .where(
         and(
           eq(loads.driverId, driverId),
           eq(loads.status, "closed"),
-          isNotNull(loads.trackingStartedAt),
+          or(
+            and(
+              isNotNull(loads.trackingStartedAt),
+              inArray(loads.outcome, ["completed", "low_coverage", "unproven_delivery"]),
+            ),
+            and(isNull(loads.trackingStartedAt), eq(loads.outcome, "cancelled")),
+          ),
         ),
       )
-      .orderBy(desc(loads.closedAt))
+      .orderBy(desc(loads.closedAt), desc(loads.id))
       .limit(1);
-    const outcome = last?.outcome;
-    if (!last || !outcome || outcome === "cancelled" || outcome === "code_expired") {
-      return { load: null };
+    const [released] = await db
+      .select({
+        loadId: loadCodes.loadId,
+        endedAt: loadCodes.revokedAt,
+        dropoffAddress: loads.dropoffAddress,
+      })
+      .from(loadCodes)
+      .innerJoin(loads, eq(loads.id, loadCodes.loadId))
+      .where(
+        and(
+          eq(loadCodes.usedBy, driverId),
+          eq(loadCodes.status, "revoked"),
+          inArray(loadCodes.revokedBy, ["shipper", "idle"]),
+        ),
+      )
+      .orderBy(desc(loadCodes.revokedAt), desc(loadCodes.id))
+      .limit(1);
+    const fromLoad = last ? await this.resultFromLoad(last) : null;
+    const fromRelease: { endedAt: Date; result: DriverLoadResult } | null = released?.endedAt
+      ? {
+          endedAt: released.endedAt,
+          result: {
+            loadId: released.loadId,
+            outcome: "released",
+            endedAt: released.endedAt.toISOString(),
+            rewardCents: 0,
+            dropoffAddress: released.dropoffAddress,
+          },
+        }
+      : null;
+    const chosen =
+      fromLoad && fromRelease
+        ? fromLoad.endedAt.getTime() >= fromRelease.endedAt.getTime()
+          ? fromLoad
+          : fromRelease
+        : (fromLoad ?? fromRelease);
+    if (!chosen) return { load: null };
+    return { load: null, lastResult: chosen.result };
+  }
+
+  private async resultFromLoad(
+    last: typeof loads.$inferSelect,
+  ): Promise<{ endedAt: Date; result: DriverLoadResult } | null> {
+    if (!last.closedAt || !last.outcome || last.outcome === "code_expired") return null;
+    const outcome =
+      last.outcome === "unproven_delivery" && last.interruptedAt !== null
+        ? "interrupted"
+        : last.outcome;
+    const completed = outcome === "completed";
+    let availableAt: string | undefined;
+    if (completed) {
+      const [reward] = await this.database.db
+        .select({ availableAt: driverWalletEntries.availableAt })
+        .from(driverWalletEntries)
+        .where(
+          and(eq(driverWalletEntries.loadId, last.id), eq(driverWalletEntries.kind, "reward")),
+        );
+      availableAt = reward?.availableAt.toISOString();
     }
     return {
-      load: null,
-      lastResult: {
+      endedAt: last.closedAt,
+      result: {
         loadId: last.id,
         outcome,
-        rewardCents: outcome === "completed" ? last.driverRewardCents : 0,
+        endedAt: last.closedAt.toISOString(),
+        ...(availableAt !== undefined && { availableAt }),
+        ...(completed && last.closedBy !== null && { closedBy: last.closedBy }),
+        rewardCents: completed ? last.driverRewardCents : 0,
         dropoffAddress: last.dropoffAddress,
       },
     };
@@ -98,6 +172,62 @@ export class DriverLoadsService {
       throw new UnauthorizedException(body);
     }
     return result.load;
+  }
+
+  /**
+   * Shows the load of `code` without linking it or touching the load and its code. Same attempt
+   * limit as `link`: a wrong code keeps the attempt, a valid code or an active load gives it back.
+   */
+  async preview(driver: AuthUser, code: string, ip: string): Promise<DriverLoadPreview> {
+    const subject = { email: driver.email, ip };
+    await this.throttle.hit("link_code_email", subject);
+    if (await this.active(driver.id)) {
+      await this.throttle.refund("link_code_email", subject);
+      const body: ApiError = { code: "driver_has_active_load" };
+      throw new ConflictException(body);
+    }
+    const [row] = await this.database.db
+      .select({
+        pickupAddress: loads.pickupAddress,
+        pickupLat: loads.pickupLat,
+        pickupLng: loads.pickupLng,
+        dropoffAddress: loads.dropoffAddress,
+        dropoffLat: loads.dropoffLat,
+        dropoffLng: loads.dropoffLng,
+        driverRewardCents: loads.driverRewardCents,
+      })
+      .from(loadCodes)
+      .innerJoin(loads, eq(loads.id, loadCodes.loadId))
+      .where(
+        and(
+          eq(loadCodes.code, code),
+          eq(loadCodes.status, "active"),
+          gt(loadCodes.expiresAt, sql`now()`),
+          eq(loads.status, "paid"),
+        ),
+      );
+    if (!row) {
+      const body: ApiError = { code: "invalid_code" };
+      throw new NotFoundException(body);
+    }
+    await this.throttle.refund("link_code_email", subject);
+    const pickup: LoadPlace = {
+      address: row.pickupAddress,
+      lat: row.pickupLat,
+      lng: row.pickupLng,
+    };
+    const dropoff: LoadPlace = {
+      address: row.dropoffAddress,
+      lat: row.dropoffLat,
+      lng: row.dropoffLng,
+    };
+    return {
+      pickup,
+      dropoff,
+      distanceMeters: Math.round(distanceMeters(pickup, dropoff)),
+      rewardCents: row.driverRewardCents,
+      name: null,
+    };
   }
 
   /** Locks in the order of every flow: `users`, then the load, then its code. */

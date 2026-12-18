@@ -19,7 +19,7 @@ import {
 } from "@/test/render-with-auth";
 import { RESET_PASSWORD_ROUTE, VERIFY_EMAIL_ROUTE } from "./route-names";
 
-const HOME = /Conclua a carga e receba/;
+const HOME = /Tem um código de carga\?/;
 const SHIPPER_HOME = "As telas do embarcador ficam no site.";
 const TERMS_TEXT =
   "Rascunho não revisado por advogado. O texto ainda vai mudar antes do lançamento.";
@@ -601,6 +601,7 @@ describe("/reset-password (plan 0015)", () => {
         "Você está conectado como a…@example.com. Ao salvar a nova senha, você entra na conta deste link.",
       ),
     ).toBeOnTheScreen();
+    expect(screen.getByText("Ao salvar, você sai dos outros aparelhos.")).toBeOnTheScreen();
     expect(screen.queryByText(DRIVER.email, { exact: false })).toBeNull();
     http.script(CONFIRM, { status: 200, body: B_SESSION });
     http.script("POST /auth/logout", { status: 401, body: { code: "unauthorized" } });

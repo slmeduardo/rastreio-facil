@@ -146,28 +146,47 @@ describe("ResetPasswordScreen: before sending (rule 11)", () => {
     jest.restoreAllMocks();
   });
 
-  it("7 characters: the field text, the focus on the field, nothing sent", async () => {
+  it("AC-03.7 9 characters: the field text, the focus on the field, nothing sent", async () => {
     const focus = jest
       .spyOn(TextInput.prototype as unknown as { focus(): void }, "focus")
       .mockClear();
     await captureLink(RESET_PASSWORD_PATH, TOKEN);
     const { http } = await openReset();
-    await typeAndSave("1234567");
-    expect(screen.getByText("A senha precisa ter pelo menos 8 caracteres.")).toBeOnTheScreen();
+    await typeAndSave("123456789");
+    expect(screen.getByText("A senha precisa ter pelo menos 10 caracteres.")).toBeOnTheScreen();
     expect(focus).toHaveBeenCalledTimes(1);
     expect(http.calls).toHaveLength(0);
   });
 
-  it("the new-password hints, the length help and the password locks", async () => {
+  it("AC-03.7 the help says Pelo menos 10 caracteres, with the new-password hints and locks", async () => {
     await captureLink(RESET_PASSWORD_PATH, TOKEN);
     await openReset();
     expect(field().props.autoComplete).toBe("new-password");
     expect(field().props.textContentType).toBe("newPassword");
-    expect(field().props.passwordRules).toBe("minlength: 8; maxlength: 128;");
-    expect(screen.getByText("De 8 a 128 caracteres.")).toBeOnTheScreen();
+    expect(field().props.passwordRules).toBe("minlength: 10; maxlength: 128;");
+    expect(screen.getByText("Pelo menos 10 caracteres")).toBeOnTheScreen();
     expect(field().props.secureTextEntry).toBe(true);
     await fireEvent.press(screen.getByRole("button", { name: "Mostrar senha" }));
     expect(field().props.secureTextEntry).toBe(false);
+  });
+
+  it("AC-03.7 signed out: the other-devices line and no signed-in warning", async () => {
+    await captureLink(RESET_PASSWORD_PATH, TOKEN);
+    await openReset();
+    expect(screen.getByText("Ao salvar, você sai dos outros aparelhos.")).toBeOnTheScreen();
+    expect(screen.queryByText(/Você está conectado como/)).toBeNull();
+  });
+
+  it("AC-03.7 signed in: the connection warning and the other-devices line, masked email only", async () => {
+    await captureLink(RESET_PASSWORD_PATH, TOKEN);
+    await openReset({ session: SHIPPER_SESSION });
+    expect(
+      screen.getByText(
+        "Você está conectado como b…@example.com. Ao salvar a nova senha, você entra na conta deste link.",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getByText("Ao salvar, você sai dos outros aparelhos.")).toBeOnTheScreen();
+    expect(screen.queryByText(SHIPPER.email, { exact: false })).toBeNull();
   });
 });
 

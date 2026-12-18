@@ -36,6 +36,7 @@ export const ACCOUNT_DELETION_INVENTORY = {
     created_at: "kept",
     updated_at: "kept",
     deleted_at: "set",
+    name: "anonymized",
     email: "anonymized",
     password_hash: "anonymized",
     email_verified_at: "anonymized",

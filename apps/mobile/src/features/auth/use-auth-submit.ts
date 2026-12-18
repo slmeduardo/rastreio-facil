@@ -16,6 +16,8 @@ export type AuthSubmit = {
   submitAndSignIn(request: () => Promise<ApiResult<AuthResponse>>): Promise<AuthSubmitOutcome>;
   busy: boolean;
   coolingDown: boolean;
+  /** Whole seconds left in the wait after a `429`/`503` (0 when not cooling down). */
+  cooldownRemaining: number;
   error: ClientError | null;
   clearError(): void;
   /** The last submit got a session the device could not write; cleared when the next one starts. */
@@ -30,7 +32,8 @@ export type AuthSubmit = {
  */
 export function useAuthSubmit(): AuthSubmit {
   const { signIn } = useAuth();
-  const { submit, busy, coolingDown, error, clearError } = useSubmit<AuthResponse>();
+  const { submit, busy, coolingDown, cooldownRemaining, error, clearError } =
+    useSubmit<AuthResponse>();
   const [storeFailed, setStoreFailed] = useState(false);
 
   const submitAndSignIn = useCallback(
@@ -60,5 +63,5 @@ export function useAuthSubmit(): AuthSubmit {
     [submit, signIn],
   );
 
-  return { submitAndSignIn, busy, coolingDown, error, clearError, storeFailed };
+  return { submitAndSignIn, busy, coolingDown, cooldownRemaining, error, clearError, storeFailed };
 }

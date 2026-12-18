@@ -223,6 +223,29 @@ describe("users", () => {
       );
     });
   });
+
+  it.each([
+    ["0 characters", ""],
+    ["61 characters", "x".repeat(61)],
+  ])("rejects a name with %s", async (_label, name) => {
+    await inRollback(async (tx) => {
+      await expect(
+        tx.transaction(async (sp) => {
+          await sp.execute(sql`update users set name = ${name} where id = ${DRIVER}`);
+        }),
+      ).rejects.toMatchObject({ cause: { code: "23514" } });
+    });
+  });
+
+  it.each([1, 60])("accepts a name of %i characters", async (length) => {
+    await inRollback(async (tx) => {
+      const name = "n".repeat(length);
+      const rows = await tx.execute<{ name: string }>(
+        sql`update users set name = ${name} where id = ${DRIVER} returning name`,
+      );
+      expect(rows[0]?.name).toBe(name);
+    });
+  });
 });
 
 type UserInsert = typeof schema.users.$inferInsert;
@@ -248,6 +271,7 @@ const ANONYMIZED_COLUMN_VALUES: Record<string, { deleted: SQL; active: SQL }> = 
   password_hash: { deleted: sql`'!'`, active: sql`'hash'` },
   email_verified_at: { deleted: sql`null`, active: sql`now()` },
   password_changed_at: { deleted: sql`null`, active: sql`now()` },
+  name: { deleted: sql`null`, active: sql`'driver'` },
 };
 
 const INVENTORY_ANONYMIZED_COLUMNS = Object.entries(ACCOUNT_DELETION_INVENTORY.usersColumns)
@@ -845,6 +869,55 @@ describe("load transitions", () => {
     });
   });
 
+  it("accepts an interrupted load before the 192 h window (loads_unproven_after_window)", async () => {
+    await inRollback(async (tx) => {
+      const now = new Date();
+      const id = await insertLoad(tx, { ...validLoad("tracking"), trackingStartedAt: now });
+      // Without the interrupt, unproven_delivery inside the window is still refused.
+      await expectViolation(tx, "loads_unproven_after_window", (sp) =>
+        updateLoad(sp, id, { status: "closed", outcome: "unproven_delivery", closedAt: now }),
+      );
+      await updateLoad(tx, id, {
+        status: "closed",
+        outcome: "unproven_delivery",
+        closedAt: now,
+        interruptedAt: now,
+      });
+    });
+  });
+
+  it("rejects interrupted_at with another outcome (loads_interrupted_is_unproven)", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "loads_interrupted_is_unproven", (sp) =>
+        insertLoad(sp, { ...validLoad("closed"), interruptedAt: CLOSED_AT }),
+      );
+    });
+  });
+
+  it("rejects interrupted_at different from closed_at (loads_interrupted_is_unproven)", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "loads_interrupted_is_unproven", (sp) =>
+        insertLoad(sp, {
+          ...validLoad("closed"),
+          outcome: "unproven_delivery",
+          interruptedAt: new Date("2026-01-03T12:00:00Z"),
+        }),
+      );
+    });
+  });
+
+  it("rejects interrupted_at on a load already closed by the deadline (loads_interrupted_immutable)", async () => {
+    await inRollback(async (tx) => {
+      const id = await insertLoad(tx, {
+        ...validLoad("closed"),
+        outcome: "unproven_delivery",
+      });
+      await expectViolation(tx, "loads_interrupted_immutable", (sp) =>
+        updateLoad(sp, id, { interruptedAt: CLOSED_AT }),
+      );
+    });
+  });
+
   it("allows anonymizing addresses and coordinates after closing", async () => {
     await inRollback(async (tx) => {
       const id = await insertLoad(tx, validLoad("closed"));
@@ -866,6 +939,9 @@ describe("load codes", () => {
     ["used with use", { status: "used", usedAt: USED_AT, usedBy: DRIVER }],
     ["revoked without use", { status: "revoked" }],
     ["revoked with use", { status: "revoked", usedAt: USED_AT, usedBy: DRIVER }],
+    ["revoked by the shipper", { status: "revoked", revokedAt: USED_AT, revokedBy: "shipper" }],
+    ["revoked by the driver", { status: "revoked", revokedAt: USED_AT, revokedBy: "driver" }],
+    ["revoked by the idle job", { status: "revoked", revokedAt: USED_AT, revokedBy: "idle" }],
     ["expired without use", { status: "expired" }],
     ["expired with use", { status: "expired", usedAt: USED_AT, usedBy: DRIVER }],
   ])("accepts %s", async (_label, changes) => {
@@ -885,6 +961,26 @@ describe("load codes", () => {
     ["load_codes_use_complete", "revoked with usedAt only", { status: "revoked", usedAt: USED_AT }],
     ["load_codes_use_complete", "revoked with usedBy only", { status: "revoked", usedBy: DRIVER }],
     ["load_codes_status_valid", "an unknown status", { status: "invalid" as never }],
+    [
+      "load_codes_revoked_by_valid",
+      "an unknown revoker",
+      { status: "revoked", revokedAt: USED_AT, revokedBy: "invalid" as never },
+    ],
+    [
+      "load_codes_revoked_fields_together",
+      "revokedAt without revokedBy",
+      { status: "revoked", revokedAt: USED_AT },
+    ],
+    [
+      "load_codes_revoked_fields_together",
+      "revokedBy without revokedAt",
+      { status: "revoked", revokedBy: "shipper" },
+    ],
+    [
+      "load_codes_revoked_matches_status",
+      "revokedAt on an active code",
+      { status: "active", revokedAt: USED_AT, revokedBy: "shipper" },
+    ],
   ])("rejects with %s: %s", async (constraint, _label, changes) => {
     await inRollback(async (tx) => {
       const loadId = await insertLoad(tx, validLoad("paid"));
@@ -947,6 +1043,26 @@ describe("load codes", () => {
       );
     });
   });
+
+  it.each<[string, Partial<LoadCode>]>([
+    ["revoked_by", { revokedBy: "shipper" }],
+    ["revoked_at", { revokedAt: new Date("2026-01-02T11:00:00Z") }],
+  ])(
+    "rejects rewriting %s of a revoked code (load_codes_revoked_immutable)",
+    async (_label, changes) => {
+      await inRollback(async (tx) => {
+        const loadId = await insertLoad(tx, validLoad("paid"));
+        const [code] = await tx
+          .insert(schema.loadCodes)
+          .values(loadCode(loadId, { status: "revoked", revokedAt: USED_AT, revokedBy: "driver" }))
+          .returning({ id: schema.loadCodes.id });
+        if (!code) throw new Error("insert returned no row");
+        await expectViolation(tx, "load_codes_revoked_immutable", (sp) =>
+          sp.update(schema.loadCodes).set(changes).where(eq(schema.loadCodes.id, code.id)),
+        );
+      });
+    },
+  );
 });
 
 describe("tracking points", () => {

@@ -117,7 +117,7 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
           confirmLabel="Confirmar cancelamento"
           busyLabel="Cancelando…"
           busy={cancelling.busy}
-          disabled={cancelling.coolingDown}
+          confirmDisabled={cancelling.coolingDown}
           destructive
           onConfirm={() => void run("cancel")}
           onCancel={() => setOpen(null)}
@@ -131,7 +131,7 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
           confirmLabel="Confirmar liberação"
           busyLabel="Liberando…"
           busy={releasing.busy}
-          disabled={releasing.coolingDown}
+          confirmDisabled={releasing.coolingDown}
           onConfirm={() => void run("release")}
           onCancel={() => setOpen(null)}
         />
@@ -144,7 +144,7 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
           confirmLabel="Confirmar encerramento"
           busyLabel="Encerrando…"
           busy={closing.busy}
-          disabled={closing.coolingDown}
+          confirmDisabled={closing.coolingDown}
           // It cannot be undone: red, like cancelling (DESIGN.md).
           destructive
           onConfirm={() => void run("close")}

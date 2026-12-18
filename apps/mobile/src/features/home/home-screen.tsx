@@ -2,7 +2,7 @@ import type { AuthUser } from "@rastreio/shared";
 import { Text } from "react-native";
 import { ContentPage } from "@/components/content-page";
 import { useAuth } from "@/features/auth/auth-context";
-import { DriverLoad } from "@/features/load/driver-load";
+import { DriverHome } from "@/features/driver/driver-home";
 import { LoadSplitView } from "@/features/load/load-split-view";
 import { useWideWeb } from "@/navigation/use-wide-web";
 import { colors, type } from "@/theme";
@@ -25,6 +25,9 @@ export function HomeContent({ user, platform }: { user: AuthUser; platform: stri
   if (user.role === "shipper" && web && wideWeb) {
     return <LoadSplitView kind="active" />;
   }
+  if (user.role === "driver" && !web) {
+    return <DriverHome />;
+  }
   return (
     <ContentPage title={TITLE}>
       <RoleContent role={user.role} web={web} />
@@ -35,13 +38,11 @@ export function HomeContent({ user, platform }: { user: AuthUser; platform: stri
 function RoleContent({ role, web }: { role: AuthUser["role"]; web: boolean }) {
   switch (role) {
     case "driver":
-      return web ? (
+      return (
         // Store links come with plan 0032.
         <Text style={[type.body, { color: colors.label }]}>
           O rastreio funciona no app do celular.
         </Text>
-      ) : (
-        <DriverLoad />
       );
     case "shipper":
       return web ? (

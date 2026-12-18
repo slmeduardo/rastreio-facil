@@ -9,6 +9,7 @@ import {
   type PasswordResetConfirm,
   type PasswordResetRequest,
   type SignupRequest,
+  type UpdateNameRequest,
 } from "@rastreio/shared";
 import type { ApiClient, ApiResult, RequestScope } from "./client";
 
@@ -118,6 +119,22 @@ export function deleteAccount(
 
 export function me(api: ApiClient): Promise<ApiResult<MeResponse>> {
   return api.request({ method: "GET", path: "/auth/me", response: meResponseSchema, auth: true });
+}
+
+/** `PATCH /auth/me` (AC-03.3, ADR 0056): the new name of the account, in its scope. */
+export function updateName(
+  api: ApiClient,
+  scope: RequestScope,
+  body: UpdateNameRequest,
+): Promise<ApiResult<MeResponse>> {
+  return api.request({
+    method: "PATCH",
+    path: "/auth/me",
+    body,
+    response: meResponseSchema,
+    auth: { token: scope.token },
+    signal: scope.signal,
+  });
 }
 
 /** Sent after the device is cleared, with the captured token; a `401` here never ends anything. */

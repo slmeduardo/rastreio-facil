@@ -8,7 +8,10 @@ import { useWideWeb } from "./use-wide-web";
  * Screens whose back has a fixed place in the address table of spec 02, even when opened directly
  * (then only the tabs' Início is below them).
  */
-const BACK_TO: Readonly<Record<string, Href>> = { "delete-account": "/account" };
+const BACK_TO: Readonly<Record<string, Href>> = {
+  "delete-account": "/account",
+  "edit-name": "/account",
+};
 
 /** Stacked screens wider than a form on the shipper's wide website (spec 04). */
 const LAYOUT: Readonly<Record<string, "page" | "full">> = {

@@ -11,7 +11,7 @@ import { HomeContent } from "./home-screen";
 
 describe("HomeContent by role and device (rule 1)", () => {
   it.each<[string, AuthResponse, string, RegExp]>([
-    ["driver, native", DRIVER_SESSION, "ios", /Conclua a carga e receba R\$\s7,00/],
+    ["driver, native", DRIVER_SESSION, "ios", /Tem um código de carga\?/],
     ["shipper, web", SHIPPER_SESSION, "web", /^Nova carga$/],
     ["driver, web", DRIVER_SESSION, "web", /^O rastreio funciona no app do celular\.$/],
     ["shipper, native", SHIPPER_SESSION, "android", /^As telas do embarcador ficam no site\.$/],
@@ -22,10 +22,15 @@ describe("HomeContent by role and device (rule 1)", () => {
       routes: { "(app)/home-probe": () => <HomeContent user={session.user} platform={platform} /> },
     });
     expect(screen.getByText(text)).toBeOnTheScreen();
-    expect(screen.queryByText(`Você entrou como ${session.user.email}`)).toBeNull();
+    // On the phone the driver's Início draws its own header (spec 05), with the e-mail and the
+    // wallet summary; everywhere else the shared header shows them.
+    const ownHeader = session.user.role === "driver" && platform !== "web";
+    if (!ownHeader) {
+      expect(screen.queryByText(`Você entrou como ${session.user.email}`)).toBeNull();
+    }
     expect(screen.queryByRole("button", { name: "Sair da conta" })).toBeNull();
     expect(screen.queryByText("Minha conta")).toBeNull();
-    if (session.user.role === "driver") {
+    if (session.user.role === "driver" && !ownHeader) {
       expect(screen.queryByText("Carteira")).toBeNull();
     }
   });

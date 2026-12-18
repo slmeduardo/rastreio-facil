@@ -1,4 +1,9 @@
-import { formatRetryAfter, parseRetryAfter, RETRY_AFTER_MAX_SECONDS } from "./retry-after";
+import {
+  formatCountdown,
+  formatRetryAfter,
+  parseRetryAfter,
+  RETRY_AFTER_MAX_SECONDS,
+} from "./retry-after";
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
 
@@ -49,5 +54,18 @@ describe("formatRetryAfter", () => {
     [7200, "em 2 horas"],
   ])("%p → %p", (seconds, expected) => {
     expect(formatRetryAfter(seconds)).toBe(expected);
+  });
+});
+
+describe("formatCountdown", () => {
+  it.each<[number, string]>([
+    [0, "0:00"],
+    [5, "0:05"],
+    [60, "1:00"],
+    [61, "1:01"],
+    [292, "4:52"],
+    [3600, "60:00"],
+  ])("%p → %p", (seconds, expected) => {
+    expect(formatCountdown(seconds)).toBe(expected);
   });
 });

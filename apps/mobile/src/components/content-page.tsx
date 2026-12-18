@@ -18,6 +18,8 @@ export function ContentPage({ title, children }: { title: string; children: Reac
       ref={scrollRef}
       role="main"
       contentInsetAdjustmentBehavior="automatic"
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={{
         padding: spacing.lg,

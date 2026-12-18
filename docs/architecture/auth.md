@@ -20,6 +20,20 @@ para subir o custo sem invalidar senhas antigas. A verificação recusa, sem cal
 outra versão ou parâmetros acima de `m = 65536, t = 10, p = 4`. Login com e-mail inexistente compara
 contra um hash fictício, para o tempo não revelar o e-mail.
 
+## Nome da conta
+
+**Nome (regras 3 e 13; ADRs 0051 e 0056):** `users.name text` aceita nulo (contas anteriores à coluna) e,
+quando preenchido, tem de 1 a 60 caracteres (`users_name_length`); vem do `nameSchema`, já sem espaços
+nas pontas. O cadastro grava o nome; `GET /auth/me` o devolve (`AuthUser.name`, `null` nas contas antigas)
+e `PATCH /auth/me` (`@AnyRole()`, corpo `{ name }` validado por `updateNameRequestSchema`) troca só o nome
+da conta da sessão e responde `200 { user }` com `Cache-Control: no-store`; `invalid_body` ou `401
+unauthorized`. O nome nunca vai para log nem para corpo de erro, e a exclusão o apaga (`name = null`).
+
+## Senha: mínimo 10 caracteres
+
+**Senha mínima:** cadastro e nova senha exigem 10 caracteres (`PASSWORD_MIN_LENGTH`, ADR 0055); o login
+continua sem mínimo, para as senhas antigas de 8 seguirem funcionando.
+
 ## Prazos da sessão
 
 **Prazos:** a sessão vale 30 dias desde o último uso (renovada no máximo uma vez por dia) e nunca
@@ -101,9 +115,12 @@ valem desde o 0014, em `src/links/`):
 5. depois do `200`/`204`, guardar a sessão devolvida (quando houver) e sair da rota. Exceção:
    `/verify-email` mostra a confirmação na própria página (não há sessão devolvida, e sair mandaria
    quem está sem sessão ao login sem dizer que deu certo); o token já foi esquecido;
-6. `/verify-email`: antes do botão "confirmar e-mail", mostrar "Só confirme se foi você quem criou
-   uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta página." (a tela não tem o
-   papel nem a data do cadastro: a confirmação é pública e o token só é lido no `POST`).
+6. `/verify-email`: antes do botão "confirmar e-mail", mostrar o aviso "Foi você?" com "Só confirme
+   se foi você quem criou uma conta no Rastreio Fácil com este e-mail. Se não foi, feche esta
+   página." e "Confirmar libera o saque da carteira."; depois do `204`, "E-mail confirmado" com
+   "O e-mail deste link foi confirmado. Você já pode voltar.". Nunca mostrar o e-mail da sessão
+   aberta (nem mascarado): o link pode ser de outra conta (a tela não tem o papel nem a data do
+   cadastro: a confirmação é pública e o token só é lido no `POST`).
 
 ## Recuperação de senha
 
@@ -208,7 +225,7 @@ e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlock
 (painel do suporte, planos de dinheiro, restauração de backup).
 
 - **No banco:** a linha de `users` fica, **pseudonimizada** (não anonimizada: cargas e aceites
-  continuam ligados ao `id`): `email = 'deleted-<id>@invalid'` (TLD reservado; libera o e-mail
+  continuam ligados ao `id`): `name = null`, `email = 'deleted-<id>@invalid'` (TLD reservado; libera o e-mail
   para um cadastro novo), `password_hash = '!'` (nunca confere), datas de verificação e de troca de
   senha nulas e `deleted_at`. O check `users_deleted_anonymized` exige isso; o trigger
   `users_deleted_final` recusa qualquer `UPDATE` em linha excluída (`DELETE` continua permitido,
@@ -262,6 +279,7 @@ e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlock
 
   | Dado                                                                              | Na exclusão                                                                                                                                                                                                                                                                                                                                                                                                                            | Base legal                                      | Prazo                                                                                                                   | Dono                      |
   | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+  | `users.name`                                                                      | `NULL`                                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                               | apagado na hora                                                                                                         | 0051                      |
   | `users.email`                                                                     | `deleted-<id>@invalid`                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                               | apagado na hora                                                                                                         | 0008                      |
   | `users.password_hash`                                                             | `'!'` (nunca confere)                                                                                                                                                                                                                                                                                                                                                                                                                  | —                                               | apagado na hora                                                                                                         | 0008                      |
   | `users.email_verified_at`, `password_changed_at`                                  | `NULL`                                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                               | apagado na hora                                                                                                         | 0008                      |

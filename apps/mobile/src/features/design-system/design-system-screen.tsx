@@ -4,12 +4,15 @@ import { ScrollView, Text, View } from "react-native";
 import { Card } from "@/components/card";
 import { AppBar } from "@/components/ui/app-bar";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { CodeChips } from "@/components/ui/code-chips";
+import { CodeInput } from "@/components/ui/code-input";
 import { Dialog } from "@/components/ui/dialog";
 import { FilterChips } from "@/components/ui/filter-chips";
 import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
+import { RouteStrip } from "@/components/ui/route-strip";
 import { StepBar } from "@/components/ui/step-bar";
 import { TabBar, TabBarButton } from "@/components/ui/tab-bar";
 import { Totem } from "@/components/ui/totem";
@@ -59,6 +62,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function DesignSystemScreen() {
   const [tab, setTab] = useState(0);
   const [filter, setFilter] = useState("all");
+  const [code, setCode] = useState("K7PM4QXR9TWD");
   const [dialogOpen, setDialogOpen] = useState(false);
   const canGoBack = useCanGoBack();
   return (
@@ -149,8 +153,8 @@ export function DesignSystemScreen() {
           />
           <Totem
             title="Disponível para saque"
-            items={[{ value: "R$ 14,00", label: "R$ 7,00 em espera · libera 24/12" }]}
-            footnote="Saque mínimo de R$ 14,00"
+            items={[{ value: "R$ 7,00", label: "R$ 7,00 em espera · libera 24/12" }]}
+            footnote="Saque mínimo de R$ 7,00"
             placement="standalone"
             large
           />
@@ -177,6 +181,53 @@ export function DesignSystemScreen() {
             <StepBar done={4} />
           </Card>
           <CodeChips code="K7PM 4QXR 9TWD" />
+          <View
+            style={{
+              backgroundColor: colors.chrome,
+              padding: spacing.md,
+              borderRadius: radius.xl,
+              gap: spacing.sm,
+            }}
+          >
+            <CodeInput
+              value={code}
+              onChangeText={setCode}
+              onSubmit={() => {}}
+              buttonLabel="Ver carga"
+            />
+          </View>
+          <Button label="Abrir diálogo" variant="outline" onPress={() => setDialogOpen(true)} />
+          <Dialog
+            visible={dialogOpen}
+            title="Desistir da carga?"
+            message="Você sai desta carga e não recebe nada por ela. O embarcador recebe um código novo para outro motorista."
+            confirmLabel="Confirmar desistência"
+            destructive
+            onConfirm={() => setDialogOpen(false)}
+            onCancel={() => setDialogOpen(false)}
+          />
+        </Section>
+
+        <Section title="Rota">
+          <View
+            style={{
+              height: 220,
+              borderRadius: radius.xl,
+              overflow: "hidden",
+              backgroundColor: colors.chrome,
+            }}
+          >
+            <RouteStrip
+              pickup={{ lat: -23.55, lng: -46.63 }}
+              dropoff={{ lat: -25.43, lng: -49.27 }}
+              truck={{ lat: -24.5, lng: -48 }}
+              path={[
+                { lat: -23.55, lng: -46.63 },
+                { lat: -24.1, lng: -47.4 },
+                { lat: -24.5, lng: -48 },
+              ]}
+            />
+          </View>
         </Section>
 
         <Section title="Filtros">
@@ -219,24 +270,18 @@ export function DesignSystemScreen() {
           </Card>
         </Section>
 
-        <Section title="Diálogo">
-          <Button label="Cancelar carga" variant="outline" onPress={() => setDialogOpen(true)} />
-          <Dialog
-            visible={dialogOpen}
-            title="Cancelar a carga?"
-            message="R$ 15,00 viram crédito para outra carga. A taxa do Pix não volta, e o crédito não pode ser sacado."
-            confirmLabel="Confirmar cancelamento"
-            busyLabel="Cancelando…"
-            destructive
-            onConfirm={() => setDialogOpen(false)}
-            onCancel={() => setDialogOpen(false)}
-          />
-        </Section>
-
         <Section title="Avisos">
           <Notice message="Sem sinal desde 21:40. É normal na estrada; os pontos chegam quando a internet voltar." />
           <Notice message="Entrega comprovada às 21:48, a 0,4 km do destino." tone="success" />
           <Notice message="Código não encontrado. Confira as 12 letras e números." tone="error" />
+        </Section>
+
+        <Section title="Marcadores de estado">
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            <Chip label="Pendente" tone="pending" />
+            <Chip label="Confirmado" tone="ok" />
+            <Chip label="Em rastreio" tone="live" />
+          </View>
         </Section>
 
         <Section title="Painel sobre o mapa">

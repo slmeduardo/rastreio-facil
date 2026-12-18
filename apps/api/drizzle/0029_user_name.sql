@@ -1,0 +1,4 @@
+ALTER TABLE "users" DROP CONSTRAINT "users_deleted_anonymized";--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN "name" text;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_name_length" CHECK ("users"."name" is null or char_length("users"."name") between 1 and 60);--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_deleted_anonymized" CHECK ("users"."deleted_at" is null or ("users"."email" = 'deleted-' || "users"."id"::text || '@invalid' and "users"."password_hash" = '!' and "users"."name" is null and "users"."email_verified_at" is null and "users"."password_changed_at" is null));

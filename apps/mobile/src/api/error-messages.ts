@@ -1,6 +1,6 @@
 import type { ApiErrorCode } from "@rastreio/shared";
 import type { ClientError } from "./client";
-import { formatRetryAfter } from "./retry-after";
+import { formatCountdown, formatRetryAfter } from "./retry-after";
 
 /** Per-screen texts that replace the defaults; may contain "{wait}" (see `messageForError`). */
 export type MessageOverrides = Partial<Record<ApiErrorCode, string>>;
@@ -35,6 +35,24 @@ export function messageForError(error: ClientError, overrides?: MessageOverrides
       return _exhaustive;
     }
   }
+}
+
+/** Title of the login notice while a `429` keeps the password and the button off. */
+export const TOO_MANY_ATTEMPTS_TITLE = "Muitas tentativas";
+
+/** Title of the deletion notice when an active load blocks it (`409 active_load`). */
+export const ACTIVE_LOAD_TITLE = "Carga em andamento";
+
+/**
+ * Body of that notice, with the time left as `m:ss`. A screen never writes this text itself.
+ */
+export function tooManyAttemptsCountdown(seconds: number): string {
+  return `Espere ${formatCountdown(seconds)} para tentar de novo, ou troque a senha.`;
+}
+
+/** The sentence announced once when the `429` arrives, not on every tick of the countdown. */
+export function tooManyAttemptsAnnouncement(seconds: number): string {
+  return `${TOO_MANY_ATTEMPTS_TITLE}. ${tooManyAttemptsCountdown(seconds)}`;
 }
 
 /** A failed authenticated action of a screen (plan 0015, `401` contract, item 1). */
@@ -98,6 +116,8 @@ function defaultMessage(code: ApiErrorCode): string {
       return "A foto precisa ser tirada a até 2 km do destino.";
     case "invalid_receipt":
       return "A foto não foi aceita. Tire outra.";
+    case "not_tracking":
+      return "A viagem desta carga já terminou ou ainda não começou.";
     case "load_not_closable":
       return "Esta carga só pode ser encerrada durante o rastreio.";
     case "email_not_verified":

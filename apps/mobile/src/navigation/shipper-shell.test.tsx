@@ -1,6 +1,13 @@
 import type { Load } from "@rastreio/shared";
 import { fireEvent, screen } from "expo-router/testing-library";
-import { createTestStore, flush, renderWithAuth, SHIPPER_SESSION } from "@/test/render-with-auth";
+import {
+  createTestStore,
+  flush,
+  renderWithAuth,
+  SHIPPER,
+  SHIPPER_NAMED,
+  SHIPPER_SESSION,
+} from "@/test/render-with-auth";
 
 const PICKUP = { label: "Avenida Paulista, 1000", lat: -23.5, lng: -46.6 };
 const DROPOFF = { label: "Porto de Santos", lat: -23.9, lng: -46.3 };
@@ -68,6 +75,50 @@ describe("AC-02.5 — shipper tabs in the app (narrow)", () => {
     expect(screen).toHavePathname("/account");
     expect(screen.getByRole("tab", { name: "Conta", selected: true })).toBeOnTheScreen();
     expect(screen.getByRole("header", { name: "Minha conta" })).toBeOnTheScreen();
+  });
+
+  it("AC-03.2 a shipper with a name sees the company name and the full email below on Início", async () => {
+    const { store } = createTestStore({
+      session: { ...SHIPPER_SESSION, user: SHIPPER_NAMED },
+    });
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    expect(screen.getByText(`Transportes Alvorada\n${SHIPPER.email}`)).toBeOnTheScreen();
+    expect(screen.queryByText(`Você entrou como ${SHIPPER.email}`)).toBeNull();
+    expect(screen.queryByText(/^Olá, /)).toBeNull();
+  });
+
+  it("AC-03.2 a shipper without a name sees Você entrou como {email} on Início", async () => {
+    const { store } = createTestStore({ session: SHIPPER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    expect(screen.getByText(`Você entrou como ${SHIPPER.email}`)).toBeOnTheScreen();
+  });
+
+  it("AC-03.2 Minha conta shows the company name as the header subtitle", async () => {
+    const { store } = createTestStore({
+      session: { ...SHIPPER_SESSION, user: SHIPPER_NAMED },
+    });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
+    await flush();
+
+    expect(screen).toHavePathname("/account");
+    expect(screen.getByRole("header", { name: "Minha conta" })).toBeOnTheScreen();
+    // One in the header subtitle, one in the Nome row.
+    expect(screen.getAllByText("Transportes Alvorada")).toHaveLength(2);
+  });
+
+  it("AC-03.2 Minha conta without a name shows the email as the header subtitle", async () => {
+    const { store } = createTestStore({ session: SHIPPER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/" });
+    await fireEvent.press(screen.getByRole("tab", { name: "Conta" }));
+    await flush();
+
+    expect(screen).toHavePathname("/account");
+    // One in the header subtitle, one in the E-mail row.
+    expect(screen.getAllByText(SHIPPER.email)).toHaveLength(2);
+    expect(screen.getByText("Adicionar nome")).toBeOnTheScreen();
   });
 
   it("AC-02.5 a shipper at /wallet ends at /", async () => {

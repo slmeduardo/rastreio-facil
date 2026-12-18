@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Ip, Post } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Ip, Patch, Post } from "@nestjs/common";
 import {
   type AuthResponse,
   type LoginRequest,
@@ -6,6 +6,8 @@ import {
   type MeResponse,
   type SignupRequest,
   signupRequestSchema,
+  type UpdateNameRequest,
+  updateNameRequestSchema,
 } from "@rastreio/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { AnyRole, Public } from "./access.decorators.js";
@@ -58,5 +60,15 @@ export class AuthController {
   @Header("Cache-Control", "no-store")
   me(@CurrentAuth() auth: AuthContext): MeResponse {
     return { user: auth.user };
+  }
+
+  @AnyRole()
+  @Patch("me")
+  @Header("Cache-Control", "no-store")
+  updateMe(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(updateNameRequestSchema)) body: UpdateNameRequest,
+  ): Promise<MeResponse> {
+    return this.auth.updateName(auth.user.id, body);
   }
 }

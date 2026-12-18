@@ -44,9 +44,11 @@ const MOBILE_IMPORTS = {
   "features/account": ["features/auth"],
   "features/auth": ["features/legal", "features/tracking"],
   "features/credits": ["features/load"],
-  "features/design-system": [],
+  // dev-only gallery
+  "features/design-system": ["features/auth", "features/driver", "features/wallet"],
+  "features/driver": ["features/auth", "features/tracking"],
   "features/history": ["features/load"],
-  "features/home": ["features/auth", "features/load"],
+  "features/home": ["features/auth", "features/driver", "features/load"],
   "features/legal": [],
   "features/load": ["features/auth", "features/tracking"],
   "features/tracking": ["features/auth"],

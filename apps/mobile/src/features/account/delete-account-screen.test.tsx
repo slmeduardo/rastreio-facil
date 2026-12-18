@@ -1,4 +1,4 @@
-import type { AuthUser } from "@rastreio/shared";
+import { type AccountDeletionBlockingStatus, type AuthUser, formatCents } from "@rastreio/shared";
 import { act } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { fireEvent, screen } from "expo-router/testing-library";
@@ -17,11 +17,8 @@ import {
   SHIPPER,
   SHIPPER_SESSION,
 } from "@/test/render-with-auth";
-import {
-  DELETION_NOTICE_LINES,
-  DELETION_UNCONFIRMED,
-  deletionErrorMessage,
-} from "./delete-account-screen";
+import { activeLoadMessage } from "./active-load-message";
+import { DELETION_UNCONFIRMED, deletionErrorMessage } from "./delete-account-screen";
 
 const DELETE = "POST /auth/account/delete";
 const ME = "GET /auth/me";
@@ -31,10 +28,18 @@ const NO_CONTENT: Reply = { status: 204 };
 const NEUTRAL = "Não foi possível concluir. Tente de novo.";
 const DELETED = "Sua conta foi excluída.";
 const EXPIRED = "Sua sessão terminou. Entre de novo.";
-const DRIVER_TRACKING =
-  "Você tem uma carga em rastreio. Envie o canhoto para concluir a carga. Sem canhoto, ela termina sozinha em até 96 horas de rastreio, e você não recebe o prêmio. Depois, tente de novo.";
-const SHIPPER_PAID =
-  "Você tem uma carga que ainda não começou a ser rastreada. Cancele a carga para excluir a conta. Os R$ 15 viram crédito, que se perde com a exclusão.";
+const PASSWORD_LABEL = "Para confirmar, digite a sua senha";
+const NOTICE_LINES = [
+  "Ao excluir a conta:",
+  "Apagamos o seu nome, e-mail e senha, e você sai do Rastreio Fácil em todos os aparelhos.",
+  "As cargas e os registros de pagamento ficam guardados pelo prazo da lei, ligados a um código interno, e não ao seu nome.",
+  "Não dá para desfazer. O seu e-mail fica livre para criar uma conta nova.",
+] as const;
+
+const balanceRefusal = (balanceCents: number): Reply => ({
+  status: 409,
+  body: { code: "balance_not_acknowledged", balanceCents },
+});
 
 // Rules 2.6 and 13: nothing of the screen reaches a log, on success or on error.
 const LOGS = ["log", "info", "warn", "error", "debug"] as const;
@@ -62,7 +67,8 @@ async function openDeletion(options: { session?: typeof DRIVER_SESSION; tabs?: b
 }
 
 const button = () => screen.getByRole("button", { name: /^(Excluir conta|Excluindo…)$/ });
-const passwordField = () => screen.getByLabelText("Senha");
+const passwordField = () => screen.getByLabelText(PASSWORD_LABEL);
+const checkbox = (name: string) => screen.getByRole("checkbox", { name });
 
 async function typePassword(text = PASSWORD) {
   await fireEvent.changeText(passwordField(), text);
@@ -106,18 +112,6 @@ describe("deletionErrorMessage", () => {
     ["403", api(403, { code: "invalid_credentials" }), "driver", "Senha incorreta."],
     ["401", api(401, { code: "unauthorized" }), "driver", NEUTRAL],
     [
-      "409 driver tracking",
-      api(409, { code: "active_load", loadStatus: "tracking" }),
-      "driver",
-      DRIVER_TRACKING,
-    ],
-    [
-      "409 shipper paid",
-      api(409, { code: "active_load", loadStatus: "paid" }),
-      "shipper",
-      SHIPPER_PAID,
-    ],
-    [
       "429",
       api(429, { code: "too_many_attempts" }, 720),
       "driver",
@@ -135,6 +129,12 @@ describe("deletionErrorMessage", () => {
       "driver",
       null,
     ],
+    [
+      "409 withdrawal_pending",
+      api(409, { code: "withdrawal_pending" }),
+      "driver",
+      "Há um saque em processamento. Espere ele terminar.",
+    ],
     ["network", { kind: "network" }, "driver", DELETION_UNCONFIRMED],
     ["unexpected", { kind: "unexpected", status: 502 }, "shipper", DELETION_UNCONFIRMED],
   ])("%s", (_name, error, role, text) => {
@@ -142,15 +142,15 @@ describe("deletionErrorMessage", () => {
   });
 });
 
-describe("Excluir conta: before sending (rules 2.5 and 11)", () => {
-  it("every line of what happens comes before the field and the button", async () => {
+describe("Excluir conta: before sending (rules 2.5 and 11, AC-03.9)", () => {
+  it("AC-03.9 every line of what happens comes before the field and the button", async () => {
     await openDeletion();
-    expect(DELETION_NOTICE_LINES).toHaveLength(6);
+    expect(NOTICE_LINES).toHaveLength(4);
     const text = flatText(screen.toJSON());
-    const field = text.indexOf("Senha");
+    const field = text.indexOf(PASSWORD_LABEL);
     const submit = text.lastIndexOf("Excluir conta");
     let previous = -1;
-    for (const line of DELETION_NOTICE_LINES) {
+    for (const line of NOTICE_LINES) {
       expect(screen.getByText(line)).toBeOnTheScreen();
       const index = text.indexOf(line);
       expect(index).toBeGreaterThan(previous);
@@ -158,6 +158,14 @@ describe("Excluir conta: before sending (rules 2.5 and 11)", () => {
       expect(index).toBeLessThan(submit);
       previous = index;
     }
+  });
+
+  it("AC-03.9 the field has the confirm label, current-password hints and starts empty", async () => {
+    await openDeletion();
+    const field = passwordField();
+    expect(field.props.value).toBe("");
+    expect(field.props.autoComplete).toBe("current-password");
+    expect(field.props.textContentType).toBe("password");
   });
 
   it("nothing sent on opening; an empty password → Digite a senha., no POST", async () => {
@@ -271,19 +279,6 @@ describe("Excluir conta: refusals (rules 2.5 and 11)", () => {
     expect(screen).toHavePathname("/login");
   });
 
-  it.each<[string, typeof DRIVER_SESSION, string, string]>([
-    ["driver, tracking", DRIVER_SESSION, "tracking", DRIVER_TRACKING],
-    ["shipper, paid", SHIPPER_SESSION, "paid", SHIPPER_PAID],
-  ])("409 %s → the text of the role and status; still in", async (_name, session, status, text) => {
-    const t = await openDeletion({ session });
-    t.http.script(DELETE, { status: 409, body: { code: "active_load", loadStatus: status } });
-    await typePassword();
-    await press();
-    expect(screen.getByRole("alert")).toHaveTextContent(text);
-    expect(t.store.getState().status).toBe("signedIn");
-    expect(screen).toHavePathname("/delete-account");
-  });
-
   it("429 with Retry-After 720: the wait, off, one POST; after the wait, on and the text gone", async () => {
     const t = await openDeletion();
     t.http.script(DELETE, {
@@ -325,6 +320,147 @@ describe("Excluir conta: refusals (rules 2.5 and 11)", () => {
     expect(screen.getByText("Confira a senha.")).toBeOnTheScreen();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+});
+
+describe("Excluir conta: saldo and crédito (AC-03.9)", () => {
+  it("AC-03.9 driver with saldo: warning, Ir para a carteira, checkbox off; the button enables only with the acceptance and sends it", async () => {
+    const VALUE = formatCents(2500);
+    const t = await openDeletion();
+    t.http.script(DELETE, balanceRefusal(2500), NO_CONTENT);
+    await typePassword();
+    await press();
+
+    expect(t.http.callsTo(DELETE)).toHaveLength(1);
+    expect(JSON.parse(t.http.callsTo(DELETE)[0]?.init.body ?? "")).toEqual({
+      password: PASSWORD,
+    });
+    expect(screen.getByText(`Você tem ${VALUE} de saldo`)).toBeOnTheScreen();
+    expect(
+      screen.getByText("Saque antes de excluir. Se excluir agora, você perde esse valor."),
+    ).toBeOnTheScreen();
+    expect(screen.getByText("Ir para a carteira")).toBeOnTheScreen();
+    const acceptance = checkbox(`Aceito perder ${VALUE} de saldo`);
+    expect(acceptance).not.toBeChecked();
+    expect(button()).toBeDisabled();
+
+    await fireEvent.press(button()); // disabled: no new POST
+    await flush();
+    expect(t.http.callsTo(DELETE)).toHaveLength(1);
+
+    await fireEvent.press(acceptance);
+    expect(checkbox(`Aceito perder ${VALUE} de saldo`)).toBeChecked();
+    expect(button()).toBeEnabled();
+
+    await fireEvent.press(button());
+    await flush();
+    const calls = t.http.callsTo(DELETE);
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(calls[1]?.init.body ?? "")).toEqual({
+      password: PASSWORD,
+      acknowledgeBalanceLoss: true,
+    });
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    expect(screen).toHavePathname("/login");
+  });
+
+  it("AC-03.9 a second refusal with another amount unchecks the box and shows the new amount", async () => {
+    const t = await openDeletion();
+    t.http.script(DELETE, balanceRefusal(2500), balanceRefusal(3000));
+    await typePassword();
+    await press();
+    await fireEvent.press(checkbox(`Aceito perder ${formatCents(2500)} de saldo`));
+    await fireEvent.press(button());
+    await flush();
+
+    expect(t.http.callsTo(DELETE)).toHaveLength(2);
+    expect(screen.getByText(`Você tem ${formatCents(3000)} de saldo`)).toBeOnTheScreen();
+    expect(checkbox(`Aceito perder ${formatCents(3000)} de saldo`)).not.toBeChecked();
+    expect(button()).toBeDisabled();
+  });
+
+  it("AC-03.9 driver with saldo: Ir para a carteira leads to /wallet", async () => {
+    const t = await openDeletion();
+    t.http.script(DELETE, balanceRefusal(2500));
+    await typePassword();
+    await press();
+
+    await fireEvent.press(screen.getByText("Ir para a carteira"));
+    await flush();
+    expect(screen).toHavePathname("/wallet");
+  });
+
+  it("AC-03.9 shipper with crédito: warning without Ir para a carteira; the button enables only with the acceptance and sends it", async () => {
+    const VALUE = formatCents(1500);
+    const t = await openDeletion({ session: SHIPPER_SESSION });
+    t.http.script(DELETE, balanceRefusal(1500), NO_CONTENT);
+    await typePassword();
+    await press();
+
+    expect(t.http.callsTo(DELETE)).toHaveLength(1);
+    expect(JSON.parse(t.http.callsTo(DELETE)[0]?.init.body ?? "")).toEqual({
+      password: PASSWORD,
+    });
+    expect(screen.getByText(`Você tem ${VALUE} de crédito`)).toBeOnTheScreen();
+    expect(
+      screen.getByText("Crédito não pode ser sacado. Se excluir a conta, você perde esse valor."),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText("Ir para a carteira")).toBeNull();
+    const acceptance = checkbox(`Aceito perder ${VALUE} de crédito`);
+    expect(acceptance).not.toBeChecked();
+    expect(button()).toBeDisabled();
+
+    await fireEvent.press(button()); // disabled: no new POST
+    await flush();
+    expect(t.http.callsTo(DELETE)).toHaveLength(1);
+
+    await fireEvent.press(acceptance);
+    expect(checkbox(`Aceito perder ${VALUE} de crédito`)).toBeChecked();
+    expect(button()).toBeEnabled();
+
+    await fireEvent.press(button());
+    await flush();
+    const calls = t.http.callsTo(DELETE);
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(calls[1]?.init.body ?? "")).toEqual({
+      password: PASSWORD,
+      acknowledgeBalanceLoss: true,
+    });
+    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    expect(screen).toHavePathname("/login");
+  });
+});
+
+describe("Excluir conta: active load blocks deletion (AC-03.9)", () => {
+  const BLOCKING: readonly [string, typeof DRIVER_SESSION, AccountDeletionBlockingStatus][] = [
+    ["driver, tracking", DRIVER_SESSION, "tracking"],
+    ["driver, linked", DRIVER_SESSION, "linked"],
+    ["shipper, awaiting_payment", SHIPPER_SESSION, "awaiting_payment"],
+    ["shipper, paid", SHIPPER_SESSION, "paid"],
+    ["shipper, linked", SHIPPER_SESSION, "linked"],
+    ["shipper, tracking", SHIPPER_SESSION, "tracking"],
+  ];
+
+  it.each(BLOCKING)(
+    "AC-03.9 409 active_load %s → Carga em andamento, the text of the situation, Ver cargas and still in",
+    async (_name, session, status) => {
+      const t = await openDeletion({ session });
+      t.http.script(DELETE, { status: 409, body: { code: "active_load", loadStatus: status } });
+      await typePassword();
+      await press();
+
+      expect(screen.getByText("Carga em andamento")).toBeOnTheScreen();
+      expect(screen.getByText(activeLoadMessage(session.user.role, status))).toBeOnTheScreen();
+      expect(screen.queryByText(/96 horas/)).toBeNull();
+      expect(screen.getByText("Ver cargas")).toBeOnTheScreen();
+      expect(t.store.getState().status).toBe("signedIn");
+      expect(screen).toHavePathname("/delete-account");
+      expect(t.http.callsTo(DELETE)).toHaveLength(1);
+
+      await fireEvent.press(screen.getByText("Ver cargas"));
+      await flush();
+      expect(screen).toHavePathname("/");
+    },
+  );
 });
 
 describe("Excluir conta: no answer (finding 1 of security-privacy)", () => {

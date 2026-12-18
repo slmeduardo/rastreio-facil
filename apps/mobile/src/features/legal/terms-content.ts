@@ -39,9 +39,15 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
     ],
   },
   {
+    title: "Seu nome",
+    paragraphs: [
+      "Guardamos o primeiro nome do motorista e o nome da empresa do embarcador. O embarcador vê só o primeiro nome de quem leva a carga dele.",
+    ],
+  },
+  {
     title: "Privacidade: o que coletamos",
     paragraphs: [
-      "Conta: e-mail, senha (guardada apenas como código irreversível), papel e o aceite destes termos.",
+      "Conta: nome, e-mail, senha (guardada apenas como código irreversível), papel e o aceite destes termos.",
       "Carga: endereços e coordenadas de coleta e entrega, situação, pagamentos e créditos.",
       "Rastreio (motorista): posição do GPS, precisão, horário e se a posição é simulada. Só depois de você tocar para iniciar e concordar, até o fim da carga, inclusive com a tela bloqueada. Sem internet, os pontos ficam no celular até o envio.",
       "Canhoto: a foto, o horário, o local em que foi tirada e se a posição é simulada.",
@@ -73,7 +79,7 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
     title: "Excluir a conta e pedir seus dados",
     paragraphs: [
       "Você pode excluir a conta no app ou no site. Uma carga ativa ou um saque em andamento precisam terminar antes. Crédito ou saldo que restar é perdido, e pedimos sua confirmação.",
-      "Na exclusão, o e-mail e a senha são apagados. Cargas, rastreio, canhoto e registros financeiros continuam guardados, ligados a um identificador sem seu e-mail. A chave Pix é apagada; o CPF só continua se já houve um saque pago.",
+      "Na exclusão, apagamos nome, e-mail e senha. Cargas, rastreio, canhoto e registros financeiros continuam guardados, ligados a um identificador sem seu e-mail. A chave Pix é apagada; o CPF só continua se já houve um saque pago.",
       "Ainda não há exportação pelo app. Peça uma cópia dos seus dados pelo contato acima [A CONFIRMAR].",
     ],
   },

@@ -1,14 +1,22 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import {
   CODE_ALPHABET,
   CURRENT_TRACKING_CONSENT_VERSION,
   type DriverActiveLoad,
+  type DriverLoadPreview,
+  distanceMeters,
   type Load,
   RULES,
 } from "@rastreio/shared";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadCodes, pixChargeReversals, pixCharges, shipperCreditEntries } from "../db/schema.js";
+import {
+  loadCodes,
+  loads,
+  pixChargeReversals,
+  pixCharges,
+  shipperCreditEntries,
+} from "../db/schema.js";
 import { findCreditBalanceMismatches } from "../payments/credit-reconciliation.js";
 import { ShipperCreditService } from "../payments/shipper-credit.service.js";
 import {
@@ -21,6 +29,7 @@ import {
 import { insertCreditEntry } from "../test/load-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
 import { DriverSwapService } from "./driver-swap.service.js";
+import { LoadClosingService } from "./load-closing.service.js";
 import { LoadPaymentsService } from "./load-payments.service.js";
 
 let testApp: TestApp;
@@ -45,11 +54,55 @@ function call(token: string, method: "GET" | "POST", url: string, payload?: obje
 }
 
 const link = (token: string, code: string) => call(token, "POST", "/driver/load", { code });
+const preview = (token: string, code: string) =>
+  call(token, "POST", "/driver/load/preview", { code });
 const cancel = (token: string, id: string) => call(token, "POST", `/loads/${id}/cancel`);
-const activeOf = async (token: string) =>
-  (await call(token, "GET", "/driver/load")).json<DriverActiveLoad>().load;
+const releaseDriver = (token: string, id: string) =>
+  call(token, "POST", `/loads/${id}/release-driver`);
+const driverLoad = async (token: string) =>
+  (await call(token, "GET", "/driver/load")).json<DriverActiveLoad>();
+const activeOf = async (token: string) => (await driverLoad(token)).load;
+const loadRow = async (id: string) =>
+  (await testApp.db.select().from(loads).where(eq(loads.id, id)))[0];
 const balance = (shipperId: string) =>
   testApp.app.get(ShipperCreditService).balance(testApp.db, shipperId);
+
+const randomCode = () =>
+  Array.from({ length: RULES.CODE_LENGTH }, () =>
+    CODE_ALPHABET.charAt(randomInt(CODE_ALPHABET.length)),
+  ).join("");
+
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString("base64");
+const receipt = (extra: object = {}) => ({
+  takenAt: new Date().toISOString(),
+  lat: -22.9,
+  lng: -43.2,
+  photoBase64: JPEG,
+  ...extra,
+});
+const deliver = (token: string, id: string, body: object = receipt()) =>
+  call(token, "POST", `/driver/loads/${id}/receipt`, body);
+const closeLoad = (token: string, id: string) => call(token, "POST", `/loads/${id}/close`);
+const syncComplete = (token: string, id: string) =>
+  call(token, "POST", `/driver/loads/${id}/sync-complete`);
+const interrupt = (token: string, id: string) =>
+  call(token, "POST", `/driver/loads/${id}/interrupt`);
+
+/** A tracked load of a new shipper and driver, started by the real route. */
+async function trackedLoad() {
+  const shipper = await newUser("shipper");
+  const driver = await newUser("driver");
+  const id = await insertLoad(testApp.db, {
+    shipperId: shipper.user.id,
+    driverId: driver.user.id,
+    status: "linked",
+  });
+  const started = await call(driver.token, "POST", `/driver/loads/${id}/tracking`, {
+    consentVersion: CURRENT_TRACKING_CONSENT_VERSION,
+  });
+  expect(started.statusCode).toBe(200);
+  return { shipper, driver, id };
+}
 
 /** A load paid in full with credit, by the real route, so the code is issued as in production. */
 async function paidLoad() {
@@ -132,6 +185,364 @@ describe("linking by code (rules 5.2 and 5.3)", () => {
 
     expectApiError(await link(driver.token, code), 429, "too_many_attempts");
     expect(await activeOf(driver.token)).toBeNull();
+  });
+});
+
+describe("previewing a load (AC-05.2)", () => {
+  it("AC-05.2 shows the load without linking it or spending the swap", async () => {
+    const { shipper, load, code } = await paidLoad();
+    const first = await newUser("driver");
+    const second = await newUser("driver");
+
+    const res = await preview(first.token, code.toLowerCase());
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.json<DriverLoadPreview>()).toEqual({
+      pickup: load.pickup,
+      dropoff: load.dropoff,
+      distanceMeters: Math.round(distanceMeters(load.pickup, load.dropoff)),
+      rewardCents: RULES.DRIVER_REWARD_CENTS,
+      name: null,
+    });
+    expect(await activeOf(first.token)).toBeNull();
+    expect(await loadRow(load.id)).toMatchObject({
+      status: "paid",
+      driverId: null,
+      driverSwaps: 0,
+    });
+    expect((await call(shipper.token, "GET", `/loads/${load.id}`)).json<Load>()).toMatchObject({
+      status: "paid",
+      code,
+    });
+
+    const linked = await link(second.token, code);
+
+    expect(linked.statusCode).toBe(200);
+    expect(linked.json<DriverActiveLoad>().load?.id).toBe(load.id);
+    expect(await loadRow(load.id)).toMatchObject({
+      status: "linked",
+      driverId: second.user.id,
+      driverSwaps: 0,
+    });
+  });
+
+  it("AC-05.2 refuses a wrong, used, revoked, expired or unpaid code with invalid_code", async () => {
+    const driver = await newUser("driver");
+
+    expectApiError(await preview(driver.token, "2".repeat(RULES.CODE_LENGTH)), 404, "invalid_code");
+
+    const used = await paidLoad();
+    const usedDriver = await newUser("driver");
+    expect((await link(usedDriver.token, used.code)).statusCode).toBe(200);
+    expectApiError(await preview(driver.token, used.code), 404, "invalid_code");
+
+    const revoked = await paidLoad();
+    const revokedDriver = await newUser("driver");
+    expect((await link(revokedDriver.token, revoked.code)).statusCode).toBe(200);
+    expect((await releaseDriver(revoked.shipper.token, revoked.load.id)).statusCode).toBe(200);
+    expectApiError(await preview(driver.token, revoked.code), 404, "invalid_code");
+
+    const expired = await paidLoad();
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(loadCodes)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(loadCodes.loadId, expired.load.id));
+    });
+    expectApiError(await preview(driver.token, expired.code), 404, "invalid_code");
+
+    const unpaidShipper = await newUser("shipper");
+    const unpaidId = await insertLoad(testApp.db, {
+      shipperId: unpaidShipper.user.id,
+      status: "awaiting_payment",
+    });
+    const unpaidCode = randomCode();
+    await testApp.db.insert(loadCodes).values({
+      loadId: unpaidId,
+      code: unpaidCode,
+      expiresAt: sql`now() + interval '1 day'`,
+    });
+    expectApiError(await preview(driver.token, unpaidCode), 404, "invalid_code");
+    expect(await activeOf(driver.token)).toBeNull();
+  });
+
+  it("AC-05.2 counts wrong previews toward the link attempt limit", async () => {
+    const { code } = await paidLoad();
+    const driver = await newUser("driver");
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      expectApiError(
+        await preview(driver.token, "2".repeat(RULES.CODE_LENGTH)),
+        404,
+        "invalid_code",
+      );
+    }
+
+    expectApiError(await preview(driver.token, code), 429, "too_many_attempts");
+    expectApiError(await link(driver.token, code), 429, "too_many_attempts");
+    expect(await activeOf(driver.token)).toBeNull();
+  });
+
+  it("AC-05.2 refuses a preview while the driver already has an active load", async () => {
+    const active = await paidLoad();
+    const other = await paidLoad();
+    const driver = await newUser("driver");
+    const second = await newUser("driver");
+    expect((await link(driver.token, active.code)).statusCode).toBe(200);
+
+    expectApiError(await preview(driver.token, other.code), 409, "driver_has_active_load");
+
+    expect(await loadRow(other.load.id)).toMatchObject({
+      status: "paid",
+      driverId: null,
+      driverSwaps: 0,
+    });
+    expect((await link(second.token, other.code)).statusCode).toBe(200);
+  });
+});
+
+describe("last result (AC-05.9)", () => {
+  const holdsRewardForAWeek = (lastResult: DriverActiveLoad["lastResult"]) => {
+    const availableAt = lastResult?.availableAt;
+    expect(availableAt).toBeDefined();
+    expect(lastResult?.endedAt).toBeDefined();
+    const heldFor = Date.parse(availableAt ?? "") - Date.parse(lastResult?.endedAt ?? "");
+    const week = RULES.REWARD_HOLD_HOURS * 3_600_000;
+    expect(heldFor).toBeGreaterThanOrEqual(week - 60_000);
+    expect(heldFor).toBeLessThanOrEqual(week + 60_000);
+  };
+
+  it("AC-05.9 reports a load completed by receipt with endedAt, availableAt and closedBy", async () => {
+    const { driver, id } = await trackedLoad();
+    const body = receipt();
+    expect((await deliver(driver.token, id, body)).statusCode).toBe(200);
+
+    const answer = await driverLoad(driver.token);
+
+    expect(answer.load).toBeNull();
+    expect(answer.lastResult).toMatchObject({
+      loadId: id,
+      outcome: "completed",
+      closedBy: "receipt",
+      rewardCents: RULES.DRIVER_REWARD_CENTS,
+      dropoffAddress: "Rua B, 2",
+    });
+    // The API takes the photo time, held to its own clock: a few ms may differ.
+    const drift = Date.parse(answer.lastResult?.endedAt ?? "") - Date.parse(body.takenAt);
+    expect(Math.abs(drift)).toBeLessThan(1_000);
+    holdsRewardForAWeek(answer.lastResult);
+  });
+
+  it("AC-05.9 reports a load completed by the shipper with closedBy shipper", async () => {
+    const { shipper, driver, id } = await trackedLoad();
+    expect((await closeLoad(shipper.token, id)).statusCode).toBe(200);
+    expect((await syncComplete(driver.token, id)).statusCode).toBe(200);
+    const closed = await loadRow(id);
+    expect(closed).toMatchObject({ status: "closed", outcome: "completed", closedBy: "shipper" });
+
+    const answer = await driverLoad(driver.token);
+
+    expect(answer.load).toBeNull();
+    expect(answer.lastResult).toMatchObject({
+      loadId: id,
+      outcome: "completed",
+      endedAt: closed?.closedAt?.toISOString(),
+      closedBy: "shipper",
+      rewardCents: RULES.DRIVER_REWARD_CENTS,
+      dropoffAddress: "Rua B, 2",
+    });
+    holdsRewardForAWeek(answer.lastResult);
+  });
+
+  it("AC-05.9 reports an unproven delivery with its end time and no reward", async () => {
+    const { driver, id } = await trackedLoad();
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(loads)
+        .set({ trackingStartedAt: sql`now() - interval '193 hours'` })
+        .where(eq(loads.id, id));
+    });
+    await testApp.app.get(LoadClosingService).closeUnproven();
+    const closed = await loadRow(id);
+    expect(closed).toMatchObject({ status: "closed", outcome: "unproven_delivery" });
+
+    const answer = await driverLoad(driver.token);
+
+    expect(answer.load).toBeNull();
+    expect(answer.lastResult).toEqual({
+      loadId: id,
+      outcome: "unproven_delivery",
+      endedAt: closed?.closedAt?.toISOString(),
+      rewardCents: 0,
+      dropoffAddress: "Rua B, 2",
+    });
+  });
+
+  it("AC-05.9 reports a low coverage load with its end time and no reward", async () => {
+    const { shipper, driver, id } = await trackedLoad();
+    expect((await closeLoad(shipper.token, id)).statusCode).toBe(200);
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(loads)
+        .set({
+          trackingStartedAt: sql`now() - interval '100 hours'`,
+          shipperClosedAt: sql`date_trunc('milliseconds', now() - interval '97 hours')`,
+        })
+        .where(eq(loads.id, id));
+    });
+    await testApp.app.get(LoadClosingService).decideOverdue();
+    const closed = await loadRow(id);
+    expect(closed).toMatchObject({ status: "closed", outcome: "low_coverage" });
+
+    const answer = await driverLoad(driver.token);
+
+    expect(answer.load).toBeNull();
+    expect(answer.lastResult).toEqual({
+      loadId: id,
+      outcome: "low_coverage",
+      endedAt: closed?.closedAt?.toISOString(),
+      rewardCents: 0,
+      dropoffAddress: "Rua B, 2",
+    });
+  });
+
+  it("AC-05.9 reports an interrupted trip with its end time and no reward", async () => {
+    const { driver, id } = await trackedLoad();
+    expect((await interrupt(driver.token, id)).statusCode).toBe(200);
+    const closed = await loadRow(id);
+
+    const answer = await driverLoad(driver.token);
+
+    expect(answer.load).toBeNull();
+    expect(answer.lastResult).toEqual({
+      loadId: id,
+      outcome: "interrupted",
+      endedAt: closed?.closedAt?.toISOString(),
+      rewardCents: 0,
+      dropoffAddress: "Rua B, 2",
+    });
+  });
+
+  it("AC-05.9 reports a driver released by the shipper with its end time and no reward", async () => {
+    const { shipper, load, code } = await paidLoad();
+    const driver = await newUser("driver");
+    expect((await link(driver.token, code)).statusCode).toBe(200);
+    expect((await releaseDriver(shipper.token, load.id)).statusCode).toBe(200);
+    const [revoked] = await testApp.db
+      .select()
+      .from(loadCodes)
+      .where(and(eq(loadCodes.loadId, load.id), eq(loadCodes.code, code)));
+
+    const answer = await driverLoad(driver.token);
+
+    expect(answer.load).toBeNull();
+    expect(answer.lastResult).toEqual({
+      loadId: load.id,
+      outcome: "released",
+      endedAt: revoked?.revokedAt?.toISOString(),
+      rewardCents: 0,
+      dropoffAddress: load.dropoff.address,
+    });
+  });
+
+  it("AC-05.9 reports a driver released by the linked deadline as released", async () => {
+    const { load, code } = await paidLoad();
+    const driver = await newUser("driver");
+    expect((await link(driver.token, code)).statusCode).toBe(200);
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update load_codes set used_at = now() - interval '8 days' where load_id = ${load.id}`,
+      );
+    });
+    await testApp.app.get(DriverSwapService).releaseIdle();
+    const [revoked] = await testApp.db
+      .select()
+      .from(loadCodes)
+      .where(and(eq(loadCodes.loadId, load.id), eq(loadCodes.code, code)));
+
+    const answer = await driverLoad(driver.token);
+
+    expect(answer.load).toBeNull();
+    expect(answer.lastResult).toEqual({
+      loadId: load.id,
+      outcome: "released",
+      endedAt: revoked?.revokedAt?.toISOString(),
+      rewardCents: 0,
+      dropoffAddress: load.dropoff.address,
+    });
+  });
+
+  it("AC-05.9 reports a load cancelled by the shipper while linked", async () => {
+    const { shipper, load, code } = await paidLoad();
+    const driver = await newUser("driver");
+    expect((await link(driver.token, code)).statusCode).toBe(200);
+    expect((await cancel(shipper.token, load.id)).statusCode).toBe(200);
+    const closed = await loadRow(load.id);
+
+    const answer = await driverLoad(driver.token);
+
+    expect(answer.load).toBeNull();
+    expect(answer.lastResult).toEqual({
+      loadId: load.id,
+      outcome: "cancelled",
+      endedAt: closed?.closedAt?.toISOString(),
+      rewardCents: 0,
+      dropoffAddress: load.dropoff.address,
+    });
+  });
+
+  it("AC-05.9 gives no last result for a load the driver withdrew from", async () => {
+    const { load, code } = await paidLoad();
+    const driver = await newUser("driver");
+    expect((await link(driver.token, code)).statusCode).toBe(200);
+
+    const withdrawn = await call(driver.token, "POST", `/driver/loads/${load.id}/withdraw`);
+
+    expect(withdrawn.statusCode).toBe(200);
+    expect(withdrawn.json<DriverActiveLoad>()).toEqual({ load: null });
+    expect(await driverLoad(driver.token)).toEqual({ load: null });
+  });
+
+  it("AC-05.9 reports the newest event, even after an older completed load", async () => {
+    const older = await trackedLoad();
+    expect((await deliver(older.driver.token, older.id)).statusCode).toBe(200);
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(loads)
+        .set({ closedAt: sql`now() - interval '2 hours'` })
+        .where(eq(loads.id, older.id));
+    });
+
+    const cancelled = await paidLoad();
+    expect((await link(older.driver.token, cancelled.code)).statusCode).toBe(200);
+    expect((await cancel(cancelled.shipper.token, cancelled.load.id)).statusCode).toBe(200);
+    expect((await driverLoad(older.driver.token)).lastResult).toMatchObject({
+      loadId: cancelled.load.id,
+      outcome: "cancelled",
+      rewardCents: 0,
+    });
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(loads)
+        .set({ closedAt: sql`now() - interval '30 minutes'` })
+        .where(eq(loads.id, cancelled.load.id));
+    });
+
+    const released = await paidLoad();
+    expect((await link(older.driver.token, released.code)).statusCode).toBe(200);
+    expect((await releaseDriver(released.shipper.token, released.load.id)).statusCode).toBe(200);
+    expect((await driverLoad(older.driver.token)).lastResult).toMatchObject({
+      loadId: released.load.id,
+      outcome: "released",
+      rewardCents: 0,
+    });
   });
 });
 

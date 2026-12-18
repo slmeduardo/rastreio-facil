@@ -7,7 +7,14 @@ import { useWindowDimensions } from "react-native";
 import type { SessionStore } from "@/features/auth/session-store";
 import { AppRoot } from "@/navigation/app-root";
 import { click, mount } from "@/test/render-dom";
-import { createTestStore, DRIVER_SESSION, SHIPPER_SESSION } from "@/test/render-with-auth";
+import {
+  createTestStore,
+  DRIVER_NAMED,
+  DRIVER_SESSION,
+  SHIPPER,
+  SHIPPER_NAMED,
+  SHIPPER_SESSION,
+} from "@/test/render-with-auth";
 import { colors } from "@/theme";
 
 // Project `web` (jsdom): renders the real routes with react-native-web and reads the DOM.
@@ -410,6 +417,86 @@ describe("AC-02.5 — narrow shipper and the driver have tabs, not the top menu"
     expect(tabNames()).toEqual(["Início", "Carteira", "Conta"]);
     expect(selectedTabName()).toBe("Início");
     expect(navigation()).toBeNull();
+    // The phone draws the driver's own Início header; the site keeps the shared one.
+    expect(document.body.textContent).toContain(`Você entrou como ${DRIVER_SESSION.user.email}`);
+  });
+});
+
+describe("AC-03.2 — the name in the shipper's wide header", () => {
+  beforeAll(() => {
+    (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
+      ResizeObserverStub;
+  });
+
+  beforeEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("AC-03.2 at 1280 px Início shows the company name and the full email under Cargas ativas", async () => {
+    const { store, http } = storeFor({ ...SHIPPER_SESSION, user: SHIPPER_NAMED });
+    scriptForPath(http, "/");
+    await openApp({ store, initialUrl: "/", width: 1280 });
+
+    await waitForHeading("Cargas ativas");
+    await waitFor(() => {
+      const text = headingWithText("Cargas ativas").parentElement?.textContent ?? "";
+      return text.includes("Transportes Alvorada") && text.includes(SHIPPER.email) ? true : null;
+    }, "the company name and the email as subtitle");
+    expect(headingWithText("Cargas ativas").parentElement?.textContent).not.toContain(
+      "Você entrou como",
+    );
+  });
+
+  it("AC-03.2 at 1280 px a driver with a name sees Olá, {name} and the full email on Início", async () => {
+    const { store, http } = storeFor({ ...DRIVER_SESSION, user: DRIVER_NAMED });
+    http.script(
+      "GET /driver/load",
+      { status: 200, body: { load: null } },
+      { status: 200, body: { load: null } },
+    );
+    await openApp({ store, initialUrl: "/", width: 1280 });
+
+    await waitForHeading("Início");
+    await waitFor(() => {
+      const text = headingWithText("Início").parentElement?.textContent ?? "";
+      return text.includes("Olá, Ricardo") && text.includes(DRIVER_SESSION.user.email)
+        ? true
+        : null;
+    }, "the driver greeting and the email as subtitle");
+    expect(headingWithText("Início").parentElement?.textContent).not.toContain("Você entrou como");
+  });
+
+  it("AC-03.2 at 1280 px Minha conta shows the company name under its title", async () => {
+    const { store, http } = storeFor({ ...SHIPPER_SESSION, user: SHIPPER_NAMED });
+    scriptForPath(http, "/account");
+    await openApp({ store, initialUrl: "/account", width: 1280 });
+
+    await waitForHeading("Minha conta");
+    await waitFor(
+      () =>
+        headingWithText("Minha conta").parentElement?.textContent?.includes("Transportes Alvorada")
+          ? true
+          : null,
+      "the company name as subtitle",
+    );
+    expect(headingWithText("Minha conta").parentElement?.textContent).not.toContain("Olá,");
+  });
+
+  it("AC-03.2 at 1280 px without a name Início shows Você entrou como {email}", async () => {
+    const { store, http } = storeFor(SHIPPER_SESSION);
+    scriptForPath(http, "/");
+    await openApp({ store, initialUrl: "/", width: 1280 });
+
+    await waitForHeading("Cargas ativas");
+    await waitFor(
+      () =>
+        headingWithText("Cargas ativas").parentElement?.textContent?.includes(
+          `Você entrou como ${SHIPPER.email}`,
+        )
+          ? true
+          : null,
+      "the email subtitle",
+    );
   });
 });
 
