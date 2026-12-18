@@ -113,6 +113,8 @@ export class LoadsService {
         ...(load.shipperClosedAt && { shipperClosedAt: load.shipperClosedAt.toISOString() }),
         ...(load.status === "closed" &&
           receiptTakenAt && { receiptTakenAt: receiptTakenAt.toISOString() }),
+        ...(load.status === "closed" &&
+          load.coveragePercent !== null && { coveragePercent: load.coveragePercent }),
         code: load.status === "paid" ? code : null,
         ...(load.status === "linked" && load.driverSwaps === 0 && { canReleaseDriver: true }),
         pix:

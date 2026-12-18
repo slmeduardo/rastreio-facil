@@ -87,6 +87,8 @@ export const loadSchema = z.object({
   shipperClosedAt: z.string().optional(),
   /** Present when the closed load has a delivery receipt to show. */
   receiptTakenAt: z.string().optional(),
+  /** Tracking coverage computed at closing (section 7), whole percent; informative only (ADR 0050). */
+  coveragePercent: z.int().min(0).max(100).optional(),
   /** The code for the driver (section 5.2): only while the load is paid and the code is valid. */
   code: z.string().nullable(),
   /** Present while the shipper may still release the linked driver (rule 5.6). */

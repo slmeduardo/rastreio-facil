@@ -132,6 +132,9 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
     });
     const closed = await row(id);
     expect(closed).toMatchObject({ closedBy: "receipt", coveragePercent: 100 });
+    // The shipper sees the coverage of the closed load, informative only (spec 04, ADR 0050).
+    const seen = (await call(shipper.token, "GET", `/loads/${id}`)).json<Load>();
+    expect(seen.coveragePercent).toBe(100);
     expect(closed?.closedAt?.getTime()).toBeLessThanOrEqual(Date.parse(body.takenAt));
     const [stored] = await receipts(id);
     const directory = process.env.RECEIPT_STORAGE_DIR ?? "";
