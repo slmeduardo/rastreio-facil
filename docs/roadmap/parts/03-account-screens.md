@@ -1,6 +1,6 @@
 # 03 — Telas de conta
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/account-ui`
 - **Regras:** 3 e 13 de [business-rules.md](../../product/business-rules.md)
 
@@ -233,3 +233,9 @@ Cada etapa termina com `pnpm check` verde (e `pnpm test:db` quando a API mudar) 
 - **2026-12-18, etapa 3:** em Minha conta o subtítulo é o nome, sem "Olá"; o "Olá, {nome}" fica no Início.
 - **2026-12-18, em aberto para o dono:** o nome pode ser trocado a qualquer momento, inclusive durante uma carga,
   sem histórico. A [0056](../../decisions/0056-editable-name.md) já prevê reabrir no antifraude (parte 09).
+- **2026-12-18, etapa 5:** a revisão no navegador achou links de texto e o "Mostrar senha" com 16 a 20 px de
+  altura, nome acima de 60 caracteres com a mensagem de nome vazio, erro de campo sem ligação ao campo na web e o
+  cartão de tipo de conta com borda de contraste 1,3:1. Os quatro foram corrigidos antes do PR.
+- **2026-12-18, entrega:** a `feat/shipper-ui` e a `feat/driver-ui` também criam uma migration `0028`. Quem for
+  para a `main` depois regenera a sua com `pnpm db:generate`. No banco de dev, a `0028` mais nova faz o drizzle
+  pular a mais antiga; as provas desta parte rodaram num banco só da branch.

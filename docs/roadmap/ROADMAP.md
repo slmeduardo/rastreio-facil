@@ -5,10 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte             | Entrega                                                                                                                                                                                    | Spec                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| 03 Telas de conta | Login, cadastro, senha, e-mail, Minha conta e excluir conta no padrão novo, com nome na conta                                                                                              | [03](parts/03-account-screens.md)                     |
-| 01 Design system  | A identidade do [DESIGN.md](../../DESIGN.md) em código: tokens, componentes base com todos os estados, galeria `/design-system` só em dev e a regra que barra cor e espaço fora dos tokens | em andamento na branch `feat/design-system`, sem spec |
+| Parte            | Entrega                                                                                                                                                                                    | Spec                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| 01 Design system | A identidade do [DESIGN.md](../../DESIGN.md) em código: tokens, componentes base com todos os estados, galeria `/design-system` só em dev e a regra que barra cor e espaço fora dos tokens | em andamento na branch `feat/design-system`, sem spec |
 
 ## Próximo
 
@@ -37,6 +36,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [03 Telas de conta](parts/03-account-screens.md)                                                              | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [02 Navegação e casca](parts/02-navigation.md)                                                                | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [00 Fundação do trabalho](parts/00-foundation.md)                                                             | 2026-12-17              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | MVP em desenvolvimento: contas, carga e Pix, código, rastreio, canhoto, carteira, rotinas, troca de motorista | 2026-12-04 a 2026-12-16 | [CHANGELOG](../../CHANGELOG.md), [planos antigos](../archive/README.md) |
