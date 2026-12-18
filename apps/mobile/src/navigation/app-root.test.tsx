@@ -374,6 +374,49 @@ describe("another tab (plan 0013)", () => {
   });
 });
 
+describe("AC-02.8 — links de e-mail com o cabeçalho novo", () => {
+  /** The screen title is the heading of the bar (terms has section headings too). */
+  function headerWithTitle(title: string) {
+    return screen.getByRole("header", { name: title });
+  }
+
+  const EMAIL_LINKS = [
+    { path: RESET_PASSWORD_PATH, title: "Nova senha" },
+    { path: VERIFY_EMAIL_PATH, title: "Confirmar e-mail" },
+  ] as const;
+
+  describe.each(EMAIL_LINKS)("$path", ({ path, title }) => {
+    it("AC-02.8 opened directly, signed in: header with the title and the exit", async () => {
+      const { store } = createTestStore({ session: DRIVER_SESSION });
+      await renderWithAuth(store, { initialUrl: path });
+      expect(screen).toHavePathname(path);
+      expect(headerWithTitle(title)).toBeOnTheScreen();
+      expect(screen.getByText(EXIT)).toBeOnTheScreen();
+    });
+
+    it("AC-02.8 opened directly, signed out: header with the title and the exit", async () => {
+      const { store } = createTestStore();
+      await renderWithAuth(store, { initialUrl: path });
+      expect(screen).toHavePathname(path);
+      expect(headerWithTitle(title)).toBeOnTheScreen();
+      expect(screen.getByText(EXIT)).toBeOnTheScreen();
+    });
+  });
+
+  it("AC-02.8 /terms from /account: header with Voltar, and Voltar returns to the account", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/account" });
+    expect(screen).toHavePathname("/account");
+    await fromOutside(async () => router.push("/terms"));
+    expect(screen).toHavePathname("/terms");
+    expect(headerWithTitle("Termos de uso")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
+    await flush();
+    expect(screen).toHavePathname("/account");
+    expect(screen.getByText("Termos de uso e privacidade")).toBeOnTheScreen();
+  });
+});
+
 describe("/verify-email (plan 0017)", () => {
   it("the route name is the shared path without the slash", () => {
     expect(`/${VERIFY_EMAIL_ROUTE}`).toBe(VERIFY_EMAIL_PATH);

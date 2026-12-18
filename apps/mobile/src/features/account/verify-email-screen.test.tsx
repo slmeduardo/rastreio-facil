@@ -96,7 +96,8 @@ describe("VerifyEmailScreen: no request without a tap (contract, item 4)", () =>
     await openVerify();
     const tree = JSON.stringify(screen.toJSON());
     expect(tree.indexOf(VERIFY_ONLY_IF_YOURS)).toBeGreaterThan(-1);
-    expect(tree.indexOf(VERIFY_ONLY_IF_YOURS)).toBeLessThan(tree.indexOf('"Confirmar e-mail"'));
+    // lastIndexOf: the first "Confirmar e-mail" is the screen title, in the bar above.
+    expect(tree.indexOf(VERIFY_ONLY_IF_YOURS)).toBeLessThan(tree.lastIndexOf('"Confirmar e-mail"'));
   });
 });
 

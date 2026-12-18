@@ -67,7 +67,7 @@ O dinheiro nunca conhece a carga: `loads → payments`, nunca o contrário.
 | `config/`            | URL da API                                            | nada                                                 |
 | `api/`               | Cliente tipado, rotas e mensagens de erro             | `config`                                             |
 | `components/`        | Peças visuais sem regra de negócio                    | `theme`                                              |
-| `navigation/`        | Raiz do app, guardas e pilha por conta                | `theme`, `features/auth`                             |
+| `navigation/`        | Raiz do app, guardas, pilha por conta e cabeçalho     | `components`, `theme`, `features/auth`               |
 | `links/`             | Token dos links de e-mail e telas de link             | `api`, `navigation`, `theme`                         |
 | `hooks/`             | Envio de formulário, consulta e espera                | `api`, `features/auth`                               |
 | `features/<domínio>` | Telas e lógica de um domínio                          | todas as pastas acima e as features da tabela abaixo |

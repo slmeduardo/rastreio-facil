@@ -8,6 +8,7 @@ import {
 import { useLayoutEffect, useState } from "react";
 import { useAuth } from "@/features/auth/auth-context";
 import { APP_GROUP, APP_HOME } from "./route-names";
+import { stackHeader } from "./stack-header";
 
 /** "(app)" at its home, with a new key and nothing to go back to. */
 const APP_AT_HOME: Omit<Route<string>, "key"> & { state: PartialState<NavigationState> } = {
@@ -41,5 +42,5 @@ export function AccountStack() {
   if (userId === null || userId !== shownFor) {
     return null; // never draws a route of the previous account for the new one
   }
-  return <Stack key={userId} />;
+  return <Stack key={userId} screenOptions={{ header: stackHeader }} />;
 }

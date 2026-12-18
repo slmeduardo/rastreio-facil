@@ -221,4 +221,9 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Decisões tomadas na execução
 
-Vazio até a parte começar.
+- **`navigation/` pode usar `components/`**, para desenhar o cabeçalho, as abas e o menu. A tabela de pastas mudou
+  em `eslint.config.mjs` e em [overview.md](../../architecture/overview.md).
+- **O título é o cabeçalho para o leitor de tela**, não a barra inteira: uma barra marcada como um só elemento
+  esconderia o botão de voltar do VoiceOver.
+- **Dois "Voltar" na tela da carga:** o do cabeçalho e o de desistir na confirmação de cancelar. O segundo muda de
+  nome nas partes 04 e 05, junto com o miolo dessas telas.

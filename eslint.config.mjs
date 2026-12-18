@@ -35,7 +35,7 @@ const MOBILE_IMPORTS = {
   config: [],
   api: ["config"],
   components: ["theme"],
-  navigation: ["theme", "features/auth"],
+  navigation: ["components", "theme", "features/auth"],
   links: ["api", "navigation", "theme"],
   hooks: ["api", "features/auth"],
   app: ["navigation", "features/*"],

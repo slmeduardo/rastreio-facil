@@ -117,7 +117,11 @@ describe("paid load", () => {
 
     await press("Cancelar carga");
     expect(http.callsTo(`POST /loads/${LOAD.id}/cancel`)).toHaveLength(0);
-    await press("Voltar");
+    // The last "Voltar" is the confirmation's; the first is the bar's (spec 02).
+    const confirmationBack = screen.getAllByRole("button", { name: "Voltar" }).at(-1);
+    if (confirmationBack === undefined) throw new Error("no Voltar button");
+    await fireEvent.press(confirmationBack);
+    await flush();
     expect(screen.queryByRole("button", { name: "Confirmar cancelamento" })).toBeNull();
     await press("Cancelar carga");
     await press("Confirmar cancelamento");

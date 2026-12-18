@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Icon } from "@/components/ui/icon";
 import {
   colors,
   continuousCorners,
@@ -32,7 +33,6 @@ export function AppBar({ title, subtitle, onBack, trailing, children }: AppBarPr
   const insets = useSafeAreaInsets();
   return (
     <View
-      accessibilityRole="header"
       style={{
         backgroundColor: colors.chrome,
         paddingTop: insets.top + spacing.sm,
@@ -63,11 +63,16 @@ export function AppBar({ title, subtitle, onBack, trailing, children }: AppBarPr
               opacity: pressed ? 0.75 : 1,
             })}
           >
-            <Text style={{ color: colors.onChrome, fontSize: 22, lineHeight: 24 }}>←</Text>
+            <Icon name="back" color={colors.onChrome} />
           </Pressable>
         ) : null}
         <View style={{ flex: 1, minHeight: TOUCH_TARGET - 8, justifyContent: "center" }}>
-          <Text style={[type.headline, { color: colors.onChrome }]} numberOfLines={1}>
+          {/* The heading is the title, not the bar: an accessible bar would hide its back button. */}
+          <Text
+            accessibilityRole="header"
+            style={[type.headline, { color: colors.onChrome }]}
+            numberOfLines={1}
+          >
             {title}
           </Text>
           {subtitle ? (
