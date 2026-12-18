@@ -1,6 +1,6 @@
 # 02 — Navegação e casca
 
-- **Status:** rascunho
+- **Status:** em execução
 - **Branch:** `feat/navigation`
 - **Regras:** 1 e 13 de [business-rules.md](../../product/business-rules.md)
 
@@ -21,6 +21,7 @@ Aprovadas pelo dono em 2026-12-17, sobre o modelo clicável.
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Barra de abas        | Própria, igual ao protótipo: grafite com marcador âmbar, no app e no site estreito ([0054](../../decisions/0054-own-tab-bar.md))                             |
 | Abas por baixo       | Abas sem visual do `expo-router/ui` (`Tabs`, `TabList`, `TabTrigger`, `TabSlot`), que já vêm no `expo-router`                                                |
+| Ícones               | Os do protótipo, desenhados com `react-native-svg`, a única dependência nova                                                                                 |
 | Cabeçalho            | O `AppBar` do design system em todas as telas, inclusive termos e links de e-mail. Relógio e bateria claros sobre o grafite                                  |
 | Motorista            | Abas Início, Carteira e Conta, em qualquer aparelho                                                                                                          |
 | Embarcador, largo    | A partir de 640 px: menu no topo com Cargas, Histórico, Nova carga e Conta, em toda tela logada, marcando a seção atual                                      |
@@ -212,12 +213,11 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Riscos e em aberto
 
-| Risco ou pergunta                                                                                                                         | Padrão se ninguém responder                                                                                                        |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Ícones.** O app não tem biblioteca de desenho vetorial. O modelo prometeu os ícones do protótipo sem dependência nova, e isso não fecha | Instalar `react-native-svg`, gratuita e suportada pelo Expo, que as partes 04 e 05 também vão usar. Alternativa: abas só com texto |
-| As abas mudam a parte que impede uma conta de ver telas de outra                                                                          | Os testes atuais continuam, ampliados para as abas; a etapa 2 passa pelo `security-reviewer`                                       |
-| A sensação das abas e do voltar no celular só se confere em aparelho                                                                      | Conferência no navegador e nos testes; o dono testa no iPhone e no Samsung antes do merge                                          |
-| A parte 07 anda em outra branch                                                                                                           | Não mexer em `features/tracking`                                                                                                   |
+| Risco ou pergunta                                                    | Padrão se ninguém responder                                                                  |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| As abas mudam a parte que impede uma conta de ver telas de outra     | Os testes atuais continuam, ampliados para as abas; a etapa 2 passa pelo `security-reviewer` |
+| A sensação das abas e do voltar no celular só se confere em aparelho | Conferência no navegador e nos testes; o dono testa no iPhone e no Samsung antes do merge    |
+| A parte 07 anda em outra branch                                      | Não mexer em `features/tracking`                                                             |
 
 ## Decisões tomadas na execução
 
