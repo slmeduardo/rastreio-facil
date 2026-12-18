@@ -44,6 +44,9 @@ const LOAD: Load = {
   live: null,
 };
 
+/** The pay button shows the Pix total (spec 04). */
+const PAY = "Pagar R$\u00a015,15 com Pix";
+
 async function press(name: string): Promise<void> {
   await fireEvent.press(screen.getByRole("button", { name }));
   await flush();
@@ -71,12 +74,12 @@ describe("new load", () => {
 
     await pick("Coleta", PICKUP.label);
     await pick("Entrega", DROPOFF.label);
-    expect(screen.getByText(/Total no Pix: R\$\s15,15/)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: PAY })).toBeOnTheScreen();
     expect(http.callsTo("POST /loads")).toHaveLength(0);
 
-    await press("Gerar Pix");
+    await press(PAY);
     expect(screen.getByRole("alert")).toHaveTextContent(CREATION_UNCONFIRMED);
-    await press("Gerar Pix");
+    await press(PAY);
 
     const bodies = http.callsTo("POST /loads").map((call) => JSON.parse(call.init.body ?? ""));
     expect(bodies).toHaveLength(2);
@@ -89,12 +92,19 @@ describe("new load", () => {
 describe("load screen", () => {
   it("shows the Pix and updates the situation by itself", async () => {
     const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    // The Pix counts down against the clock: it must still be valid when the screen opens.
+    const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    const pending: Load = { ...LOAD, pix: LOAD.pix && { ...LOAD.pix, expiresAt } };
     const paid: Load = { ...LOAD, status: "paid", paidAt: "2026-12-07T12:05:00.000Z" };
-    http.script(`GET /loads/${LOAD.id}`, { status: 200, body: LOAD }, { status: 200, body: paid });
+    http.script(
+      `GET /loads/${LOAD.id}`,
+      { status: 200, body: pending },
+      { status: 200, body: paid },
+    );
     await renderWithAuth(store, { initialUrl: `/loads/${LOAD.id}` });
     expect(screen.getByText("Aguardando pagamento")).toBeOnTheScreen();
     expect(screen.getByText("000201-fake-code")).toBeOnTheScreen();
-    expect(screen.getByText(/^Pague até /)).toBeOnTheScreen();
+    expect(screen.getByLabelText("QR Code do Pix")).toBeOnTheScreen();
 
     await advance(LOAD_POLL_MS);
     expect(screen.getByText("Paga")).toBeOnTheScreen();
@@ -195,7 +205,7 @@ describe("AC-02.7 — creating a load does not leave the form behind", () => {
 
     await pick("Coleta", PICKUP.label);
     await pick("Entrega", DROPOFF.label);
-    await press("Gerar Pix");
+    await press(PAY);
 
     expect(screen).toHavePathname(`/loads/${LOAD.id}`);
     // The header's Voltar comes before any confirmation's Voltar.

@@ -20,6 +20,7 @@ import { colors, type } from "@/theme";
 import { loadTitle } from "./load-name";
 import { LoadProgress } from "./load-progress";
 import { loadStatusLabel } from "./load-status";
+import { PixPayment } from "./pix-payment";
 import { ReceiptView } from "./receipt-view";
 
 export const LOAD_POLL_MS = 5_000;
@@ -33,14 +34,6 @@ const pollWhileChanging = (load: Load) => {
   }
   return ["paid", "linked", "tracking"].includes(load.status) ? LOAD_TRACKING_POLL_MS : null;
 };
-
-const formatDeadline = (iso: string) =>
-  new Date(iso).toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
 /** One load of the shipper: its situation and, while unpaid, the Pix (rule 4.2). */
 export function LoadScreen() {
@@ -282,27 +275,6 @@ function LoadCode({ code }: { code: string }) {
         busyLabel="Abrindo…"
         onPress={() => void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(message)}`)}
       />
-    </>
-  );
-}
-
-function PixPayment({ pix }: { pix: NonNullable<Load["pix"]> }) {
-  const code = pix.copyPasteCode;
-  const line = [type.body, { color: colors.label }];
-  if (code === null) {
-    return <Text style={line}>Gerando o Pix…</Text>;
-  }
-  return (
-    <>
-      <Text style={line}>
-        Total no Pix: {formatCents(pix.totalCents)} (inclui taxa de {formatCents(pix.feeCents)})
-      </Text>
-      <Text style={line}>Pague até {formatDeadline(pix.expiresAt)}</Text>
-      <Text style={line}>Pix copia e cola:</Text>
-      <Text selectable style={[type.footnote, { color: colors.label }]}>
-        {code}
-      </Text>
-      <CopyButton text={code} />
     </>
   );
 }

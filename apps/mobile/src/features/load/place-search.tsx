@@ -3,29 +3,35 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
-import { Card, cardStyle } from "@/components/card";
+import { Card } from "@/components/card";
 import { FormAlert } from "@/components/form-alert";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
+import { ListRow } from "@/components/ui/list-row";
 import { useAuth } from "@/features/auth/auth-context";
 import { useSubmit } from "@/hooks/use-submit";
 import { colors, spacing, type } from "@/theme";
+import { PlacePicker } from "./place-picker";
 
-/** One end of a load: type, search and pick a result; coordinates only come from the search. */
+/** One end of a load: search and pick a result; on the web the map can mark a point too. */
 export function PlaceSearch({
   label,
   selected,
   onSelect,
+  near = null,
 }: {
   label: "Coleta" | "Entrega";
   selected: Place | null;
   onSelect: (place: Place | null) => void;
+  near?: Place | null;
 }) {
   const { api, accountScope } = useAuth();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Place[] | null>(null);
+  const [picking, setPicking] = useState(false);
   const search = useSubmit<PlaceSearchResponse>();
   const lower = label.toLowerCase();
+  const web = process.env.EXPO_OS === "web";
 
   async function run(): Promise<void> {
     const q = query.trim();
@@ -56,6 +62,20 @@ export function PlaceSearch({
     );
   }
 
+  if (web && picking) {
+    return (
+      <PlacePicker
+        label={label}
+        initial={near}
+        onConfirm={(place) => {
+          setPicking(false);
+          onSelect(place);
+        }}
+        onCancel={() => setPicking(false)}
+      />
+    );
+  }
+
   return (
     <View style={{ gap: spacing.sm }}>
       <TextField
@@ -76,20 +96,36 @@ export function PlaceSearch({
         disabled={search.coolingDown}
         onPress={() => void run()}
       />
+      {web ? (
+        <SubmitButton
+          label="Marcar no mapa"
+          busyLabel="Abrindo…"
+          variant="secondary"
+          onPress={() => setPicking(true)}
+        />
+      ) : null}
       <FormAlert message={search.error === null ? null : messageForSignedInAction(search.error)} />
       {results?.length === 0 ? (
         <Text style={[type.body, { color: colors.secondaryLabel }]}>Nenhum endereço achado.</Text>
       ) : null}
-      {results?.map((place) => (
-        <Pressable
-          key={place.label}
-          accessibilityRole="button"
-          onPress={() => onSelect(place)}
-          style={[cardStyle, { minHeight: 48, justifyContent: "center" }]}
-        >
-          <Text style={[type.body, { color: colors.tint }]}>{place.label}</Text>
-        </Pressable>
-      ))}
+      {results !== null && results.length > 0 ? (
+        <Card padded={false}>
+          {results.map((place, index) => {
+            const separator = place.label.indexOf(" - ");
+            const title = separator === -1 ? place.label : place.label.slice(0, separator);
+            const detail = separator === -1 ? undefined : place.label.slice(separator + 3);
+            return (
+              <ListRow
+                key={place.label}
+                title={title}
+                detail={detail}
+                divided={index > 0}
+                onPress={() => onSelect(place)}
+              />
+            );
+          })}
+        </Card>
+      ) : null}
     </View>
   );
 }

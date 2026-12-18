@@ -12,7 +12,9 @@ import {
   loadQuoteSchema,
   loadReceiptSchema,
   loadSchema,
+  type PlaceReverseResponse,
   type PlaceSearchResponse,
+  placeReverseResponseSchema,
   placeSearchResponseSchema,
   type ReceiptRequest,
   type SendPointsResponse,
@@ -34,6 +36,19 @@ export function searchPlaces(
     method: "GET",
     path: `/places/search?q=${encodeURIComponent(query)}`,
     response: placeSearchResponseSchema,
+    ...inScope(scope),
+  });
+}
+
+export function reversePlace(
+  api: ApiClient,
+  scope: RequestScope,
+  position: { lat: number; lng: number },
+): Promise<ApiResult<PlaceReverseResponse>> {
+  return api.request({
+    method: "GET",
+    path: `/places/reverse?lat=${position.lat}&lng=${position.lng}`,
+    response: placeReverseResponseSchema,
     ...inScope(scope),
   });
 }
