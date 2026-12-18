@@ -244,14 +244,26 @@ Cada etapa termina com `pnpm check` verde e um commit. Código pelo OpenCode, re
 
 ## Riscos e em aberto
 
-| Risco ou pergunta                                                 | Padrão se ninguém responder                                              |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Partes 03, 04 e 05 andam juntas e todas mexem em `shared/load.ts` | Mudanças só aditivas; quem entra depois faz rebase                       |
-| A parte 14 pode mudar `lastResult` de novo                        | Ela só remove `low_coverage`; a tela já trata a ausência                 |
-| A prévia abre uma porta para adivinhar códigos                    | Mesmo limite de tentativas do vínculo, testado                           |
-| Parte 07 mexe em `features/tracking`                              | Aqui só se move a tela para `features/driver`; a lógica fica             |
-| Câmera, abas e permissão só se conferem em aparelho               | Testes e navegador; o dono confere no iPhone e no Samsung antes do merge |
+| Risco ou pergunta                                                                                                                 | Padrão se ninguém responder                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Partes 03, 04 e 05 andam juntas e todas mexem em `shared/load.ts`                                                                 | Mudanças só aditivas; quem entra depois faz rebase                                    |
+| A parte 14 pode mudar `lastResult` de novo                                                                                        | Ela só remove `low_coverage`; a tela já trata a ausência                              |
+| A prévia abre uma porta para adivinhar códigos                                                                                    | Mesmo limite de tentativas do vínculo, testado                                        |
+| Parte 07 mexe em `features/tracking`                                                                                              | Aqui só se move a tela para `features/driver`; a lógica fica                          |
+| Câmera, abas e permissão só se conferem em aparelho                                                                               | Testes e navegador; o dono confere no iPhone e no Samsung antes do merge              |
+| Interromper com o canhoto ainda na fila do celular tira o prêmio de uma entrega real                                              | A tela não oferece "Interromper" enquanto houver canhoto na fila (etapa 3, com teste) |
+| O embarcador ainda não vê que a viagem foi interrompida (0053)                                                                    | A API guarda `interrupted_at`; mostrar no site fica com a parte 04 ou a 14            |
+| O resultado `released` mostra o endereço atual da carga; com a correção de endereços da parte 06, o motorista antigo veria o novo | A parte 06 congela ou omite o endereço desse resultado                                |
 
 ## Decisões tomadas na execução
 
-Vazio até a parte começar.
+- **A prévia é `POST /driver/load/preview`**, não `GET`: o código não vai para a URL nem para logs.
+- **Quem revogou o código** fica em `load_codes.revoked_at` e `revoked_by` (`shipper`, `driver`, `idle`), para o
+  resultado `released`; desistir (`driver`) não gera resultado. Códigos revogados antes da migration não aparecem.
+- **O prazo da carga vinculada (`idle`) também é `released`**: a tela usa um texto neutro, "Você saiu desta carga",
+  em vez de dizer que o embarcador trocou de motorista.
+- **A migration 0028 foi corrigida antes de publicar** (imutabilidade das colunas novas e índice em
+  `load_codes.used_by`), por pedido da revisão. As partes 03 e 04 também criaram uma 0028: quem entrar depois
+  renumera no rebase.
+- **A entrega não comprovada não lança dinheiro**: só a carga `completed` credita o motorista (gatilho da 0022);
+  a interrupção só fecha a carga.

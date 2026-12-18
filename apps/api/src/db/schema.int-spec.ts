@@ -867,6 +867,18 @@ describe("load transitions", () => {
     });
   });
 
+  it("rejects interrupted_at on a load already closed by the deadline (loads_interrupted_immutable)", async () => {
+    await inRollback(async (tx) => {
+      const id = await insertLoad(tx, {
+        ...validLoad("closed"),
+        outcome: "unproven_delivery",
+      });
+      await expectViolation(tx, "loads_interrupted_immutable", (sp) =>
+        updateLoad(sp, id, { interruptedAt: CLOSED_AT }),
+      );
+    });
+  });
+
   it("allows anonymizing addresses and coordinates after closing", async () => {
     await inRollback(async (tx) => {
       const id = await insertLoad(tx, validLoad("closed"));
@@ -992,6 +1004,26 @@ describe("load codes", () => {
       );
     });
   });
+
+  it.each<[string, Partial<LoadCode>]>([
+    ["revoked_by", { revokedBy: "shipper" }],
+    ["revoked_at", { revokedAt: new Date("2026-01-02T11:00:00Z") }],
+  ])(
+    "rejects rewriting %s of a revoked code (load_codes_revoked_immutable)",
+    async (_label, changes) => {
+      await inRollback(async (tx) => {
+        const loadId = await insertLoad(tx, validLoad("paid"));
+        const [code] = await tx
+          .insert(schema.loadCodes)
+          .values(loadCode(loadId, { status: "revoked", revokedAt: USED_AT, revokedBy: "driver" }))
+          .returning({ id: schema.loadCodes.id });
+        if (!code) throw new Error("insert returned no row");
+        await expectViolation(tx, "load_codes_revoked_immutable", (sp) =>
+          sp.update(schema.loadCodes).set(changes).where(eq(schema.loadCodes.id, code.id)),
+        );
+      });
+    },
+  );
 });
 
 describe("tracking points", () => {

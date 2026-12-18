@@ -338,6 +338,21 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
 });
 
 describe("interrupting a trip (AC-05.7)", () => {
+  async function expectSingleOutcome(id: string) {
+    const closed = await row(id);
+    expect(closed?.status).toBe("closed");
+    expect(["completed", "unproven_delivery"]).toContain(closed?.outcome);
+    const rewardRows = await rewards(id);
+    expect(rewardRows.length).toBeLessThanOrEqual(1);
+    if (closed?.outcome === "completed") {
+      expect(closed.interruptedAt).toBeNull();
+      expect(rewardRows).toHaveLength(1);
+    } else {
+      expect(closed?.interruptedAt).not.toBeNull();
+      expect(rewardRows).toHaveLength(0);
+    }
+  }
+
   it("AC-05.7 ends a tracked load at once as unproven, keeps the price and frees the driver", async () => {
     const { driver, id } = await trackedLoad();
 
@@ -433,5 +448,28 @@ describe("interrupting a trip (AC-05.7)", () => {
       outcome: null,
       interruptedAt: null,
     });
+  });
+
+  it("AC-05.7 leaves one outcome when the interrupt races the receipt", async () => {
+    const { driver, id } = await trackedLoad();
+
+    await Promise.all([interrupt(driver.token, id), deliver(driver.token, id)]);
+
+    await expectSingleOutcome(id);
+  });
+
+  it("AC-05.7 leaves one outcome when the interrupt races the shipper's close and sync", async () => {
+    const { shipper, driver, id } = await trackedLoad();
+    const sync = () => call(driver.token, "POST", `/driver/loads/${id}/sync-complete`);
+
+    await Promise.all([
+      interrupt(driver.token, id),
+      (async () => {
+        await close(shipper.token, id);
+        await sync();
+      })(),
+    ]);
+
+    await expectSingleOutcome(id);
   });
 });

@@ -31,8 +31,8 @@ import {
  * `pix_charge_reversals` in drizzle/0013_pix_webhook_guards.sql; the driver link guards in drizzle/0015_load_code_guards.sql
  * and 0016_load_code_guards_swap.sql; the tracking consent guard in drizzle/0018_tracking_consent_guard.sql; the closing and receipt guards in
  * drizzle/0020_load_closing_guards.sql; the wallet guards (ledger, withdrawals, payout profiles) in
- * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql,
- * with the driver interrupt exception in drizzle/0028_driver_trip_end.sql.
+ * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql;
+ * the driver trip end guards in drizzle/0028_driver_trip_end.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -373,7 +373,7 @@ export const loads = pgTable(
 );
 
 const LOAD_CODE_STATUSES = ["active", "used", "revoked", "expired"] as const;
-/** Who revoked a load code: the shipper, the driver (swap or interrupt) or the idle-deadline job (section 5.6). */
+/** Who revoked a load code: the shipper, the driver (on a swap) or the idle-deadline job (section 5.6). */
 export const LOAD_CODE_REVOKERS = ["shipper", "driver", "idle"] as const;
 
 /**
@@ -423,6 +423,8 @@ export const loadCodes = pgTable(
     ),
     uniqueIndex("load_codes_code_unique").on(t.code),
     uniqueIndex("load_codes_one_active_per_load").on(t.loadId).where(sql`${t.status} = 'active'`),
+    // A driver's last result without an active load looks up their revoked codes.
+    index("load_codes_driver_revoked_idx").on(t.usedBy).where(sql`${t.status} = 'revoked'`),
   ],
 );
 
