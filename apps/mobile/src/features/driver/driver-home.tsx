@@ -46,7 +46,7 @@ type CodeAction = Submit<DriverLoadPreview | DriverActiveLoad>;
 /** The driver's Início: active load, preview of a code, or the code field, wallet and last result. */
 export function DriverHome() {
   const { state } = useAuth();
-  const { data, error, reload } = useApiQuery(loadApi.getDriverLoad, pollWhileTracking);
+  const { data, error, reload, replace } = useApiQuery(loadApi.getDriverLoad, pollWhileTracking);
   const wallet = useApiQuery(walletApi.getWallet);
   const tracking = useTrackingSync(data);
   const [code, setCode] = useState("");
@@ -73,11 +73,17 @@ export function DriverHome() {
       />
     );
   }
-  if (data?.load) {
+  if (data !== null && data.load !== null) {
+    const current = data;
+    const activeLoad = data.load;
     return (
       <ActiveLoad
-        load={data.load}
+        load={activeLoad}
         reload={reload}
+        onStarted={(load) => {
+          replace({ ...current, load });
+          reload();
+        }}
         trackingState={tracking.state}
         onTrackingRecheck={tracking.recheck}
       />

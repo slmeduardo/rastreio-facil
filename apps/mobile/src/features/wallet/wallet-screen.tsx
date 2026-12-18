@@ -1,6 +1,6 @@
 import { formatCents, RULES, type Wallet, type WalletEntry } from "@rastreio/shared";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as walletApi from "@/api/wallet-api";
@@ -58,14 +58,14 @@ function nextRelease(entries: WalletEntry[]): string | null {
 
 /** The driver wallet (rules 4.4 and 4.5): balance, withdrawal, Pix key and history. */
 export function WalletScreen() {
-  const { data, error, reload } = useApiQuery(walletApi.getWallet);
+  const { data, error, reload, replace } = useApiQuery(walletApi.getWallet);
   const [editingKey, setEditingKey] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
 
   return (
     <ContentPage title={TITLE}>
       {data === null && error === null ? <Loading /> : null}
-      {data === null && error !== null ? (
+      {error !== null ? (
         <View style={{ gap: spacing.md }}>
           <Notice message={messageForSignedInAction(error)} tone="error" />
           <Button label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
@@ -75,6 +75,7 @@ export function WalletScreen() {
         <WalletContent
           wallet={data}
           reload={reload}
+          replaceWallet={replace}
           editingKey={editingKey}
           onEditKey={setEditingKey}
           withdrawOpen={withdrawOpen}
@@ -88,6 +89,7 @@ export function WalletScreen() {
 function WalletContent({
   wallet,
   reload,
+  replaceWallet,
   editingKey,
   onEditKey,
   withdrawOpen,
@@ -95,6 +97,7 @@ function WalletContent({
 }: {
   wallet: Wallet;
   reload(): void;
+  replaceWallet(wallet: Wallet): void;
   editingKey: boolean;
   onEditKey(editing: boolean): void;
   withdrawOpen: boolean;
@@ -122,6 +125,13 @@ function WalletContent({
   } else if (wallet.availableCents < RULES.MIN_WITHDRAWAL_CENTS) {
     blocker = { message: `Saque mínimo de ${formatCents(RULES.MIN_WITHDRAWAL_CENTS)}.` };
   }
+
+  const blocked = blocker !== null;
+  useEffect(() => {
+    if (blocked && withdrawOpen) {
+      onWithdrawOpen(false);
+    }
+  }, [blocked, withdrawOpen, onWithdrawOpen]);
 
   const lastWithdrawal = wallet.history.find(
     (entry) => entry.kind === "withdrawal" && entry.withdrawal !== null,
@@ -222,7 +232,13 @@ function WalletContent({
         visible={withdrawOpen && blocker === null}
         wallet={wallet}
         onClose={() => onWithdrawOpen(false)}
-        onDone={reload}
+        onDone={(next) => {
+          if (next === undefined) {
+            reload();
+            return;
+          }
+          replaceWallet(next);
+        }}
       />
     </>
   );

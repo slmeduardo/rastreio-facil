@@ -1,5 +1,6 @@
 import { type DriverActiveLoad, type DriverLoadPreview, formatCents } from "@rastreio/shared";
-import { useEffect, useRef } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef } from "react";
 import { BackHandler, View } from "react-native";
 import type { ClientError } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -101,15 +102,17 @@ export function LoadPreview({
     cancel.current = onCancel;
   });
 
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (!busy.current) {
-        cancel.current();
-      }
-      return true;
-    });
-    return () => subscription.remove();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (!busy.current) {
+          cancel.current();
+        }
+        return true;
+      });
+      return () => subscription.remove();
+    }, []),
+  );
 
   async function take(): Promise<void> {
     const scope = accountScope();

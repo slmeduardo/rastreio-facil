@@ -123,6 +123,34 @@ describe("AC-05.10 — Saque de R$ 7", () => {
     expect(second).toEqual(first);
   });
 
+  it("AC-05.10 409 quote_changed reloads the wallet and shows the new amounts in the open dialog", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script(
+      "GET /driver/wallet",
+      ok(WALLET),
+      ok({ ...WALLET, availableCents: 900, feeCents: 20 }),
+    );
+    http.script("POST /driver/wallet/withdrawals", {
+      status: 409,
+      body: { code: "quote_changed" },
+    });
+    await renderWithAuth(store, { initialUrl: "/wallet" });
+    await flush();
+
+    await fireEvent.press(screen.getByRole("button", { name: /^Sacar R\$\s7,00 por Pix$/ }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Confirmar saque" }));
+    await flush();
+    await flush();
+
+    expect(http.callsTo("GET /driver/wallet")).toHaveLength(2);
+    expect(
+      screen.getByText("O valor mudou. Confira o novo total antes de continuar."),
+    ).toBeOnTheScreen();
+    expect(screen.getByText(/^Sacar R\$\s9,00\?$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^R\$\s8,80$/)).toBeOnTheScreen();
+  });
+
   it("AC-05.10 below the R$ 7 minimum explains the minimum and hides the Sacar button", async () => {
     await openWallet({ ...WALLET, availableCents: 600, feeCents: 15 });
 

@@ -5,8 +5,9 @@ import {
   Map as MapLibreMap,
   Marker,
 } from "@maplibre/maplibre-react-native";
+import { useFocusEffect } from "expo-router";
 import type { Feature, LineString } from "geojson";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { MAP_STYLE_URL } from "@/components/ui/map-style";
 import { colors, spacing } from "@/theme";
@@ -18,6 +19,11 @@ export type { DriverMapProps } from "./route-strip";
 export function DriverMap({ pickup, dropoff, truck, path = [], testID }: DriverMapProps) {
   const { height } = useWindowDimensions();
   const [failed, setFailed] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setFailed(false);
+    }, []),
+  );
   const points = [
     pickup,
     dropoff,

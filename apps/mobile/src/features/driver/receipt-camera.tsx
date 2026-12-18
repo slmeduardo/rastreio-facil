@@ -1,11 +1,10 @@
-import type { DriverLoad } from "@rastreio/shared";
 import { CameraView } from "expo-camera";
 import { useEffect } from "react";
 import { BackHandler, Linking, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
-import { type ReceiptFlow, useReceipt } from "@/features/tracking/receipt-flow";
+import type { ReceiptFlow } from "@/features/tracking/receipt-flow";
 import { colors, radius, spacing, type } from "@/theme";
 import { clockTime } from "./date-format";
 
@@ -18,24 +17,10 @@ export function receiptTime(takenAt: string): string {
 
 const line = [type.body, { color: colors.label }];
 
-export type ReceiptCameraProps =
-  | { flow: ReceiptFlow; load?: never; onSent?: never }
-  | { load: DriverLoad; onSent(): void; flow?: never };
+export type ReceiptCameraProps = { flow: ReceiptFlow };
 
 /** Native only: the delivery receipt camera and its states (section 6.4). */
-export function ReceiptCamera(props: ReceiptCameraProps) {
-  if (props.flow !== undefined) {
-    return <ReceiptCameraFlow flow={props.flow} />;
-  }
-  return <ReceiptCameraForLoad load={props.load} onSent={props.onSent} />;
-}
-
-function ReceiptCameraForLoad({ load, onSent }: { load: DriverLoad; onSent(): void }) {
-  const flow = useReceipt(load, onSent);
-  return <ReceiptCameraFlow flow={flow} />;
-}
-
-function ReceiptCameraFlow({ flow }: { flow: ReceiptFlow }) {
+export function ReceiptCamera({ flow }: ReceiptCameraProps) {
   if (flow.cameraOpen) {
     return <CameraScreen flow={flow} />;
   }

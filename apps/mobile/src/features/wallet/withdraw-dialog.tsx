@@ -1,5 +1,5 @@
 import { formatCents, type Wallet } from "@rastreio/shared";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as walletApi from "@/api/wallet-api";
@@ -30,7 +30,8 @@ export function WithdrawDialog({
   visible: boolean;
   wallet: Wallet;
   onClose(): void;
-  onDone(): void;
+  /** Passes the wallet returned by the POST; without it, the caller reloads the wallet. */
+  onDone(wallet?: Wallet): void;
 }) {
   const { api, accountScope } = useAuth();
   const submit = useSubmit<Wallet>();
@@ -38,6 +39,14 @@ export function WithdrawDialog({
   const requestId = useRef<string | null>(null);
   const amountCents = wallet.availableCents;
   const payout = wallet.payout;
+  const lastAmount = useRef(amountCents);
+
+  useEffect(() => {
+    if (lastAmount.current !== amountCents) {
+      lastAmount.current = amountCents;
+      requestId.current = null;
+    }
+  }, [amountCents]);
 
   async function send(): Promise<void> {
     if (submit.busy || submit.coolingDown) {
@@ -56,11 +65,12 @@ export function WithdrawDialog({
     if (result.ok) {
       requestId.current = null;
       onClose();
-      onDone();
+      onDone(result.data);
       return;
     }
     if (result.error.kind === "api" && result.error.status < 500) {
       requestId.current = null;
+      onDone();
     }
   }
 
@@ -77,7 +87,8 @@ export function WithdrawDialog({
       message={message}
       confirmLabel="Confirmar saque"
       busyLabel={submit.busy ? "Enviando…" : undefined}
-      busy={submit.busy || submit.coolingDown}
+      busy={submit.busy}
+      confirmDisabled={submit.coolingDown}
       onConfirm={() => void send()}
       onCancel={onClose}
     >

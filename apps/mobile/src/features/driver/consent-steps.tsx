@@ -1,5 +1,6 @@
 import type { DriverLoad } from "@rastreio/shared";
-import { useEffect, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Linking, ScrollView, Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import { AppBar } from "@/components/ui/app-bar";
@@ -21,7 +22,7 @@ const ALL_TIME_TEXT =
 
 export type ConsentStepsProps = {
   load: DriverLoad;
-  onStarted(): void;
+  onStarted(load: DriverLoad | null): void;
   onCancel(): void;
 };
 
@@ -34,24 +35,27 @@ export function ConsentSteps({ load, onStarted, onCancel }: ConsentStepsProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const hardwareBack = useRef<() => void>(() => undefined);
+  const starting = useRef(false);
 
   async function start(fromDenied = false): Promise<void> {
-    if (busy) {
+    if (starting.current) {
       return;
     }
     const scope = accountScope();
     if (scope === null) {
       return;
     }
+    starting.current = true;
     setBusy(true);
     setProblem(null);
     if (!fromDenied) {
       setStep(3);
     }
     const result = await startTracking(api, scope, load.id);
+    starting.current = false;
     setBusy(false);
     if (result.kind === "started") {
-      onStarted();
+      onStarted(result.load ?? null);
       return;
     }
     if (result.kind === "permission") {
@@ -102,13 +106,15 @@ export function ConsentSteps({ load, onStarted, onCancel }: ConsentStepsProps) {
     hardwareBack.current = goBack;
   });
 
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      hardwareBack.current();
-      return true;
-    });
-    return () => subscription.remove();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        hardwareBack.current();
+        return true;
+      });
+      return () => subscription.remove();
+    }, []),
+  );
 
   const line = [type.body, { color: colors.label }];
 

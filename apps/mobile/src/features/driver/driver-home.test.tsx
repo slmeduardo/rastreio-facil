@@ -192,4 +192,43 @@ describe("AC-05.2 — Carga vinculada e desistir", () => {
 
     expect(http.callsTo(WITHDRAW)).toHaveLength(1);
   });
+
+  it("AC-05.2 shows a failure to give up the load inside the dialog and clears it on Voltar", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", ok(LINKED));
+    http.script("GET /driver/wallet", ok(WALLET));
+    http.script(WITHDRAW, "network");
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    await fireEvent.press(screen.getByRole("button", { name: "Desistir da carga" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Confirmar desistência" }));
+    await flush();
+
+    const error = screen.getByText(
+      "Não foi possível falar com o servidor. Confira a internet e tente de novo.",
+    );
+    expect(error).toBeOnTheScreen();
+    let node = error.parent;
+    let inDialog = false;
+    while (node !== null) {
+      if (node.props.accessibilityViewIsModal === true) {
+        inDialog = true;
+        break;
+      }
+      node = node.parent;
+    }
+    expect(inDialog).toBe(true);
+    expect(screen.getByText("Desistir da carga?")).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Voltar" }));
+    await flush();
+
+    expect(screen.queryByText("Desistir da carga?")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Não foi possível falar com o servidor. Confira a internet e tente de novo.",
+      ),
+    ).toBeNull();
+  });
 });

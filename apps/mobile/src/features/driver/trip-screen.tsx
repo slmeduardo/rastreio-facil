@@ -13,12 +13,14 @@ import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
 import { currentPosition } from "@/features/tracking/location-updates";
 import { useReceipt } from "@/features/tracking/receipt-flow";
-import type { DeviceTracking } from "@/features/tracking/tracking-control";
+import type { TrackingState } from "@/features/tracking/tracking-control";
 import { trackingStore } from "@/features/tracking/tracking-store";
 import { PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
+import { endTracking } from "@/features/tracking/upload-queue";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
+import { ConsentSteps } from "./consent-steps";
 import { ReceiptCamera } from "./receipt-camera";
 import { tripNumbers } from "./trip-numbers";
 
@@ -28,7 +30,7 @@ const INTERRUPT_MESSAGE =
 
 export type TripScreenProps = {
   load: DriverLoad;
-  trackingState: DeviceTracking;
+  trackingState: TrackingState;
   onRecheck(): void;
   reload(): void;
 };
@@ -43,6 +45,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
   const [queued, setQueued] = useState(0);
   const [hasReceipt, setHasReceipt] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [consenting, setConsenting] = useState(false);
   const interrupting = useSubmit<DriverActiveLoad>();
   const receipt = useReceipt(load, reload);
 
@@ -51,12 +54,12 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
     let active = true;
     async function read(): Promise<void> {
       try {
-        const current = await currentPosition();
+        const stored = await trackingStore.getReceipt();
         if (active) {
-          setPosition({ lat: current.lat, lng: current.lng, at: new Date().toISOString() });
+          setHasReceipt(stored !== null);
         }
       } catch {
-        // Keep the last position.
+        // Keep the last receipt state.
       }
       try {
         const total = await trackingStore.count();
@@ -67,12 +70,12 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
         // Keep the last count.
       }
       try {
-        const receipt = await trackingStore.getReceipt();
+        const current = await currentPosition();
         if (active) {
-          setHasReceipt(receipt !== null);
+          setPosition({ lat: current.lat, lng: current.lng, at: new Date().toISOString() });
         }
       } catch {
-        // Keep the last receipt state.
+        // Keep the last position.
       }
     }
     void read();
@@ -87,8 +90,8 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
 
   async function openInterrupt(): Promise<void> {
     try {
-      const receipt = await trackingStore.getReceipt();
-      if (receipt !== null) {
+      const stored = await trackingStore.getReceipt();
+      if (stored !== null) {
         setHasReceipt(true);
         return;
       }
@@ -100,6 +103,17 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
   }
 
   async function interrupt(): Promise<void> {
+    try {
+      const stored = await trackingStore.getReceipt();
+      if (stored !== null) {
+        setHasReceipt(true);
+        setConfirming(false);
+        interrupting.clearError();
+        return;
+      }
+    } catch {
+      // Without knowing, follow the last read.
+    }
     const scope = accountScope();
     if (scope === null) {
       return;
@@ -107,6 +121,20 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
     const result = await interrupting.submit(() => loadApi.interruptTrip(api, scope, load.id));
     if (result?.ok) {
       setConfirming(false);
+      try {
+        await endTracking();
+      } catch {
+        // The queue is still cleared by the next sync; reload regardless.
+      }
+      reload();
+      return;
+    }
+    if (
+      result !== null &&
+      !result.ok &&
+      result.error.kind === "api" &&
+      (result.error.status === 404 || result.error.status === 409)
+    ) {
       reload();
     }
   }
@@ -114,9 +142,23 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
   const message =
     interrupting.error === null ? INTERRUPT_MESSAGE : messageForSignedInAction(interrupting.error);
 
-  if (receipt.cameraOpen) {
+  if (receipt.cameraOpen && trackingState === "on") {
     return <ReceiptCamera flow={receipt} />;
   }
+  if (consenting) {
+    return (
+      <ConsentSteps
+        load={load}
+        onStarted={() => {
+          setConsenting(false);
+          onRecheck();
+        }}
+        onCancel={() => setConsenting(false)}
+      />
+    );
+  }
+
+  const showTotem = trackingState === "checking" || trackingState === "on";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -138,21 +180,34 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
         <Panel
           maxHeight="72%"
           header={
-            <Totem
-              title="Rastreio ligado"
-              aside={numbers.positionAt === null ? undefined : `posição de ${numbers.positionAt}`}
-              items={[
-                {
-                  value: numbers.remaining ?? "—",
-                  label: "até a entrega",
-                  quiet: numbers.remaining === null,
-                },
-                { value: numbers.queued, label: "guardados" },
-              ]}
-              footnote="Siga viagem. Sem sinal, o app guarda os pontos e envia depois."
-            />
+            showTotem ? (
+              <Totem
+                title="Rastreio ligado"
+                aside={numbers.positionAt === null ? undefined : `posição de ${numbers.positionAt}`}
+                items={[
+                  {
+                    value: numbers.remaining ?? "—",
+                    label: "até a entrega",
+                    quiet: numbers.remaining === null,
+                  },
+                  { value: numbers.queued, label: "guardados" },
+                ]}
+                footnote="Siga viagem. Sem sinal, o app guarda os pontos e envia depois."
+              />
+            ) : undefined
           }
         >
+          {trackingState === "off" ? (
+            <View style={{ gap: spacing.sm }}>
+              <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+                Rastreio desligado neste celular
+              </Text>
+              <Text style={[type.body, { color: colors.label }]}>
+                Para continuar esta carga, ligue o rastreio de novo.
+              </Text>
+              <Button label="Ligar rastreio" onPress={() => setConsenting(true)} />
+            </View>
+          ) : null}
           {trackingState === "blocked" ? (
             <>
               <Notice message={PERMISSION_DENIED_TEXT} tone="error" />
@@ -166,8 +221,8 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
               </View>
             </>
           ) : null}
-          <ReceiptCamera flow={receipt} />
-          {hasReceipt ? null : (
+          {trackingState === "on" ? <ReceiptCamera flow={receipt} /> : null}
+          {hasReceipt || receipt.queuedAt !== null || receipt.busy ? null : (
             <View
               style={{
                 gap: spacing.sm,
@@ -197,6 +252,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
         cancelLabel="Voltar"
         destructive
         busy={interrupting.busy}
+        confirmDisabled={interrupting.coolingDown}
         onConfirm={() => void interrupt()}
         onCancel={() => {
           setConfirming(false);

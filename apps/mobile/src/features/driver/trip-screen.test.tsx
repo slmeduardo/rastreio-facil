@@ -1,6 +1,7 @@
 import type { DriverActiveLoad, Wallet } from "@rastreio/shared";
 import { fireEvent, screen } from "expo-router/testing-library";
 import * as updates from "@/features/tracking/location-updates";
+import { syncTracking } from "@/features/tracking/tracking-control";
 import { trackingStore } from "@/features/tracking/tracking-store";
 import { createTestStore, DRIVER_SESSION, flush, renderWithAuth } from "@/test/render-with-auth";
 
@@ -141,6 +142,26 @@ describe("AC-05.6 — Viagem em tela cheia", () => {
     expect(screen.getAllByText("38").length).toBeGreaterThan(0);
 
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
+  });
+
+  it("AC-05.6 shows the tracking-off section when the phone has no active tracking and opens consent", async () => {
+    jest.mocked(syncTracking).mockResolvedValueOnce("off");
+
+    await openTracking();
+    await flush();
+
+    expect(screen.getByText("Rastreio desligado neste celular")).toBeOnTheScreen();
+    expect(
+      screen.getByText("Para continuar esta carga, ligue o rastreio de novo."),
+    ).toBeOnTheScreen();
+    expect(screen.queryAllByText(/Rastreio ligado/)).toHaveLength(0);
+    expect(screen.queryByText("Fotografar canhoto")).toBeNull();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Ligar rastreio" }));
+    await flush();
+
+    expect(screen.getByText("O que o app coleta")).toBeOnTheScreen();
+    expect(screen.getByText("Passo 1 de 3")).toBeOnTheScreen();
   });
 });
 

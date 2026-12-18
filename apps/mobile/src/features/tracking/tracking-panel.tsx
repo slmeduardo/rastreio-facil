@@ -1,14 +1,14 @@
 import type { DriverActiveLoad } from "@rastreio/shared";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/auth-context";
-import { type DeviceTracking, syncTracking } from "./tracking-control";
+import { type DeviceTracking, syncTracking, type TrackingState } from "./tracking-control";
 
 /**
  * Brings the device in line with each answer of `GET /driver/load`. Called for every state of the
  * home, so a load that ends elsewhere still stops and wipes the tracking on this phone.
  */
 export function useTrackingSync(answer: DriverActiveLoad | null): {
-  state: DeviceTracking;
+  state: TrackingState;
   recheck(): void;
 } {
   const { api, accountScope } = useAuth();
@@ -36,6 +36,11 @@ export function useTrackingSync(answer: DriverActiveLoad | null): {
 
   const recheck = useCallback(() => setRound((n) => n + 1), []);
   const load = answer?.load;
-  const state = load && device?.loadId === load.id ? device.state : "off";
+  const state: TrackingState =
+    load === undefined || load === null
+      ? "off"
+      : device?.loadId === load.id
+        ? device.state
+        : "checking";
   return { state, recheck };
 }

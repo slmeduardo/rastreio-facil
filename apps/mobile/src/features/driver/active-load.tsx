@@ -6,6 +6,7 @@ import {
 } from "@rastreio/shared";
 import { useState } from "react";
 import { Text, View } from "react-native";
+import type { ClientError } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
 import { Card } from "@/components/card";
@@ -18,7 +19,7 @@ import { ListRow } from "@/components/ui/list-row";
 import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
-import type { DeviceTracking } from "@/features/tracking/tracking-control";
+import type { TrackingState } from "@/features/tracking/tracking-control";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
@@ -26,21 +27,31 @@ import { ConsentSteps } from "./consent-steps";
 import { formatApproxKm } from "./load-preview";
 import { TripScreen } from "./trip-screen";
 
+const START_NOT_CONFIRMED = "Não foi possível confirmar o início do rastreio. Tente de novo.";
+
 export type ActiveLoadProps = {
   load: DriverLoad;
   reload(): void;
-  trackingState: DeviceTracking;
+  onStarted(load: DriverLoad): void;
+  trackingState: TrackingState;
   onTrackingRecheck(): void;
 };
 
 /** A load linked or tracked by the driver: map, addresses, tracking and giving up. */
-export function ActiveLoad({ load, reload, trackingState, onTrackingRecheck }: ActiveLoadProps) {
+export function ActiveLoad({
+  load,
+  reload,
+  onStarted,
+  trackingState,
+  onTrackingRecheck,
+}: ActiveLoadProps) {
   const { api, accountScope, state } = useAuth();
   const email = state.status === "signedIn" ? state.user.email : null;
   const [consenting, setConsenting] = useState(false);
   useHideTabs(load.status === "tracking" || consenting);
   const leaving = useSubmit<DriverActiveLoad>();
   const [confirming, setConfirming] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   async function leave(): Promise<void> {
     const scope = accountScope();
@@ -52,6 +63,37 @@ export function ActiveLoad({ load, reload, trackingState, onTrackingRecheck }: A
       setConfirming(false);
       reload();
     }
+  }
+
+  async function handleStarted(started: DriverLoad | null): Promise<void> {
+    setConsenting(false);
+    setStartError(null);
+    if (started !== null) {
+      onStarted(started);
+      return;
+    }
+    const scope = accountScope();
+    if (scope === null) {
+      reload();
+      return;
+    }
+    // The API always answers with the tracking load; if another client did not, retry the read once.
+    let failure: ClientError | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await loadApi.getDriverLoad(api, scope);
+      if (result.ok) {
+        if (result.data.load !== null) {
+          onStarted(result.data.load);
+          return;
+        }
+        continue;
+      }
+      failure = result.error;
+      if (result.error.kind === "api" && result.error.status === 401) {
+        break;
+      }
+    }
+    setStartError(failure === null ? START_NOT_CONFIRMED : messageForSignedInAction(failure));
   }
 
   if (load.status === "tracking" && load.shipperClosedAt !== undefined) {
@@ -67,6 +109,21 @@ export function ActiveLoad({ load, reload, trackingState, onTrackingRecheck }: A
     );
   }
 
+  if (consenting) {
+    return (
+      <ConsentSteps
+        load={load}
+        onStarted={(started) => {
+          void handleStarted(started);
+        }}
+        onCancel={() => {
+          setConsenting(false);
+          setStartError(null);
+        }}
+      />
+    );
+  }
+
   if (load.status === "tracking") {
     return (
       <TripScreen
@@ -74,19 +131,6 @@ export function ActiveLoad({ load, reload, trackingState, onTrackingRecheck }: A
         trackingState={trackingState}
         onRecheck={onTrackingRecheck}
         reload={reload}
-      />
-    );
-  }
-
-  if (consenting) {
-    return (
-      <ConsentSteps
-        load={load}
-        onStarted={() => {
-          setConsenting(false);
-          reload();
-        }}
-        onCancel={() => setConsenting(false)}
       />
     );
   }
@@ -122,10 +166,14 @@ export function ActiveLoad({ load, reload, trackingState, onTrackingRecheck }: A
             <ListRow title="Coleta" detail={load.pickup.address} />
             <ListRow title="Entrega" detail={load.dropoff.address} divided />
           </Card>
-          <FormAlert
-            message={leaving.error === null ? null : messageForSignedInAction(leaving.error)}
+          <FormAlert message={startError} />
+          <Button
+            label="Iniciar rastreio agora"
+            onPress={() => {
+              setStartError(null);
+              setConsenting(true);
+            }}
           />
-          <Button label="Iniciar rastreio agora" onPress={() => setConsenting(true)} />
           <View
             style={{
               gap: spacing.sm,
@@ -137,7 +185,10 @@ export function ActiveLoad({ load, reload, trackingState, onTrackingRecheck }: A
             <Button
               label="Desistir da carga"
               variant="outline"
-              onPress={() => setConfirming(true)}
+              onPress={() => {
+                leaving.clearError();
+                setConfirming(true);
+              }}
             />
             <Text style={[type.footnote, { color: colors.secondaryLabel, textAlign: "center" }]}>
               A carga volta para o embarcador e você não recebe.
@@ -153,10 +204,18 @@ export function ActiveLoad({ load, reload, trackingState, onTrackingRecheck }: A
         busyLabel={leaving.busy ? "Desistindo…" : undefined}
         cancelLabel="Voltar"
         destructive
-        busy={leaving.busy || leaving.coolingDown}
+        busy={leaving.busy}
+        confirmDisabled={leaving.coolingDown}
         onConfirm={() => void leave()}
-        onCancel={() => setConfirming(false)}
-      />
+        onCancel={() => {
+          setConfirming(false);
+          leaving.clearError();
+        }}
+      >
+        <FormAlert
+          message={leaving.error === null ? null : messageForSignedInAction(leaving.error)}
+        />
+      </Dialog>
     </View>
   );
 }

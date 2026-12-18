@@ -15,6 +15,8 @@ export type DialogProps = {
   cancelLabel?: string;
   destructive?: boolean;
   busy?: boolean;
+  /** Disables only the confirm button, keeping "Voltar" available (e.g. a Retry-After wait). */
+  confirmDisabled?: boolean;
   onConfirm(): void;
   onCancel(): void;
 };
@@ -30,6 +32,7 @@ export function Dialog({
   cancelLabel = "Voltar",
   destructive = false,
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: DialogProps) {
@@ -66,6 +69,7 @@ export function Dialog({
               variant={destructive ? "danger" : "primary"}
               busy={busy}
               busyLabel={busyLabel}
+              disabled={confirmDisabled}
               onPress={onConfirm}
             />
             <Button label={cancelLabel} variant="secondary" disabled={busy} onPress={onCancel} />
