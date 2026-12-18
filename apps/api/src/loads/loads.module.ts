@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { AuthModule } from "../auth/auth.module.js";
 import type { Env } from "../config/env.js";
 import { PaymentsModule } from "../payments/payments.module.js";
+import { CreditsController } from "./credits.controller.js";
 import { DriverLoadController } from "./driver-load.controller.js";
 import { DriverLoadsService } from "./driver-loads.service.js";
 import { DriverSwapService } from "./driver-swap.service.js";
@@ -24,6 +25,7 @@ import { TrackingService } from "./tracking.service.js";
     LoadPaymentsController,
     DriverLoadController,
     DriverTrackingController,
+    CreditsController,
   ],
   providers: [
     LoadsService,

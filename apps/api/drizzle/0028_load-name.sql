@@ -1,0 +1,2 @@
+ALTER TABLE "loads" ADD COLUMN "name" text;--> statement-breakpoint
+ALTER TABLE "loads" ADD CONSTRAINT "loads_name_valid" CHECK ("loads"."name" is null or char_length("loads"."name") between 1 and 60);

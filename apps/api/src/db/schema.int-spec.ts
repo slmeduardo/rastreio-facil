@@ -656,6 +656,21 @@ describe("load amounts and limits", () => {
       );
     });
   });
+
+  it("accepts null or a load name of up to 60 characters, and rejects empty or 61", async () => {
+    await inRollback(async (tx) => {
+      await insertLoad(tx, { ...validLoad("paid"), name: null });
+      await insertLoad(tx, {
+        ...validLoad("paid"),
+        name: "x".repeat(RULES.LOAD_NAME_MAX_LENGTH),
+      });
+      for (const name of ["", "x".repeat(RULES.LOAD_NAME_MAX_LENGTH + 1)]) {
+        await expectViolation(tx, "loads_name_valid", (sp) =>
+          insertLoad(sp, { ...validLoad("paid"), name }),
+        );
+      }
+    });
+  });
 });
 
 describe("load update guards", () => {

@@ -1,9 +1,12 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import type { ApiError, Load, LoadReceipt } from "@rastreio/shared";
-import { and, desc, eq, gt, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import type { ApiError, Load, LoadLive, LoadReceipt } from "@rastreio/shared";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
 import { deliveryReceipts, loadCodes, loads, pixCharges } from "../db/schema.js";
+import { liveNumbers } from "./live-numbers.js";
+import { loadTimeline, type TimelineCode } from "./load-timeline.js";
 import { ReceiptStorage } from "./receipt-storage.js";
+import { readNewestTrackingPoints, type TrackingPointReading } from "./tracking.service.js";
 
 const LIST_LIMIT = 100;
 
@@ -55,6 +58,7 @@ export class LoadsService {
         charge: pixCharges,
         code: loadCodes.code,
         receiptTakenAt: deliveryReceipts.takenAt,
+        now: sql<number>`(extract(epoch from now()) * 1000)::float8`,
       })
       .from(loads)
       .leftJoin(pixCharges, eq(pixCharges.loadId, loads.id))
@@ -76,35 +80,105 @@ export class LoadsService {
       )
       .orderBy(desc(loads.createdAt), desc(loads.id))
       .limit(LIST_LIMIT);
-    return rows.map(({ load, charge, code, receiptTakenAt }) => ({
-      id: load.id,
-      status: load.status,
-      outcome: load.outcome,
-      name: null,
-      priceCents: load.priceCents,
-      creditAppliedCents: load.creditAppliedCents,
-      pickup: { address: load.pickupAddress, lat: load.pickupLat, lng: load.pickupLng },
-      dropoff: { address: load.dropoffAddress, lat: load.dropoffLat, lng: load.dropoffLng },
-      createdAt: load.createdAt.toISOString(),
-      paidAt: load.paidAt?.toISOString() ?? null,
-      ...(load.shipperClosedAt && { shipperClosedAt: load.shipperClosedAt.toISOString() }),
-      ...(load.status === "closed" &&
-        receiptTakenAt && { receiptTakenAt: receiptTakenAt.toISOString() }),
-      code: load.status === "paid" ? code : null,
-      ...(load.status === "linked" && load.driverSwaps === 0 && { canReleaseDriver: true }),
-      pix:
-        charge === null || charge.status === "failed"
-          ? null
-          : {
-              status: charge.status,
-              baseCents: charge.baseCents,
-              feeCents: charge.feeCents,
-              totalCents: charge.totalCents,
-              copyPasteCode: charge.copyPasteCode,
-              expiresAt: charge.expiresAt.toISOString(),
-            },
-      timeline: [],
-      live: null,
-    }));
+    if (rows.length === 0) return [];
+    const codesByLoad = await this.codesByLoad(rows.map(({ load }) => load.id));
+    const trackingIds = [
+      ...new Set(
+        rows
+          .filter(
+            ({ load }) =>
+              load.status === "tracking" && !load.shipperClosedAt && load.trackingStartedAt,
+          )
+          .map(({ load }) => load.id),
+      ),
+    ];
+    const pointsByLoad: Map<string, TrackingPointReading[]> =
+      trackingIds.length > 0
+        ? await readNewestTrackingPoints(this.database.db, trackingIds)
+        : new Map();
+    const result: Load[] = [];
+    for (const { load, charge, code, receiptTakenAt, now } of rows) {
+      const live = this.liveOf(load, now, pointsByLoad.get(load.id) ?? []);
+      result.push({
+        id: load.id,
+        status: load.status,
+        outcome: load.outcome,
+        name: load.name,
+        priceCents: load.priceCents,
+        creditAppliedCents: load.creditAppliedCents,
+        pickup: { address: load.pickupAddress, lat: load.pickupLat, lng: load.pickupLng },
+        dropoff: { address: load.dropoffAddress, lat: load.dropoffLat, lng: load.dropoffLng },
+        createdAt: load.createdAt.toISOString(),
+        paidAt: load.paidAt?.toISOString() ?? null,
+        ...(load.shipperClosedAt && { shipperClosedAt: load.shipperClosedAt.toISOString() }),
+        ...(load.status === "closed" &&
+          receiptTakenAt && { receiptTakenAt: receiptTakenAt.toISOString() }),
+        code: load.status === "paid" ? code : null,
+        ...(load.status === "linked" && load.driverSwaps === 0 && { canReleaseDriver: true }),
+        pix:
+          charge === null || charge.status === "failed"
+            ? null
+            : {
+                status: charge.status,
+                baseCents: charge.baseCents,
+                feeCents: charge.feeCents,
+                totalCents: charge.totalCents,
+                copyPasteCode: charge.copyPasteCode,
+                expiresAt: charge.expiresAt.toISOString(),
+              },
+        timeline: loadTimeline({
+          load: {
+            createdAt: load.createdAt,
+            paidAt: load.paidAt,
+            trackingStartedAt: load.trackingStartedAt,
+            shipperClosedAt: load.shipperClosedAt,
+            closedAt: load.closedAt,
+          },
+          codes: codesByLoad.get(load.id) ?? [],
+          receiptTakenAt,
+        }),
+        live,
+      });
+    }
+    return result;
+  }
+
+  /** Every code of the listed loads in a single query, in creation order. */
+  private async codesByLoad(loadIds: string[]): Promise<Map<string, TimelineCode[]>> {
+    const rows = await this.database.db
+      .select({
+        loadId: loadCodes.loadId,
+        createdAt: loadCodes.createdAt,
+        usedAt: loadCodes.usedAt,
+      })
+      .from(loadCodes)
+      .where(inArray(loadCodes.loadId, loadIds))
+      .orderBy(asc(loadCodes.createdAt), asc(loadCodes.id));
+    const byLoad = new Map<string, TimelineCode[]>();
+    for (const row of rows) {
+      const codes = byLoad.get(row.loadId) ?? [];
+      codes.push({ createdAt: row.createdAt, usedAt: row.usedAt });
+      byLoad.set(row.loadId, codes);
+    }
+    return byLoad;
+  }
+
+  /** Only in tracking without `shipperClosedAt`, with the same points and limit as the view. */
+  private liveOf(
+    load: typeof loads.$inferSelect,
+    now: number,
+    points: readonly TrackingPointReading[],
+  ): LoadLive | null {
+    if (load.status !== "tracking" || load.shipperClosedAt || !load.trackingStartedAt) return null;
+    return liveNumbers({
+      startedAt: load.trackingStartedAt.getTime(),
+      now,
+      points: points.map((point) => ({
+        at: point.recordedAt.getTime(),
+        lat: point.lat,
+        lng: point.lng,
+      })),
+      dropoff: { lat: load.dropoffLat, lng: load.dropoffLng },
+    });
   }
 }

@@ -246,6 +246,8 @@ export const loads = pgTable(
     driverId: uuid().references(() => users.id),
     status: text({ enum: LOAD_STATUSES }).notNull().default("awaiting_payment"),
     outcome: text({ enum: LOAD_OUTCOMES }),
+    /** Optional load name (section 5.1). */
+    name: text(),
 
     /** Prices are copied from RULES at creation, so later price changes never touch old loads. */
     priceCents: integer().notNull(),
@@ -287,6 +289,8 @@ export const loads = pgTable(
   (t) => [
     check("loads_status_valid", sql`${t.status} in ${LOAD_STATUSES}`.inlineParams()),
     check("loads_outcome_valid", sql`${t.outcome} in ${LOAD_OUTCOMES}`.inlineParams()),
+    // 60 = RULES.LOAD_NAME_MAX_LENGTH in @rastreio/shared.
+    check("loads_name_valid", sql`${t.name} is null or char_length(${t.name}) between 1 and 60`),
     // Money is never created: the split always adds up to the price (section 2).
     check(
       "loads_split_matches_price",

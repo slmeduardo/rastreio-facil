@@ -65,7 +65,7 @@ apps/api/src/
   loads/loads.service.ts          name, timeline, live na lista            backend
   loads/tracking.service.ts       números ao vivo                          backend
   loads/live-numbers.ts           novo: km em linha reta, parado, sem sinal   backend
-  payments/credits.controller.ts  novo: GET /credits                      backend
+  loads/credits.controller.ts     novo: GET /credits                      backend
   places/geocoder.ts, fake-geocoder.ts, places.controller.ts   busca reversa   backend
 apps/mobile/src/
   app/(app)/(tabs)/index.tsx, history.tsx   lista nova                     mobile-ui
@@ -116,7 +116,7 @@ quietSince: string | null;       // último ponto há 15 min ou mais
 stoppedSince: string | null;     // pontos a até 300 m há 15 min ou mais
 
 // credits.ts — GET /credits, só da própria conta
-{ balanceCents: number; entries: { kind, amountCents, createdAt, loadId: string | null, loadLabel: string | null }[] }  // 50 mais recentes
+{ balanceCents: number; entries: { id, kind, amountCents, createdAt, load: { id, name, pickupAddress, dropoffAddress } | null }[] }  // 50 mais recentes
 ```
 
 ### Totem por estado
@@ -281,3 +281,14 @@ Cada etapa termina com `pnpm check` verde e um commit; as etapas 1 e 2 também c
 - **Etapa 1:** `LoadTracking` estende `LoadLive` em vez de repetir os campos; o mesmo `loadLiveSchema` serve à
   lista e ao rastreio. Até a etapa 2, a API devolve `name: null`, `timeline: []` e `live: null`.
 - **Etapa 1:** o `knip` ignora `qrcode` e `@types/qrcode` até a etapa 4 usar o QR; a etapa 4 tira a exceção.
+- **Etapa 2:** `GET /credits` fica em `loads/credits.controller.ts`: `payments/` não pode importar `auth/` pelas
+  fronteiras do `eslint.config.mjs`, e `loads/` já pode. O serviço continua em `payments/shipper-credit.service.ts`.
+- **Etapa 2:** o nome é gravado em `loads/load-payments.service.ts`, o único lugar que insere a carga.
+- **Etapa 2:** `GET /places/reverse` segue sem limite de taxa, como a busca; o limite entra com o geocoder real
+  (parte 11), quando cada chamada custar.
+- **Etapa 2, limitação conhecida:** `driver_released` só aparece quando um código novo foi emitido depois do usado.
+  Quando o segundo motorista desiste, não há código novo nem coluna com a hora da revogação, e a linha do tempo não
+  mostra a saída; o totem "Sem código disponível" já conta o estado. Resolver exige `load_codes.revoked_at`.
+- **Etapa 2:** os números ao vivo usam os pontos na mesma janela que o envio aceita (do início do rastreio ao relógio
+  do banco, com a folga de 5 min do relógio do aparelho); a lista lê os pontos de todas as cargas em rastreio numa
+  consulta só.

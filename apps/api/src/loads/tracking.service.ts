@@ -13,11 +13,12 @@ import {
   type SendPointsResponse,
   type TrackingPoint,
 } from "@rastreio/shared";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { ThrottleService } from "../auth/throttle.service.js";
-import { DatabaseService } from "../db/database.service.js";
+import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { loads, trackingPoints, users } from "../db/schema.js";
 import { DriverLoadsService } from "./driver-loads.service.js";
+import { liveNumbers } from "./live-numbers.js";
 import { trackingLimit } from "./load-closing.service.js";
 import { TRACKING_CLOCK_SKEW_MS, TRACKING_READ_MAX_POINTS } from "./tracking-limits.js";
 
@@ -25,6 +26,64 @@ import { TRACKING_CLOCK_SKEW_MS, TRACKING_READ_MAX_POINTS } from "./tracking-lim
 function notFound(): NotFoundException {
   const body: ApiError = { code: "not_found" };
   return new NotFoundException(body);
+}
+
+export interface TrackingPointReading {
+  recordedAt: Date;
+  lat: number;
+  lng: number;
+}
+
+/**
+ * The newest points of each load in `loadIds`, oldest first, within the same limit as `view`.
+ * Shared by the tracking view and the shipper's load list so both read the points the same way.
+ */
+export async function readNewestTrackingPoints(
+  executor: DbExecutor,
+  loadIds: readonly string[],
+): Promise<Map<string, TrackingPointReading[]>> {
+  const byLoad = new Map<string, TrackingPointReading[]>();
+  if (loadIds.length === 0) return byLoad;
+
+  const ranked = executor
+    .select({
+      loadId: trackingPoints.loadId,
+      recordedAt: trackingPoints.recordedAt,
+      lat: trackingPoints.lat,
+      lng: trackingPoints.lng,
+      rank: sql<number>`row_number() over (partition by ${trackingPoints.loadId} order by ${trackingPoints.recordedAt} desc)`.as(
+        "rank",
+      ),
+    })
+    .from(trackingPoints)
+    .innerJoin(loads, eq(loads.id, trackingPoints.loadId))
+    .where(
+      and(
+        inArray(trackingPoints.loadId, [...loadIds]),
+        eq(loads.status, "tracking"),
+        isNull(loads.shipperClosedAt),
+      ),
+    )
+    .as("ranked");
+
+  const newestFirst = await executor
+    .select({
+      loadId: ranked.loadId,
+      recordedAt: ranked.recordedAt,
+      lat: ranked.lat,
+      lng: ranked.lng,
+    })
+    .from(ranked)
+    .where(sql`${ranked.rank} <= ${TRACKING_READ_MAX_POINTS}`)
+    .orderBy(asc(ranked.loadId), desc(ranked.recordedAt));
+
+  for (const { loadId, recordedAt, lat, lng } of newestFirst) {
+    const points = byLoad.get(loadId) ?? [];
+    points.push({ recordedAt, lat, lng });
+    byLoad.set(loadId, points);
+  }
+  for (const points of byLoad.values()) points.reverse();
+  return byLoad;
 }
 
 /**
@@ -135,32 +194,35 @@ export class TrackingService {
       isNull(loads.shipperClosedAt),
     );
     const [load] = await this.database.db
-      .select({ startedAt: loads.trackingStartedAt })
+      .select({
+        startedAt: loads.trackingStartedAt,
+        dropoffLat: loads.dropoffLat,
+        dropoffLng: loads.dropoffLng,
+        now: sql<number>`(extract(epoch from now()) * 1000)::float8`,
+      })
       .from(loads)
       .where(visible);
     if (!load?.startedAt) throw notFound();
     // The condition is repeated: nothing is returned if the load closes between the two reads.
-    const newestFirst = await this.database.db
-      .select({
-        recordedAt: trackingPoints.recordedAt,
-        lat: trackingPoints.lat,
-        lng: trackingPoints.lng,
-      })
-      .from(trackingPoints)
-      .innerJoin(loads, eq(loads.id, trackingPoints.loadId))
-      .where(visible)
-      .orderBy(desc(trackingPoints.recordedAt))
-      .limit(TRACKING_READ_MAX_POINTS);
+    const points = (await readNewestTrackingPoints(this.database.db, [loadId])).get(loadId) ?? [];
+    const live = liveNumbers({
+      startedAt: load.startedAt.getTime(),
+      now: load.now,
+      points: points.map((point) => ({
+        at: point.recordedAt.getTime(),
+        lat: point.lat,
+        lng: point.lng,
+      })),
+      dropoff: { lat: load.dropoffLat, lng: load.dropoffLng },
+    });
     return {
       startedAt: load.startedAt.toISOString(),
-      lastSignalAt: newestFirst[0]?.recordedAt.toISOString() ?? null,
-      remainingKm: null,
-      coveragePercent: 0,
-      quietSince: null,
-      stoppedSince: null,
-      points: newestFirst
-        .reverse()
-        .map((point) => ({ ...point, recordedAt: point.recordedAt.toISOString() })),
+      ...live,
+      points: points.map((point) => ({
+        recordedAt: point.recordedAt.toISOString(),
+        lat: point.lat,
+        lng: point.lng,
+      })),
     };
   }
 }
