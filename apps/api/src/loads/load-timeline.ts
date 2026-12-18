@@ -13,6 +13,7 @@ export interface TimelineLoad {
 export interface TimelineCode {
   createdAt: Date;
   usedAt: Date | null;
+  revokedAt: Date | null;
 }
 
 const KIND_ORDER = new Map<LoadTimelineEvent["kind"], number>(
@@ -41,8 +42,13 @@ export function loadTimeline(input: {
   const orderedCodes = [...codes].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   for (const code of orderedCodes) add("driver_linked", code.usedAt);
   for (const [index, code] of orderedCodes.entries()) {
+    if (code.usedAt === null) continue;
+    if (code.revokedAt !== null) {
+      add("driver_released", code.revokedAt);
+      continue;
+    }
     const next = orderedCodes[index + 1];
-    if (code.usedAt !== null && next) add("driver_released", next.createdAt);
+    if (next) add("driver_released", next.createdAt);
   }
 
   add("tracking_started", load.trackingStartedAt);
