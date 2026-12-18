@@ -88,15 +88,10 @@ describe("routines (rules 5.2, 6.3, 6.4 and 8)", () => {
     expect(await credit(fresh.id)).toHaveLength(0);
   });
 
-  it("closes as unproven only after the sync window and never over the shipper's pending close", async () => {
-    const [due, pending, recent] = [
-      await load("tracking"),
-      await load("tracking"),
-      await load("tracking"),
-    ];
+  it("closes as unproven only after the sync window", async () => {
+    const [due, recent] = [await load("tracking"), await load("tracking")];
     const longAgo = sql`now() - interval '193 hours'`;
     await backdate(due.id, { trackingStartedAt: longAgo });
-    await backdate(pending.id, { trackingStartedAt: longAgo, shipperClosedAt: sql`now()` });
     await backdate(recent.id, { trackingStartedAt: sql`now() - interval '191 hours'` });
     await testApp.db.insert(trackingPoints).values([
       { loadId: due.id, recordedAt: new Date(Date.now() - 100 * 3_600_000), lat: 1, lng: 1 },
@@ -110,7 +105,6 @@ describe("routines (rules 5.2, 6.3, 6.4 and 8)", () => {
     expect(await credit(due.id)).toHaveLength(0);
     // Only what was recorded after the end of the load is gone.
     expect(await points(due.id)).toHaveLength(1);
-    expect(await row(pending.id)).toMatchObject({ status: "tracking", outcome: null });
     expect((await row(recent.id))?.status).toBe("tracking");
   });
 

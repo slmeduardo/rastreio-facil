@@ -83,16 +83,6 @@ export function loadRowView(load: Load): LoadRowView {
         quiet: true,
       };
     case "tracking": {
-      if (load.shipperClosedAt !== undefined) {
-        return {
-          code,
-          title,
-          detail: detail("Encerrada por você"),
-          figure: "—",
-          figureNote: null,
-          quiet: true,
-        };
-      }
       const live = load.live;
       if (live === null || live.lastSignalAt === null) {
         return {

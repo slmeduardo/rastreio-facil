@@ -21,6 +21,7 @@ const COMPLETED_SHIPPER: DriverLoadResult = {
   loadId: LOAD_ID,
   outcome: "completed",
   closedBy: "shipper",
+  availableAt: AVAILABLE_AT,
   rewardCents: 700,
   endedAt: ENDED_AT,
   dropoffAddress: ADDRESS,
@@ -91,14 +92,14 @@ describe("AC-05.9 — Resultado", () => {
     expectFooter();
   });
 
-  it("completed closed by the shipper shows the confirmation and the reward", async () => {
+  it("AC-14.6 completed closed by the shipper shows the confirmation and the reward", async () => {
     await render(<LoadResult result={COMPLETED_SHIPPER} />);
 
-    expect(
-      screen.getByRole("header", { name: "O embarcador confirmou a entrega" }),
-    ).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Carga concluída" })).toBeOnTheScreen();
+    expect(screen.getByText("O embarcador confirmou a entrega.")).toBeOnTheScreen();
     expect(screen.getByText(/R\$\s7,00/)).toBeOnTheScreen();
     expect(screen.getByText("seu prêmio")).toBeOnTheScreen();
+    expect(screen.getByText("libera 19/12")).toBeOnTheScreen();
     expectFooter();
   });
 
@@ -151,10 +152,13 @@ describe("AC-05.9 — Resultado", () => {
     expectFooter();
   });
 
-  it("low_coverage shows that the load ended without a reward", async () => {
+  it("low_coverage shows the legacy rule title and that another load can be taken", async () => {
     await render(<LoadResult result={LOW_COVERAGE} />);
 
-    expect(screen.getByRole("header", { name: "Carga encerrada sem prêmio" })).toBeOnTheScreen();
+    expect(
+      screen.getByRole("header", { name: "Encerrada sem prêmio (regra anterior)" }),
+    ).toBeOnTheScreen();
+    expect(screen.getByText("Você já pode pegar outra carga.")).toBeOnTheScreen();
     expectFooter();
   });
 });

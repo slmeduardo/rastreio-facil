@@ -8,12 +8,10 @@
 export const RULES = {
   /** Price of one load: R$ 15,00 (section 4.1). */
   LOAD_PRICE_CENTS: 1500,
-  /** Driver reward, paid only when the load is completed with quality: R$ 7,00. */
+  /** Driver reward, paid whenever the load arrives (sections 4.4 and 8; ADR 0050): R$ 7,00. */
   DRIVER_REWARD_CENTS: 700,
   /** Platform share on a successful load: R$ 8,00. */
   PLATFORM_SHARE_CENTS: 800,
-  /** Minimum tracking coverage to count as "completed with quality" (section 7). */
-  MIN_COVERAGE_PERCENT: 70,
   /** Radius that arms automatic tracking around the pickup point (section 6.1). */
   PICKUP_GEOFENCE_METERS: 500,
   /** Max distance from destination to accept the delivery receipt photo (section 6.4). */
@@ -27,8 +25,6 @@ export const RULES = {
   CODE_VALID_DAYS: 30,
   /** A linked load that never starts tracking releases its driver (rule 5.6) `[A CONFIRMAR]`. */
   LINKED_MAX_DAYS: 7,
-  /** How long a load closed by the shipper waits for the driver's phone to sync (plan 0030b). */
-  SYNC_DEADLINE_HOURS: 96,
   /** Longest tracking without a receipt or the shipper's confirmation (section 6.4) [A CONFIRMAR]. */
   TRACKING_MAX_HOURS: 96,
   /** Extra wait for a receipt taken within that maximum and uploaded later [A CONFIRMAR]. */

@@ -105,17 +105,31 @@ export async function insertLoad(
         paid ? { status: "paid", paidAt: sql`now() - interval '2 hours'` } : { status: "expired" },
       )
       .where(eq(pixCharges.id, chargeId));
+    const completed = closed && tracked;
     await tx
       .update(loads)
       .set({
-        status,
+        // A completed load comes from tracking, closed by someone (migration 0031).
+        status: completed ? "tracking" : status,
         driverId: withDriver ? driverId : null,
-        outcome: closed ? (tracked ? "completed" : "cancelled") : null,
+        outcome: closed && !completed ? "cancelled" : null,
         paidAt: paid ? sql`now() - interval '2 hours'` : null,
         trackingStartedAt: tracked ? sql`now() - interval '1 hour'` : null,
-        closedAt: closed ? sql`now()` : null,
+        closedAt: closed && !completed ? sql`now()` : null,
       })
       .where(eq(loads.id, row.id));
+    if (completed) {
+      await tx
+        .update(loads)
+        .set({
+          status: "closed",
+          outcome: "completed",
+          closedAt: sql`date_trunc('milliseconds', now())`,
+          closedBy: "shipper",
+          coveragePercent: 100,
+        })
+        .where(eq(loads.id, row.id));
+    }
     return row.id;
   });
 }

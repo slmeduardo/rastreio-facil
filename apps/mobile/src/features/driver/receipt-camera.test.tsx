@@ -70,8 +70,6 @@ jest.mock("@/features/tracking/tracking-store", () => ({
     setReceipt: (loadId: string, receipt: ReceiptRequest) => mockSetReceipt(loadId, receipt),
     getReceipt: () => mockGetReceipt(),
     removeReceipt: jest.fn(async () => {}),
-    setClosed: jest.fn(async () => {}),
-    getClosedAt: jest.fn(async () => null),
     clear: jest.fn(async () => {}),
     count: jest.fn(async () => 0),
   },
@@ -83,7 +81,6 @@ const mockUploadQueue = jest.fn(async () => "sent");
 jest.mock("@/features/tracking/upload-queue", () => ({
   uploadPending: () => mockUploadPending(),
   uploadQueue: () => mockUploadQueue(),
-  markClosed: jest.fn(async () => {}),
   endTracking: jest.fn(async () => {}),
 }));
 

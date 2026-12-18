@@ -241,7 +241,8 @@ describe("live numbers (AC-04.12)", () => {
     const closeRes = await call(shipper.token, "POST", `/loads/${trackingId}/close`);
     expect(closeRes.statusCode).toBe(200);
     const closed = closeRes.json<Load>();
-    expect(closed.shipperClosedAt).toBeDefined();
+    expect(closed).toMatchObject({ status: "closed", outcome: "completed", closedBy: "shipper" });
+    expect(closed.coveragePercent).toEqual(expect.any(Number));
     expect(closed.live).toBeNull();
     expect((await detail(shipper.token, trackingId)).json<Load>().live).toBeNull();
     expect(

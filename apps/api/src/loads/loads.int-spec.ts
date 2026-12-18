@@ -481,7 +481,8 @@ describe("AC-04.13 load name and timeline", () => {
     const closedRes = await postAction(token, `/loads/${id}/close`);
     expect(closedRes.statusCode).toBe(200);
     const closed = closedRes.json<Load>();
-    expect(closed.shipperClosedAt).toBeDefined();
+    expect(closed).toMatchObject({ status: "closed", outcome: "completed", closedBy: "shipper" });
+    expect(closed.live).toBeNull();
     expect(closed.timeline.map((e) => e.kind)).toEqual([
       "created",
       "paid",
@@ -489,12 +490,8 @@ describe("AC-04.13 load name and timeline", () => {
       "driver_released",
       "driver_linked",
       "tracking_started",
-      "shipper_closed",
+      "closed",
     ]);
-    expect(closed.timeline.at(-1)).toEqual({
-      kind: "shipper_closed",
-      at: closed.shipperClosedAt,
-    });
     const times = closed.timeline.map((event) => Date.parse(event.at));
     expect(times).toEqual([...times].sort((a, b) => a - b));
 

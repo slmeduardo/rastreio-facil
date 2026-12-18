@@ -52,6 +52,7 @@ export function loadTimeline(input: {
   }
 
   add("tracking_started", load.trackingStartedAt);
+  // Only loads closed by the old pending rule: since part 14 the "closed" event is the shipper's close.
   add("shipper_closed", load.shipperClosedAt);
   add("receipt_sent", receiptTakenAt);
   add("closed", load.closedAt);

@@ -158,4 +158,42 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
       "closed",
     ]);
   });
+
+  it("shows a close by the shipper only as the closed event", () => {
+    const timeline = loadTimeline({
+      load: {
+        ...emptyLoad,
+        paidAt: at(1),
+        trackingStartedAt: at(5),
+        closedAt: at(8),
+      },
+      codes: [],
+    });
+
+    expect(timeline).toEqual([
+      { kind: "created", at: iso(0) },
+      { kind: "paid", at: iso(1) },
+      { kind: "tracking_started", at: iso(5) },
+      { kind: "closed", at: iso(8) },
+    ]);
+  });
+
+  it("does not mark shipper_closed for a load closed by receipt", () => {
+    const timeline = loadTimeline({
+      load: {
+        ...emptyLoad,
+        trackingStartedAt: at(5),
+        closedAt: at(8),
+      },
+      codes: [],
+      receiptTakenAt: at(8),
+    });
+
+    expect(timeline).toEqual([
+      { kind: "created", at: iso(0) },
+      { kind: "tracking_started", at: iso(5) },
+      { kind: "receipt_sent", at: iso(8) },
+      { kind: "closed", at: iso(8) },
+    ]);
+  });
 });

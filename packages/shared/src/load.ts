@@ -73,6 +73,7 @@ export type LoadLive = z.infer<typeof loadLiveSchema>;
 export const loadSchema = z.object({
   id: z.uuid(),
   status: z.enum(["awaiting_payment", "payment_expired", "paid", "linked", "tracking", "closed"]),
+  /** `low_coverage` is legacy: only loads closed before part 14. */
   outcome: z
     .enum(["completed", "cancelled", "code_expired", "low_coverage", "unproven_delivery"])
     .nullable(),
@@ -83,8 +84,8 @@ export const loadSchema = z.object({
   dropoff: loadPlaceSchema,
   createdAt: z.string(),
   paidAt: z.string().nullable(),
-  /** Set when the shipper closed the load; while it is still `tracking` the result is pending. */
-  shipperClosedAt: z.string().optional(),
+  /** Present only on a completed load: who confirmed the arrival. */
+  closedBy: z.enum(["receipt", "shipper"]).optional(),
   /** Present when the closed load has a delivery receipt to show. */
   receiptTakenAt: z.string().optional(),
   /** Tracking coverage computed at closing (section 7), whole percent; informative only (ADR 0050). */
@@ -107,7 +108,7 @@ export const loadSchema = z.object({
     .nullable(),
   /** From oldest to newest. */
   timeline: z.array(loadTimelineEventSchema),
-  /** Only in tracking without `shipperClosedAt`; null in every other case. */
+  /** Only in tracking; null in every other case. */
   live: loadLiveSchema.nullable(),
 });
 export type Load = z.infer<typeof loadSchema>;
@@ -142,14 +143,12 @@ export const driverLoadSchema = z.strictObject({
   dropoff: loadPlaceSchema,
   /** Paid only if this driver completes the load (section 4.4). */
   rewardCents: z.int().nonnegative(),
-  /** The shipper closed the load: stop collecting, upload the queue and confirm. */
-  shipperClosedAt: z.string().optional(),
 });
 export type DriverLoad = z.infer<typeof driverLoadSchema>;
 
 /**
- * `low_coverage` goes away when part 14 arrives; `released` is the shipper or the deadline
- * releasing the driver; `cancelled` is the shipper cancelling with the driver linked.
+ * `low_coverage` is legacy: only loads closed before part 14; `released` is the shipper or the
+ * deadline releasing the driver; `cancelled` is the shipper cancelling with the driver linked.
  */
 export const DRIVER_LOAD_OUTCOMES = [
   "completed",

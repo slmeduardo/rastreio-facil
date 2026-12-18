@@ -12,20 +12,23 @@ const OUTCOME: Record<NonNullable<Load["outcome"]>, string> = {
   completed: "Concluída",
   cancelled: "Cancelada",
   code_expired: "Código vencido",
-  low_coverage: "Encerrada com cobertura baixa",
+  low_coverage: "Encerrada sem prêmio (regra anterior)",
   unproven_delivery: "Entrega não comprovada",
 };
 
 export function loadStatusLabel({
   status,
   outcome,
-  shipperClosedAt,
-}: Pick<Load, "status" | "outcome" | "shipperClosedAt">): string {
-  if (status === "tracking" && shipperClosedAt !== undefined) {
-    return "Resultado em análise";
-  }
+  closedBy,
+}: Pick<Load, "status" | "outcome" | "closedBy">): string {
   if (status !== "closed") {
     return STATUS[status];
   }
-  return outcome === null ? "Encerrada" : OUTCOME[outcome];
+  if (outcome === null) {
+    return "Encerrada";
+  }
+  if (outcome === "completed" && closedBy === "shipper") {
+    return "Encerrada por você";
+  }
+  return OUTCOME[outcome];
 }

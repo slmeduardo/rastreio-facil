@@ -124,21 +124,6 @@ describe("AC-04.8 — Totem por estado", () => {
     expect(totem?.footnote).toBe("O rastreio liga sozinho perto da coleta.");
   });
 
-  it("AC-04.8 encerrada por você enquanto ainda está em rastreio informa que o resultado sai depois", () => {
-    const totem = loadTotem(
-      makeLoad({
-        status: "tracking",
-        shipperClosedAt: "2026-12-07T18:00:00.000Z",
-        live: null,
-      }),
-    );
-
-    expect(totem?.title).toBe("Encerrada por você");
-    expect(totem?.items).toEqual([{ value: "—", label: "cobertura", quiet: true }]);
-    expect(totem?.footnote).toBe("O resultado sai quando o celular do motorista enviar os dados.");
-    expectNoForecast(totem);
-  });
-
   it("AC-04.8 em rastreio sem pontos aguarda o primeiro ponto, com km quieto e cobertura", () => {
     const totem = loadTotem(
       makeLoad({
@@ -345,7 +330,7 @@ describe("AC-04.8 — Totem dos estados finais", () => {
     expectNoForecast(totem);
   });
 
-  it("AC-04.8 encerrada com cobertura baixa usa o título do desfecho", () => {
+  it("AC-04.8 low_coverage legado usa o título da regra anterior", () => {
     const totem = loadTotem(
       makeLoad({
         status: "closed",
@@ -355,7 +340,30 @@ describe("AC-04.8 — Totem dos estados finais", () => {
       }),
     );
 
-    expect(totem?.title).toBe("Encerrada com cobertura baixa");
+    expect(totem?.title).toBe("Encerrada sem prêmio (regra anterior)");
+    expectNoForecast(totem);
+  });
+
+  it("AC-14.7 encerrada pelo embarcador mostra Encerrada por você, a cobertura e o prêmio do motorista", () => {
+    const closedAt = "2026-12-07T18:30:00.000Z";
+    const totem = loadTotem(
+      makeLoad({
+        status: "closed",
+        outcome: "completed",
+        closedBy: "shipper",
+        coveragePercent: 35,
+        timeline: [
+          { kind: "shipper_closed", at: closedAt },
+          { kind: "closed", at: closedAt },
+        ],
+      }),
+    );
+
+    expect(totem?.title).toBe("Encerrada por você");
+    expect(totem?.items).toHaveLength(2);
+    expectItem(totem?.items[0], { value: formatClock(closedAt), label: "encerrada" });
+    expectItem(totem?.items[1], { value: "35%", label: "cobertura" });
+    expect(norm(totem?.footnote ?? "")).toBe(norm(`O motorista recebe ${formatCents(700)}.`));
     expectNoForecast(totem);
   });
 });

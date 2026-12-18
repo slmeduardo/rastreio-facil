@@ -32,7 +32,8 @@ import {
  * and 0016_load_code_guards_swap.sql; the tracking consent guard in drizzle/0018_tracking_consent_guard.sql; the closing and receipt guards in
  * drizzle/0020_load_closing_guards.sql; the wallet guards (ledger, withdrawals, payout profiles) in
  * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql;
- * the driver trip end guards in drizzle/0028_driver_trip_end.sql.
+ * the driver trip end guards in drizzle/0028_driver_trip_end.sql; the pay-on-arrival closing guards
+ * in drizzle/0031_pay_on_arrival.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -231,7 +232,10 @@ const LOAD_STATUSES = [
   "closed",
 ] as const;
 
-/** Where the R$ 15 ends up. Exactly one per load, decided once (section 8). */
+/**
+ * Where the R$ 15 ends up. Exactly one per load, decided once (section 8).
+ * `low_coverage` is legacy: only loads closed before part 14 (ADR 0050).
+ */
 const LOAD_OUTCOMES = [
   "completed",
   "cancelled",
@@ -283,9 +287,9 @@ export const loads = pgTable(
     /** Location consent of the driver, written once when tracking starts (section 6.3). */
     trackingConsentVersion: text(),
     trackingConsentAt: timestamp({ withTimezone: true }),
-    /** The shipper's "Encerrar carga": the load ends then, its outcome is decided later. */
+    /** Legacy: the old pending shipper close (before part 14). Not written any more. */
     shipperClosedAt: timestamp({ withTimezone: true }),
-    /** The driver's phone confirmed it sent everything it had (plan 0030b). */
+    /** Legacy: the phone's sync confirmation (plan 0030b). Not written any more since part 14. */
     pointsSyncedAt: timestamp({ withTimezone: true }),
     closedAt: timestamp({ withTimezone: true }),
     closedBy: text({ enum: LOAD_CLOSERS }),
@@ -364,10 +368,10 @@ export const loads = pgTable(
       "loads_interrupted_is_unproven",
       sql`${t.interruptedAt} is null or (${t.status} = 'closed' and ${t.outcome} = 'unproven_delivery' and ${t.trackingStartedAt} is not null and ${t.shipperClosedAt} is null and ${t.closedAt} = ${t.interruptedAt})`,
     ),
-    // The driver is paid only with enough coverage (70 = MIN_COVERAGE_PERCENT; sections 7 and 8).
+    // Coverage is informative only (sections 7 and 8; ADR 0050): a completed load can have any value.
     check(
       "loads_coverage_matches_outcome",
-      sql`(${t.closedBy} is null) = (${t.coveragePercent} is null) and (${t.coveragePercent} is null or (${t.coveragePercent} between 0 and 100 and coalesce(${t.outcome} in ('completed', 'low_coverage'), false) and (${t.outcome} = 'completed') = (${t.coveragePercent} >= 70)))`,
+      sql`(${t.closedBy} is null) = (${t.coveragePercent} is null) and (${t.coveragePercent} is null or (${t.coveragePercent} between 0 and 100 and coalesce(${t.outcome} in ('completed', 'low_coverage'), false)))`,
     ),
     // A driver has at most 1 active load (section 5.3).
     uniqueIndex("loads_one_active_per_driver")

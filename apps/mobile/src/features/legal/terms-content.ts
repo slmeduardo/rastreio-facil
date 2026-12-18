@@ -16,25 +16,24 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
     title: "O serviço",
     paragraphs: [
       "O embarcador cria a carga, paga e envia um código ao motorista. O motorista usa o código e liga o rastreio pelo celular. Cada conta tem um só papel.",
-      `A garantia é de tentativa de rastreio, não de resultado. Se a cobertura (o quanto da viagem o celular registrou) ficar abaixo de ${RULES.MIN_COVERAGE_PERCENT}%, não há reembolso.`,
+      "A garantia é de tentativa de rastreio, não de resultado. Cobertura baixa não dá reembolso nem tira o prêmio do motorista.",
     ],
   },
   {
     title: "Preço, crédito e destino dos R$ 15",
     paragraphs: [
       `Cada carga custa R$ 15, mais a taxa do Pix, mostrada antes do pagamento e não reembolsável. O Pix vale por ${RULES.PIX_VALID_MINUTES} minutos.`,
-      `Concluída com qualidade (entrega comprovada e cobertura de pelo menos ${RULES.MIN_COVERAGE_PERCENT}%): R$ 7 para o motorista e R$ 8 para a plataforma.`,
+      "Concluída (canhoto aceito ou embarcador confirmou, com qualquer cobertura): R$ 7 para o motorista e R$ 8 para a plataforma.",
       "Cancelada pelo embarcador antes de o rastreio começar: R$ 15 em crédito ao embarcador.",
       `Código sem uso por ${RULES.CODE_VALID_DAYS} dias: R$ 15 em crédito ao embarcador.`,
-      "Cobertura abaixo do mínimo, por qualquer causa: os R$ 15 ficam com a plataforma.",
-      `Sem foto do canhoto nem confirmação do embarcador em ${RULES.TRACKING_MAX_HOURS} horas de rastreio: os R$ 15 ficam com a plataforma [A CONFIRMAR].`,
+      `Entrega não comprovada (sem canhoto nem confirmação do embarcador em ${RULES.TRACKING_MAX_HOURS} horas de rastreio, ou o motorista interrompeu a viagem): os R$ 15 ficam com a plataforma [A CONFIRMAR].`,
       "O crédito não expira, não pode ser sacado e só paga outras cargas.",
     ],
   },
   {
     title: "Para o motorista",
     paragraphs: [
-      "Usar o código não gera dinheiro. Os R$ 7 só são pagos se você concluir a carga com qualidade.",
+      "Usar o código não gera dinheiro. Os R$ 7 só são pagos se a carga chegar: com a foto do canhoto aceita ou a confirmação do embarcador.",
       `O saque é por Pix, com e-mail confirmado e CPF. Mínimo de R$ ${RULES.MIN_WITHDRAWAL_CENTS / 100}, liberado ${RULES.REWARD_HOLD_HOURS / 24} dias após a conclusão e bloqueado por ${RULES.WITHDRAWAL_BLOCK_HOURS} horas após trocar a senha ou a chave Pix [A CONFIRMAR]. A taxa do saque é sua.`,
     ],
   },

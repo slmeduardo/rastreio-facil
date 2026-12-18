@@ -206,11 +206,14 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
 
     const res = await close(shipper.token, id);
 
-    // The load ends now, but nothing is judged before the phone syncs.
-    expect(res.json<Load>()).toMatchObject({ status: "tracking", outcome: null });
-    expect(res.json<Load>().shipperClosedAt).toBeDefined();
+    expect(res.statusCode).toBe(200);
+    expect(res.json<Load>()).toMatchObject({
+      status: "closed",
+      outcome: "completed",
+      closedBy: "shipper",
+    });
     expectApiError(await call(shipper.token, "GET", `/loads/${id}/tracking`), 404, "not_found");
-    // A photo taken after the close only confirms the sync and is not stored.
+    // A photo after the close only returns the current state and is not stored.
     const later = receipt({ takenAt: new Date(Date.now() + 1000).toISOString() });
     expect((await deliver(driver.token, id, later)).statusCode).toBe(200);
     expect(await receipts(id)).toHaveLength(0);
@@ -233,90 +236,134 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
 
     expect(answers.map((res) => res.statusCode)).toEqual([200, 200]);
     const closed = await row(id);
-    // Whichever came first, the receipt (which follows the points) ends in at most one outcome.
-    if (closed?.status === "closed") {
-      expect(closed.outcome).toBe("completed");
-      expect(await receipts(id)).toHaveLength(closed.closedBy === "receipt" ? 1 : 0);
-    } else {
-      expect(closed?.shipperClosedAt).not.toBeNull();
-    }
-  });
-
-  it("judges a shipper's close once, after the sync, discarding later points", async () => {
-    const { shipper, driver, id } = await trackedLoad();
-    expectApiError(
-      await call(driver.token, "POST", `/driver/loads/${id}/sync-complete`),
-      409,
-      "load_not_closable",
-    );
-    await close(shipper.token, id);
-    const at = (await row(id))?.shipperClosedAt;
-    const point = (ms: number) => ({
-      recordedAt: new Date((at?.getTime() ?? 0) + ms).toISOString(),
-      lat: -22.9,
-      lng: -43.2,
-    });
-
-    const sent = await call(driver.token, "POST", `/driver/loads/${id}/points`, {
-      points: [point(-1), point(1000)],
-    });
-    expect(sent.json()).toEqual({ accepted: 1, ignored: 1, shipperClosedAt: at?.toISOString() });
-
-    // Pending: no reward, and the driver stays busy.
-    expect(await rewards(id)).toHaveLength(0);
-    const current = await call(driver.token, "GET", "/driver/load");
-    expect(current.json<DriverActiveLoad>().load?.shipperClosedAt).toBe(at?.toISOString());
-    // The database itself refuses to judge it before the sync or the deadline.
-    await expect(
-      testApp.db
-        .update(loads)
-        .set({
-          status: "closed",
-          outcome: "completed",
-          closedBy: "shipper",
-          coveragePercent: 100,
-          closedAt: at,
-        })
-        .where(eq(loads.id, id)),
-    ).rejects.toMatchObject({ cause: { constraint_name: "loads_decision_after_sync" } });
-    await testApp.app.get(LoadClosingService).decideOverdue();
-    expect((await row(id))?.status).toBe("tracking");
-    await expect(
-      testApp.db
-        .update(loads)
-        .set({ shipperClosedAt: new Date(0) })
-        .where(eq(loads.id, id)),
-    ).rejects.toMatchObject({ cause: { constraint_name: "loads_pending_close" } });
-
-    const confirm = () => call(driver.token, "POST", `/driver/loads/${id}/sync-complete`);
-    const answers = await Promise.all([confirm(), confirm()]);
-    expect(answers.map((res) => res.statusCode)).toEqual([200, 200]);
-    expect(await row(id)).toMatchObject({ outcome: "completed", closedAt: at });
+    expect(closed).toMatchObject({ status: "closed", outcome: "completed" });
+    expect(await receipts(id)).toHaveLength(closed?.closedBy === "receipt" ? 1 : 0);
     expect(await rewards(id)).toHaveLength(1);
   });
 
-  it("judges with what there is once the sync deadline passes", async () => {
-    const { shipper, id } = await trackedLoad();
-    await close(shipper.token, id);
+  it("AC-14.1 completes a load closed by the shipper at once and credits the reward in the same request", async () => {
+    const { shipper, driver, id } = await trackedLoad();
+
+    const res = await close(shipper.token, id);
+
+    expect(res.statusCode).toBe(200);
+    const seen = res.json<Load>();
+    expect(seen).toMatchObject({ status: "closed", outcome: "completed", closedBy: "shipper" });
+    expect(seen.coveragePercent).toBeGreaterThanOrEqual(0);
+    expect(seen.live).toBeNull();
+    const closed = await row(id);
+    expect(closed).toMatchObject({
+      status: "closed",
+      outcome: "completed",
+      closedBy: "shipper",
+    });
+    expect(Number.isInteger(closed?.coveragePercent)).toBe(true);
+    expect(closed?.coveragePercent).toBe(seen.coveragePercent);
+    const paid = await rewards(id);
+    expect(paid).toHaveLength(1);
+    expect(paid[0]).toMatchObject({
+      driverId: driver.user.id,
+      kind: "reward",
+      amountCents: RULES.DRIVER_REWARD_CENTS,
+    });
+    const hold = (paid[0]?.availableAt.getTime() ?? 0) - (closed?.closedAt?.getTime() ?? 0);
+    const week = RULES.REWARD_HOLD_HOURS * 3_600_000;
+    expect(hold).toBeGreaterThanOrEqual(week - 60_000);
+    expect(hold).toBeLessThanOrEqual(week + 60_000);
+
+    // Repeating the close changes nothing.
+    const before = await row(id);
+    expect((await close(shipper.token, id)).statusCode).toBe(200);
+    expect(await row(id)).toEqual(before);
+    expect(await rewards(id)).toHaveLength(1);
+  });
+
+  it("AC-14.2 pays the reward with 10% coverage by receipt and by the shipper", async () => {
+    const byReceipt = await trackedLoad();
+    const byShipper = await trackedLoad();
+    for (const { id } of [byReceipt, byShipper]) {
+      await testApp.db.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx
+          .update(loads)
+          .set({ trackingStartedAt: sql`now() - interval '299 minutes'` })
+          .where(eq(loads.id, id));
+      });
+    }
+
+    expect((await deliver(byReceipt.driver.token, byReceipt.id)).statusCode).toBe(200);
+    expect((await close(byShipper.shipper.token, byShipper.id)).statusCode).toBe(200);
+
+    for (const { id } of [byReceipt, byShipper]) {
+      expect(await row(id)).toMatchObject({
+        status: "closed",
+        outcome: "completed",
+        coveragePercent: 10,
+      });
+      expect(await rewards(id)).toMatchObject([
+        { kind: "reward", amountCents: RULES.DRIVER_REWARD_CENTS },
+      ]);
+    }
+  });
+
+  it("AC-14.4 ignores late points and a late receipt after the shipper closed the load", async () => {
+    const { shipper, driver, id } = await trackedLoad();
+    expect((await close(shipper.token, id)).statusCode).toBe(200);
+    const closed = await row(id);
+    const rewardBefore = await rewards(id);
+    const lateTime = new Date((closed?.closedAt?.getTime() ?? Date.now()) + 1000).toISOString();
+
+    expectApiError(
+      await call(driver.token, "POST", `/driver/loads/${id}/points`, {
+        points: [{ recordedAt: lateTime, lat: -22.9, lng: -43.2 }],
+      }),
+      404,
+      "not_found",
+    );
+    const lateReceipt = await deliver(driver.token, id, receipt({ takenAt: lateTime }));
+    expect(lateReceipt.statusCode).toBe(200);
+    expect(lateReceipt.json<DriverActiveLoad>().lastResult).toMatchObject({
+      loadId: id,
+      outcome: "completed",
+      closedBy: "shipper",
+      rewardCents: RULES.DRIVER_REWARD_CENTS,
+    });
+
+    expect(await receipts(id)).toHaveLength(0);
+    expect(await row(id)).toEqual(closed);
+    expect(await rewards(id)).toEqual(rewardBefore);
+  });
+
+  it("AC-14.5 finishes a legacy pending close at its shipper_closed_at and credits the reward", async () => {
+    const { driver, id } = await trackedLoad();
     await testApp.db.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx
         .update(loads)
         .set({
-          trackingStartedAt: sql`now() - interval '100 hours'`,
-          shipperClosedAt: sql`date_trunc('milliseconds', now() - interval '97 hours')`,
+          trackingStartedAt: sql`date_trunc('milliseconds', now() - interval '2 hours')`,
+          shipperClosedAt: sql`date_trunc('milliseconds', now() - interval '1 hour')`,
         })
         .where(eq(loads.id, id));
     });
+    const pending = await row(id);
+    expect(pending).toMatchObject({ status: "tracking", outcome: null });
+    expect(pending?.shipperClosedAt).not.toBeNull();
+    expect(await rewards(id)).toHaveLength(0);
 
-    await testApp.app.get(LoadClosingService).decideOverdue();
+    await testApp.app.get(LoadClosingService).closeLegacyShipperCloses();
 
-    // Three hours without a point: only the first 30 minutes are covered.
-    expect(await row(id)).toMatchObject({
-      outcome: "low_coverage",
-      coveragePercent: 16,
-      pointsSyncedAt: null,
+    const closed = await row(id);
+    expect(closed).toMatchObject({
+      status: "closed",
+      outcome: "completed",
+      closedBy: "shipper",
+      closedAt: pending?.shipperClosedAt,
     });
+    expect(closed?.coveragePercent).toEqual(expect.any(Number));
+    expect(await rewards(id)).toMatchObject([
+      { driverId: driver.user.id, kind: "reward", amountCents: RULES.DRIVER_REWARD_CENTS },
+    ]);
   });
 
   it("refuses in the database a close from tracking without its evidence", async () => {
@@ -328,15 +375,16 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
         .where(eq(loads.id, id));
     const rejectedBy = (name: string) => ({ cause: { constraint_name: name } });
 
+    // Without closed_by, the part 14 guard refuses it before the evidence check.
     await expect(set({ outcome: "completed" })).rejects.toMatchObject(
-      rejectedBy("loads_closing_evidence"),
+      rejectedBy("loads_close_on_arrival"),
     );
     await expect(
       set({ outcome: "completed", closedBy: "receipt", coveragePercent: 100 }),
     ).rejects.toMatchObject(rejectedBy("loads_closing_evidence"));
-    await expect(
-      set({ outcome: "completed", closedBy: "shipper", coveragePercent: 69 }),
-    ).rejects.toMatchObject(rejectedBy("loads_coverage_matches_outcome"));
+    await expect(set({ outcome: "completed", closedBy: "shipper" })).rejects.toMatchObject(
+      rejectedBy("loads_coverage_matches_outcome"),
+    );
   });
 });
 
@@ -433,11 +481,11 @@ describe("interrupting a trip (AC-05.7)", () => {
 
     const current = await row(id);
     expect(current).toMatchObject({
-      status: "tracking",
-      outcome: null,
+      status: "closed",
+      outcome: "completed",
+      closedBy: "shipper",
       interruptedAt: null,
     });
-    expect(current?.shipperClosedAt).not.toBeNull();
   });
 
   it("AC-05.7 answers not_found for a load of another driver", async () => {
@@ -461,17 +509,10 @@ describe("interrupting a trip (AC-05.7)", () => {
     await expectSingleOutcome(id);
   });
 
-  it("AC-05.7 leaves one outcome when the interrupt races the shipper's close and sync", async () => {
+  it("AC-05.7 leaves one outcome when the interrupt races the shipper's close", async () => {
     const { shipper, driver, id } = await trackedLoad();
-    const sync = () => call(driver.token, "POST", `/driver/loads/${id}/sync-complete`);
 
-    await Promise.all([
-      interrupt(driver.token, id),
-      (async () => {
-        await close(shipper.token, id);
-        await sync();
-      })(),
-    ]);
+    await Promise.all([interrupt(driver.token, id), close(shipper.token, id)]);
 
     await expectSingleOutcome(id);
   });
