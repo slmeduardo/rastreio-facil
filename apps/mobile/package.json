@@ -42,6 +42,7 @@
   },
   "dependencies": {
     "@expo-google-fonts/archivo-narrow": "^0.4.2",
+    "@maplibre/maplibre-react-native": "11.5.2",
     "@rastreio/shared": "workspace:*",
     "expo": "~58.0.26",
     "expo-camera": "~58.0.14",
@@ -66,6 +67,7 @@
   },
   "devDependencies": {
     "@testing-library/react-native": "^14.1.0",
+    "@types/geojson": "7946.0.16",
     "@types/jest": "30.0.0",
     "@types/leaflet": "^1.9.23",
     "@types/react": "~19.3.0",

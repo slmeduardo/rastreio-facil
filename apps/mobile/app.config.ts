@@ -51,10 +51,16 @@ const config: ExpoConfig = {
   },
   plugins: [
     "expo-router",
+    // Native map of the driver screens (0057). Not in Expo Go: needs a development build.
+    "@maplibre/maplibre-react-native",
     "expo-font",
     [
       "expo-splash-screen",
-      { image: "./assets/splash-icon.png", imageWidth: 200, backgroundColor: "#ffffff" },
+      {
+        image: "./assets/splash-icon.png",
+        imageWidth: 200,
+        backgroundColor: "#ffffff",
+      },
     ],
     [
       "expo-location",
