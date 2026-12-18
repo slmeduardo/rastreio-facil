@@ -5,18 +5,17 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte            | Entrega                                                                                                                                                                                    | Spec                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| 01 Design system | A identidade do [DESIGN.md](../../DESIGN.md) em código: tokens, componentes base com todos os estados, galeria `/design-system` só em dev e a regra que barra cor e espaço fora dos tokens | em andamento na branch `feat/design-system`, sem spec |
+| Parte                      | Entrega                                                                       | Spec                                     |
+| -------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------- |
+| 06 Ciclo da carga completo | Corrigir endereços até 2 vezes, antes do rastreio, e o motorista vê de → para | [em execução](parts/06-address-edits.md) |
 
 ## Próximo
 
 A interface vem antes das features, para tudo nascer no padrão visual.
 
-| Parte                      | Entrega                                                                                                                                                                                                                                                                                                                     | Regras       |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| 06 Ciclo da carga completo | Corrigir endereços até 2 vezes ([rascunho 0036](../archive/plans/0036-address-edits.md)) e avisar o motorista do que mudou. A troca de motorista já existe                                                                                                                                                                  | 5.4, 5.6     |
-| 07 Rastreio em aparelho    | **Guardada: só executar quando o dono pedir.** Viagem de até 7 dias com o app minimizado, com ou sem internet: 1 ponto a cada 5 min (10 parado), envio quando houver rede, aviso "O rastreio parou", guia de bateria, início automático a 500 m e "Entregou? Envie o canhoto". [Spec aprovada](parts/07-device-tracking.md) | 6.1 a 6.4, 7 |
+| Parte                   | Entrega                                                                                                                                                                                                                                                                                                                     | Regras       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 07 Rastreio em aparelho | **Guardada: só executar quando o dono pedir.** Viagem de até 7 dias com o app minimizado, com ou sem internet: 1 ponto a cada 5 min (10 parado), envio quando houver rede, aviso "O rastreio parou", guia de bateria, início automático a 500 m e "Entregou? Envie o canhoto". [Spec aprovada](parts/07-device-tracking.md) | 6.1 a 6.4, 7 |
 
 ## Depois
 
@@ -38,6 +37,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 | [03 Telas de conta](parts/03-account-screens.md)                                                              | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [05 Telas do motorista](parts/05-driver-screens.md)                                                           | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [02 Navegação e casca](parts/02-navigation.md)                                                                | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
+| 01 Design system Luz de Posto, sem spec (PR #39)                                                              | 2026-12-17              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [00 Fundação do trabalho](parts/00-foundation.md)                                                             | 2026-12-17              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | MVP em desenvolvimento: contas, carga e Pix, código, rastreio, canhoto, carteira, rotinas, troca de motorista | 2026-12-04 a 2026-12-16 | [CHANGELOG](../../CHANGELOG.md), [planos antigos](../archive/README.md) |
 
