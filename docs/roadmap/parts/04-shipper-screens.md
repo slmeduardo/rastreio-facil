@@ -221,7 +221,7 @@ Cada etapa termina com `pnpm check` verde e um commit; as etapas 1 e 2 também c
 - **Dado** o site, na escolha da coleta ou da entrega
 - **Quando** o embarcador marca e ajusta o pino no mapa e confirma
 - **Então** o ponto vem com o endereço da busca reversa e as coordenadas do pino
-- **Prova:** teste `apps/mobile/src/features/load/place-picker.test.tsx`
+- **Prova:** teste `apps/mobile/src/features/load/place-picker.web.test.tsx`
 
 ### AC-04.5 — Resumo sem previsão
 
