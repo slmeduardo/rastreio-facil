@@ -1,5 +1,6 @@
 import { type ApiError, apiErrorSchema } from "@rastreio/shared";
 import { parseRetryAfter } from "./retry-after";
+import { recordServerTime } from "./server-clock";
 
 export type ClientError =
   | { kind: "api"; status: number; error: ApiError; retryAfterSeconds: number | null }
@@ -137,8 +138,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     req.signal?.addEventListener("abort", abort);
     let response: FetchResponseLike;
     let text: string;
+    const sentAtMs = now();
     try {
       response = await fetch(`${baseUrl}${req.path}`, init);
+      recordResponseTime(response, sentAtMs, now());
       text = await response.text();
     } catch {
       return { ok: false, error: { kind: "network" } };
@@ -186,5 +189,19 @@ function parseJson(text: string): unknown {
     return JSON.parse(text);
   } catch {
     return undefined;
+  }
+}
+
+/** Every response that carries `x-server-time` (part 21, AC-21.2) feeds the clock offset. */
+function recordResponseTime(
+  response: FetchResponseLike,
+  sentAtMs: number,
+  receivedAtMs: number,
+): void {
+  const raw = response.headers.get("x-server-time");
+  if (raw === null) return;
+  const serverMs = Number(raw);
+  if (Number.isFinite(serverMs) && serverMs > 0) {
+    recordServerTime(serverMs, sentAtMs, receivedAtMs);
   }
 }

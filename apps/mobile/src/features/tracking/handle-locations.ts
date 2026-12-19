@@ -1,4 +1,5 @@
 import { type TrackingPoint, trackingPointSchema } from "@rastreio/shared";
+import { correctLocationTimes } from "@/api/server-clock";
 import type { SessionStore } from "@/features/auth/session-store";
 import { stopLocationUpdates } from "./location-updates";
 import { trackingStore } from "./tracking-store";
@@ -15,10 +16,10 @@ export type DeviceLocation = {
   coords: { latitude: number; longitude: number; accuracy: number | null };
 };
 
-function toPoint({ timestamp, mocked, coords }: DeviceLocation): TrackingPoint[] {
+function toPoint({ mocked, coords }: DeviceLocation, recordedAtMs: number): TrackingPoint[] {
   const { accuracy } = coords;
   const parsed = trackingPointSchema.safeParse({
-    recordedAt: new Date(timestamp).toISOString(),
+    recordedAt: new Date(recordedAtMs).toISOString(),
     lat: coords.latitude,
     lng: coords.longitude,
     accuracyMeters: accuracy === null || accuracy < 0 ? null : Math.min(accuracy, 100_000),
@@ -46,7 +47,17 @@ export async function handleLocations(
     await endTracking();
     return;
   }
-  await trackingStore.add(active.loadId, locations.flatMap(toPoint));
+  const phoneNowMs = Date.now();
+  const recordedAtMs = correctLocationTimes(
+    locations.map((location) => location.timestamp),
+    phoneNowMs,
+  );
+  await trackingStore.add(
+    active.loadId,
+    locations.flatMap((location, index) =>
+      toPoint(location, recordedAtMs[index] ?? location.timestamp),
+    ),
+  );
   if (Date.now() - lastUpload >= UPLOAD_EVERY_MS) {
     lastUpload = Date.now();
     await uploadPending(session.api, scope);

@@ -1,6 +1,13 @@
-import type { DriverActiveLoad, TrackingPoint } from "@rastreio/shared";
+import type { DriverActiveLoad, DriverLoad, TrackingPoint } from "@rastreio/shared";
+import { act, render } from "@testing-library/react-native";
 import { fireEvent, screen } from "expo-router/testing-library";
+import { type Ref, useEffect } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { recordServerTime } from "@/api/server-clock";
+import { AuthProvider } from "@/features/auth/auth-context";
 import { LOCAL_DATA_CLEANERS } from "@/features/auth/local-data";
+import { ReceiptCamera } from "@/features/driver/receipt-camera";
 import {
   createTestStore,
   DRIVER,
@@ -9,15 +16,40 @@ import {
   renderWithAuth,
 } from "@/test/render-with-auth";
 import * as updates from "./location-updates";
+import { type ReceiptFlow, useReceipt } from "./receipt-flow";
 import { syncTracking } from "./tracking-control";
 import { trackingStore } from "./tracking-store";
 import { uploadPending, uploadQueue } from "./upload-queue";
+
+const mockTakePictureAsync = jest.fn(async (_options?: unknown) => ({
+  base64: "/9j/",
+  uri: "file:///cache/photo.jpg",
+}));
+
+jest.mock("expo-camera", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  const { View: NativeView } = jest.requireActual<typeof import("react-native")>("react-native");
+  const MockCameraView = React.forwardRef(function MockCameraView(
+    props: { style?: StyleProp<ViewStyle> },
+    ref: Ref<{ takePictureAsync(options: unknown): Promise<unknown> }>,
+  ) {
+    React.useImperativeHandle(ref, () => ({
+      takePictureAsync: (options: unknown) => mockTakePictureAsync(options),
+    }));
+    return React.createElement(NativeView, { testID: "camera-preview", style: props.style });
+  });
+  return {
+    CameraView: MockCameraView,
+    useCameraPermissions: () => [{ granted: true }, jest.fn(async () => ({ granted: true }))],
+  };
+});
 
 jest.mock("./location-updates", () => ({
   requestLocationPermission: jest.fn(async () => true),
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),
+  currentPosition: jest.fn(async () => ({ lat: 1, lng: 1, isMocked: false })),
 }));
 
 jest.mock("./tracking-store", () => {
@@ -74,10 +106,39 @@ const points = (count: number): TrackingPoint[] =>
     lng: 2,
   }));
 const OK = { status: 200, body: { accepted: 1, ignored: 0 } };
+const PHOTO_LOAD: DriverLoad = {
+  id: LOAD_ID,
+  status: "tracking",
+  name: null,
+  pickup: { address: "A", lat: 0, lng: 0 },
+  dropoff: { address: "B", lat: 1, lng: 1 },
+  rewardCents: 700,
+  addressChanges: [],
+};
+
+const METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 0, left: 0, bottom: 0, right: 0 },
+};
+const latestReceipt: { current: ReceiptFlow | null } = { current: null };
+
+function ReceiptHarness({ load }: { load: DriverLoad }) {
+  const flow = useReceipt(load, () => {});
+  useEffect(() => {
+    latestReceipt.current = flow;
+  }, [flow]);
+  return <ReceiptCamera flow={flow} distanceToDropoff={0} />;
+}
 
 beforeEach(async () => {
   jest.clearAllMocks();
   await trackingStore.clear();
+  latestReceipt.current = null;
+  recordServerTime(Date.now(), Date.now(), Date.now());
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 it("asks for nothing and collects nothing before the consent", async () => {
@@ -209,4 +270,121 @@ it("AC-14.6 syncTracking ends tracking and wipes the queue when the API answers 
   expect(await trackingStore.getActive()).toBeNull();
   expect(await trackingStore.oldest(10)).toEqual([]);
   expect(await trackingStore.getReceipt()).toBeNull();
+});
+
+it("AC-21.3 stores and sends the corrected receipt time, and a retry sends the same time", async () => {
+  jest.useFakeTimers();
+  const phoneNow = new Date(2026, 11, 19, 14, 0, 0).getTime();
+  jest.setSystemTime(phoneNow);
+  // Phone 10 minutes ahead: server - phone = -10 minutes.
+  recordServerTime(phoneNow - 600_000, phoneNow, phoneNow);
+  const corrected = new Date(phoneNow - 600_000).toISOString();
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  const route = `POST /driver/loads/${LOAD_ID}/receipt`;
+  http.script(route, "network", { status: 200, body: { load: null } });
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await render(
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <AuthProvider store={store}>
+        <ReceiptHarness load={PHOTO_LOAD} />
+      </AuthProvider>
+    </SafeAreaProvider>,
+  );
+  const flow = latestReceipt.current;
+  if (flow === null) throw new Error("no receipt flow");
+
+  await act(async () => {
+    await flow.openCamera();
+  });
+  expect(latestReceipt.current?.cameraOpen).toBe(true);
+  await act(async () => {
+    await flow.takePhoto();
+  });
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(0);
+  });
+
+  expect((await trackingStore.getReceipt())?.takenAt).toBe(corrected);
+  const firstAttempt = http.callsTo(route);
+  expect(firstAttempt).toHaveLength(1);
+  expect(JSON.parse(firstAttempt[0]?.init.body ?? "")).toMatchObject({ takenAt: corrected });
+
+  // The offset changes before the retry: the queued receipt keeps the time first stored.
+  recordServerTime(phoneNow + 240_000, phoneNow, phoneNow);
+  await act(async () => {
+    await flow.send();
+  });
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(0);
+  });
+
+  const retry = http.callsTo(route);
+  expect(retry).toHaveLength(2);
+  expect(JSON.parse(retry[1]?.init.body ?? "")).toMatchObject({ takenAt: corrected });
+  expect(await trackingStore.getReceipt()).toBeNull();
+});
+
+it("AC-21.5 shows the wrong clock warning while tracking and hides it below 2 minutes", async () => {
+  jest.useFakeTimers();
+  const now = new Date(2026, 11, 19, 12, 0, 0).getTime();
+  jest.setSystemTime(now);
+  recordServerTime(now - 180_000, now, now);
+  const warning =
+    "O relógio do celular está errado. Ative data e hora automáticas nas configurações do celular.";
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  http.script("GET /driver/load", { status: 200, body: answer("tracking") });
+
+  await renderWithAuth(store);
+  await flush();
+  await flush();
+
+  expect(screen.getByText(warning)).toBeOnTheScreen();
+
+  await act(async () => {
+    const at = Date.now();
+    recordServerTime(at - 30_000, at, at);
+  });
+  await flush();
+
+  expect(screen.queryByText(warning)).toBeNull();
+});
+
+it("AC-21.5 uses the 119 s / 120 s boundary and warns for a positive offset too", async () => {
+  jest.useFakeTimers();
+  const now = new Date(2026, 11, 19, 12, 0, 0).getTime();
+  jest.setSystemTime(now);
+  recordServerTime(now - 119_000, now, now);
+  const warning =
+    "O relógio do celular está errado. Ative data e hora automáticas nas configurações do celular.";
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  http.script("GET /driver/load", { status: 200, body: answer("tracking") });
+
+  await renderWithAuth(store);
+  await flush();
+  await flush();
+
+  expect(screen.queryByText(warning)).toBeNull();
+
+  await act(async () => {
+    recordServerTime(now - 120_000, now, now);
+  });
+  await flush();
+  expect(screen.getByText(warning)).toBeOnTheScreen();
+
+  await act(async () => {
+    recordServerTime(now + 120_000, now, now);
+  });
+  await flush();
+  expect(screen.getByText(warning)).toBeOnTheScreen();
+
+  await act(async () => {
+    recordServerTime(now + 119_000, now, now);
+  });
+  await flush();
+  expect(screen.queryByText(warning)).toBeNull();
 });

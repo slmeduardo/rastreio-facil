@@ -21,7 +21,16 @@ tipo de corpo não aceito). Os erros do **roteador** do Fastify não chegam ao f
 (`400`) e parâmetro longo demais (`414`) são respondidos pelo `handleFrameworkError` (`app-setup.ts`)
 com `{ code: "bad_request" }`, sem ecoar a URL; outro erro do roteador vira `500 internal_error`,
 logado só pelo `describeError`. Essas respostas não passam por nenhum hook: saem sem CORS (o
-navegador vê erro de rede) e sem headers de segurança.
+navegador vê erro de rede), mas com os headers de segurança e a hora do servidor escritos pelo próprio
+`handleFrameworkError` (abaixo).
+
+## Hora do servidor
+
+**Hora do servidor** (`app-setup.ts`, parte 21): toda resposta leva `x-server-time` com os
+milissegundos desde 1970 (`Date.now()`), inclusive os erros do roteador de `handleFrameworkError` e
+os erros do `SafeExceptionFilter`. O header sai no mesmo gancho `onSend` dos headers de segurança e
+está em `exposedHeaders` do CORS para o site conseguir lê-lo. Não é segredo nem dado pessoal; o site
+não rastreia e não usa o valor, o app nativo mede a diferença do relógio do celular por ele.
 
 ## Só corpo JSON
 

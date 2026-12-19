@@ -31,7 +31,8 @@ devolvem o `Retry-After` e a tela desliga o botão até lá); **nenhum log**. Um
 chama `onSessionExpired(tokenEnviado)`, e só encerra a sessão se o token ainda é o atual;
 `sessionExpiry: "return"` (logout) só devolve o erro. `signal?` (o do escopo da conta,
 abaixo): já abortado, o pedido não sai; abortado durante, o pedido é cancelado (o mesmo
-`AbortController` do timeout); nos dois casos devolve `network`, sem `ClientError` novo. Rotas em
+`AbortController` do timeout); nos dois casos devolve `network`, sem `ClientError` novo. Lê
+`x-server-time` em toda resposta e alimenta o relógio do celular (abaixo). Rotas em
 `src/api/auth-api.ts`.
 
 ## Rotas e navegação
@@ -258,7 +259,8 @@ de guarda `local-data-coverage.test.ts`, que falha para qualquer arquivo de `src
 `expo-secure-store`, `expo-sqlite`, `expo-file-system`, `expo-task-manager` ou
 `@react-native-async-storage/async-storage` (por `import`, `require()` ou `import()`),
 `localStorage`, `sessionStorage`, `indexedDB` ou `document.cookie` sem estar ligado a um cleaner
-ou à lista de exceções. A regex tem um teste com exemplos positivos e negativos. A adoção da
+ou à lista de exceções. O offset do relógio (`api/server-clock.ts` e `.web.ts`) é fato do aparelho, não
+dado da conta: fica nas exceções, sem cleaner. A regex tem um teste com exemplos positivos e negativos. A adoção da
 sessão de outra aba (0013) não roda **nenhum** cleaner: o mesmo teste exige que todo cleaner de
 `LOCAL_DATA_CLEANERS`, de qualquer escopo, esteja em `ADOPTION_REVIEWED_CLEANERS` com o motivo
 (um cleaner novo obriga a rever a adoção).
@@ -536,6 +538,33 @@ desses blocos não garante serviço em produção. Provedor e aviso de privacida
 blocos gratuitos do `tiles.openfreemap.org`, sem chave ([0057](../decisions/0057-maplibre-native-openfreemap.md)).
 O provedor vê o IP e a região olhada. Sem rede ou nos testes e na web, a rota desenhada em
 `RouteStrip` substitui o mapa. Exige build de desenvolvimento: não roda no Expo Go.
+
+## Celular com relógio errado
+
+**Relógio do celular** (parte 21; `src/api/server-clock.ts`, `.web.ts` e `server-clock-core.ts`): cada
+resposta com `x-server-time` mede `offset = servidor − (envio + chegada) / 2`; respostas com mais de
+10 s de ida e volta são ignoradas. O último valor fica em memória e no armazenamento do aparelho
+(`SecureStore` no nativo, `localStorage` na web) com a data da medida e vale por 7 dias, para o app
+abrir sem internet; no nativo a remoção sobrescreve a chave com string vazia em vez de usar
+`deleteItemAsync`. É fato do aparelho, não dado da conta: não tem cleaner e está nas exceções do
+`local-data-coverage.test.ts`. O cliente (`src/api/client.ts`) mede em toda resposta com o cabeçalho.
+O núcleo guarda um par de referência `(relógio de parede, monotônico)` a cada medida e ao carregar o
+registro; se o salto `(parede decorrida) − (monotônica decorrida)` tiver magnitude de pelo menos 60 s
+e cancelar o offset (`|jump − offset| <= max(30 s, 10% × |offset|)`), o relógio foi corrigido à mão e
+o offset é descartado da memória e do armazenamento, notificando os ouvintes; um salto só de
+suspensão do aparelho que não casa com o offset mantém a medida.
+A correção só vale com `|offset| >= 60 s` (`CLOCK_CORRECTION_MIN_MS`, no offset bruto), e o valor
+aplicado é arredondado ao múltiplo de 10 s mais próximo para que a mesma posição repetida gere o mesmo
+`recordedAt`; `clockOffsetMs()` continua devolvendo o offset bruto. O canhoto grava
+`takenAt = correctedNow()` na fila (nova tentativa manda a mesma hora) e cada entrega de posições é
+classificada uma única vez, pelo ponto mais novo do lote: se ele estiver mais perto do relógio do
+celular do que da hora corrigida (`|agora − t| <= |agora + offset − t|`), todos os pontos do lote
+recebem o offset; senão nenhum recebe, preservando a hora do GPS. A hora corrigida fica na fila. Com
+`|offset| >= 120 s` (`CLOCK_WARNING_MIN_MS`) o painel do rastreio (`TrackingClockNotice` em
+`tracking-panel.tsx`, desenhado por `trip-screen.tsx`) mostra o `Notice` "O relógio do celular está
+errado. Ative data e hora automáticas nas configurações do celular." e some quando cai abaixo disso
+ou quando o offset é descartado; na web o aviso não aparece. O site lê o cabeçalho (exposto no CORS),
+mas não usa. O servidor não muda: a folga de 5 min e as recusas continuam iguais.
 
 ## Rastreio no celular
 

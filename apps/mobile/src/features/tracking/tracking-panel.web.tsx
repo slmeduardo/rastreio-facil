@@ -11,3 +11,8 @@ export function useTrackingSync(answer: DriverActiveLoad | null): {
   const recheck = useCallback(() => undefined, []);
   return { state: "off", recheck };
 }
+
+/** The web never collects location: no clock warning. */
+export function TrackingClockNotice() {
+  return null;
+}

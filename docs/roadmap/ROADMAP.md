@@ -26,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [21 Celular com relógio errado](parts/21-phone-clock.md)                                                      | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [20 Correções da auditoria de dinheiro](parts/20-audit-money-fixes.md)                                        | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [19 Página pública para excluir a conta](parts/19-web-account-deletion.md)                                    | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [18 Restaurar backup sem trazer contas excluídas](parts/18-restore-deletions.md)                              | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |

@@ -84,6 +84,8 @@ describe("handleFrameworkError", () => {
 
     expect(written.status).toBe(status);
     expect(written.headers?.["Content-Type"]).toBe("application/json; charset=utf-8");
+    expect(written.headers?.["x-server-time"]).toMatch(/^\d+$/);
+    expect(Math.abs(Number(written.headers?.["x-server-time"]) - Date.now())).toBeLessThan(1000);
     expect(JSON.parse(written.body ?? "")).toEqual({ code: "bad_request" });
     expect(written.body).not.toContain("ana@example.com");
     expect(errorSpy).not.toHaveBeenCalled();
@@ -115,5 +117,21 @@ describe("handleFrameworkError", () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({ code: "bad_request" });
+    expect(res.headers["x-server-time"]).toMatch(/^\d+$/);
+  });
+
+  it("answers a too-long route parameter on the adapter's own instance with 414 and x-server-time", async () => {
+    const instance = createFastifyAdapter({
+      TRUST_PROXY: false,
+      NODE_ENV: "test",
+    }).getInstance();
+    close = () => instance.close();
+    instance.get("/loads/:id", () => ({ ok: true }));
+
+    const res = await instance.inject({ method: "GET", url: `/loads/${"a".repeat(200)}` });
+
+    expect(res.statusCode).toBe(414);
+    expect(res.json()).toEqual({ code: "bad_request" });
+    expect(res.headers["x-server-time"]).toMatch(/^\d+$/);
   });
 });

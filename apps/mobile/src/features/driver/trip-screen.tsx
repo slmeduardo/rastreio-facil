@@ -15,6 +15,7 @@ import { currentPosition, hasLocationPermission } from "@/features/tracking/loca
 import type { ReceiptFlow } from "@/features/tracking/receipt-flow";
 import { useReceipt } from "@/features/tracking/receipt-flow";
 import type { TrackingState } from "@/features/tracking/tracking-control";
+import { TrackingClockNotice } from "@/features/tracking/tracking-panel";
 import { trackingStore } from "@/features/tracking/tracking-store";
 import { PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
 import { endTracking } from "@/features/tracking/upload-queue";
@@ -119,6 +120,7 @@ export function TripScreenView({
             ) : undefined
           }
         >
+          {showTotem ? <TrackingClockNotice /> : null}
           {trackingState === "off" ? (
             <View style={{ gap: spacing.sm }}>
               <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
