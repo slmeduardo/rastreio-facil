@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                                                                         | Entrega                                                                                                                           | Regras       |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| [23 Viagem sem internet e canhoto que não se perde](parts/23-offline-trip.md) | Reabrir sem internet mostra a viagem e o canhoto; GPS com prazo; sair da conta com fila pede confirmação; TRUST_PROXY obrigatório | 6.2, 6.4, 13 |
 
 ## Próximo
 
