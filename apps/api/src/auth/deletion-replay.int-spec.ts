@@ -322,7 +322,9 @@ describe("account deletion replay (part 18)", () => {
       .where(eq(shipperCreditBalances.shipperId, shipper.user.id));
     expect(creditBalance?.balanceCents).toBe(0);
     expect(await payoutProfiles(driver.user.id)).toEqual([]);
-    expect(sendMail).not.toHaveBeenCalled();
+    // Only these accounts: the background outbox may send other loads' notices meanwhile.
+    const recipients = new Set([driver.email, shipper.email]);
+    expect(sendMail.mock.calls.filter(([mail]) => recipients.has(mail.to))).toEqual([]);
     expect(
       await storedThrottleRow(testApp.db, "delete_account_email", { email: driver.email, ip }),
     ).toEqual(throttleBefore);

@@ -36,6 +36,15 @@ export const trackingLimit = (startedAt: Date) =>
 
 type TrackedLoad = typeof loads.$inferSelect & { trackingStartedAt: Date; now: number };
 
+/**
+ * A close at the server's clock (shipper, interrupt) keeps every point already stored: each one
+ * arrived before the close, so it was recorded before it, even when a phone clock ahead of the
+ * server (inside the accepted skew) stamped it later than the server's now (rule 6.3 and 6.4).
+ */
+function keptBeforeServerEnd(serverNow: number): number {
+  return serverNow + TRACKING_CLOCK_SKEW_MS;
+}
+
 function notFound(): NotFoundException {
   const body: ApiError = { code: "not_found" };
   return new NotFoundException(body);
@@ -188,7 +197,15 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
       }
       const tracked = load as TrackedLoad;
       // The database clock read under the lock, in whole milliseconds like every timestamp column.
-      await this.close(tx, tracked, "shipper", Math.trunc(tracked.now), this.shipperEnd(tracked));
+      const now = Math.trunc(tracked.now);
+      await this.close(
+        tx,
+        tracked,
+        "shipper",
+        now,
+        this.shipperEnd(tracked),
+        keptBeforeServerEnd(now),
+      );
     });
   }
 
@@ -206,7 +223,7 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
       }
       if (load.status !== "tracking" || load.shipperClosedAt !== null) throw notTracking();
       const end = new Date(load.now);
-      await this.discardPointsAfter(tx, loadId, end);
+      await this.discardPointsAfter(tx, loadId, new Date(keptBeforeServerEnd(load.now)));
       await tx
         .update(loads)
         .set({

@@ -258,6 +258,34 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
     expect(kept).toHaveLength(1);
   });
 
+  it.each([
+    ["the shipper's close", "shipper"],
+    ["the driver's interrupt", "driver"],
+  ] as const)(
+    "keeps on %s the points already stored from a phone clock ahead of the server",
+    async (_name, who) => {
+      const { shipper, driver, id } = await trackedLoad();
+      // Sent before the close, from a phone 2 minutes ahead (inside the accepted skew).
+      const sent = await call(driver.token, "POST", `/driver/loads/${id}/points`, {
+        points: [
+          { recordedAt: new Date(Date.now() + 120_000).toISOString(), lat: -22.9, lng: -43.2 },
+        ],
+      });
+      expect(sent.json<{ accepted: number }>().accepted).toBe(1);
+
+      const res =
+        who === "shipper" ? await close(shipper.token, id) : await interrupt(driver.token, id);
+      expect(res.statusCode).toBe(200);
+
+      expect((await row(id))?.closedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+      const kept = await testApp.db
+        .select()
+        .from(trackingPoints)
+        .where(eq(trackingPoints.loadId, id));
+      expect(kept).toHaveLength(1);
+    },
+  );
+
   it("lets only the owning shipper close, and only during tracking", async () => {
     const { shipper, driver, id } = await trackedLoad();
     const other = await newUser("shipper");

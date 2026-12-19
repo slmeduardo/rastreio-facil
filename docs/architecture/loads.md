@@ -97,7 +97,8 @@ uma data, com a carga encerrada há pelo menos 90 dias e sem mudar mais nada.
 trava, grava `closed_by = shipper` e calcula a cobertura com os pontos que já chegaram; ela fica congelada e é só
 informação. No canhoto, o fim oficial é a hora da foto limitada ao relógio do banco, mas só são descartados os
 pontos gravados depois da foto, no relógio do celular (o mesmo dos pontos): um celular adiantado, dentro da folga
-aceita, não perde os últimos pontos. Depois do fim, pontos recebem `404` (o app para o GPS e limpa a fila) e um canhoto devolve o estado sem
+aceita, não perde os últimos pontos. O encerramento do embarcador e a interrupção do motorista guardam todo ponto que
+já chegou: ele foi gravado antes do encerramento, mesmo que um celular adiantado marque hora posterior. Depois do fim, pontos recebem `404` (o app para o GPS e limpa a fila) e um canhoto devolve o estado sem
 guardar a foto. O banco recusa `low_coverage` novo e encerramento do embarcador fora de `tracking`, sem `completed` ou
 depois do limite de rastreio (`drizzle/0031`). `shipper_closed_at` e `points_synced_at` são legado, sem escrita nova: a
 rotina conclui na primeira volta a carga que a regra antiga deixou pendente, no `shipper_closed_at` dela.
