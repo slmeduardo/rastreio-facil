@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                   | Entrega                                                                                                                                | Spec                                    |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 16 Pronto para o deploy | Imagem Docker, migrations de produção, usuário de banco sem poder de desligar travas, cabeçalhos de segurança, site estático e roteiro | [em execução](parts/16-deploy-ready.md) |
 
 ## Próximo
 
