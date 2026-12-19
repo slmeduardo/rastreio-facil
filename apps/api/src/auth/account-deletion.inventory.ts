@@ -41,6 +41,9 @@ export const ACCOUNT_DELETION_INVENTORY = {
     password_hash: "anonymized",
     email_verified_at: "anonymized",
     password_changed_at: "anonymized",
+    // Bans (part 09): kept as they are; banning deletes the sessions before any deletion.
+    banned_at: "kept",
+    ban_reason: "kept",
   },
   userForeignKeys: {
     "sessions.user_id": { onDelete: "deleted", guard: true },
@@ -60,5 +63,9 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "withdrawals.driver_id": { onDelete: "kept", guard: true },
     // Written by triggers of loads and withdrawals (already guarded) and by the deletion itself.
     "driver_wallet_entries.driver_id": { onDelete: "kept", guard: false },
+    // Fraud records: kept pointing to the pseudonym; written by the ban service and daily task.
+    "banned_cpfs.source_user_id": { onDelete: "kept", guard: false },
+    "fraud_flags.user_id": { onDelete: "kept", guard: false },
+    "fraud_flags.other_user_id": { onDelete: "kept", guard: false },
   },
 } as const satisfies AccountDeletionInventory;

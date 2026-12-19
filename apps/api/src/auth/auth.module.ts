@@ -6,6 +6,7 @@ import { AccountDeletionService } from "./account-deletion.service.js";
 import { AccountExportService } from "./account-export.service.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
+import { BanService } from "./ban.service.js";
 import { EmailTokenService } from "./email-token.service.js";
 import { EmailVerificationController } from "./email-verification.controller.js";
 import { EmailVerificationService } from "./email-verification.service.js";
@@ -17,8 +18,8 @@ import { ThrottleService } from "./throttle.service.js";
 /**
  * Accounts, sessions, password recovery, email verification and account deletion. SessionService is
  * exported for the global SessionGuard; ThrottleService and EmailTokenService for the later plans;
- * PasswordResetService, EmailVerificationService and AccountDeletionService for the support panel
- * (rule 12).
+ * PasswordResetService, EmailVerificationService, AccountDeletionService and BanService for the
+ * support panel (rule 12).
  */
 @Module({
   imports: [MailModule, PaymentsModule],
@@ -30,6 +31,7 @@ import { ThrottleService } from "./throttle.service.js";
   ],
   providers: [
     AuthService,
+    BanService,
     SessionService,
     ThrottleService,
     EmailTokenService,
@@ -45,6 +47,7 @@ import { ThrottleService } from "./throttle.service.js";
     PasswordResetService,
     EmailVerificationService,
     AccountDeletionService,
+    BanService,
   ],
 })
 export class AuthModule {}

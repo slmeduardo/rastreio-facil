@@ -24,7 +24,8 @@ export class WalletController {
   }
 
   /**
-   * `403 invalid_credentials`, `409 cpf_in_use` / `cpf_locked` / `withdrawal_pending`, `429`.
+   * `403 invalid_credentials` / `account_banned`, `409 cpf_banned` / `cpf_in_use` / `cpf_locked` /
+   * `withdrawal_pending`, `429`.
    */
   @Post("pix-key")
   @HttpCode(200)
@@ -40,8 +41,9 @@ export class WalletController {
   }
 
   /**
-   * `409 email_not_verified` / `pix_key_required` / `withdrawal_blocked` / `quote_changed` /
-   * `withdrawal_pending` / `insufficient_balance`.
+   * `503 withdrawals_paused`; `403 account_banned`; `409 cpf_banned` / `email_not_verified` /
+   * `pix_key_required` / `withdrawal_blocked` / `quote_changed` / `withdrawal_pending` /
+   * `insufficient_balance`.
    */
   @Post("withdrawals")
   @HttpCode(200)

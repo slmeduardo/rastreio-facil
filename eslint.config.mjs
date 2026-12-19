@@ -22,7 +22,7 @@ const API_IMPORTS = {
   config: [],
   db: ["config"],
   mail: ["common", "config"],
-  payments: ["common", "config", "db"],
+  payments: ["common", "config", "db", "mail"],
   auth: ["common", "config", "db", "mail", "payments"],
   health: ["auth", "db"],
   places: ["auth", "common", "config"],

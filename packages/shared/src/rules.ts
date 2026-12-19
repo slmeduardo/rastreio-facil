@@ -12,6 +12,8 @@ export const RULES = {
   DRIVER_REWARD_CENTS: 700,
   /** Platform share on a successful load: R$ 8,00. */
   PLATFORM_SHARE_CENTS: 800,
+  /** Reserve fund set aside from the platform share for each completed load (ADR 0038): R$ 0,80. */
+  RESERVE_FUND_CENTS_PER_LOAD: 80,
   /** Radius that arms automatic tracking around the pickup point (section 6.1). */
   PICKUP_GEOFENCE_METERS: 500,
   /** Max distance from destination to accept the delivery receipt photo (section 6.4). */
@@ -41,4 +43,12 @@ export const RULES = {
   MIN_WITHDRAWAL_CENTS: 700,
   /** No withdrawal for this long after a Pix key or password change (section 11) [A CONFIRMAR]. */
   WITHDRAWAL_BLOCK_HOURS: 24,
+  /** Fraud signals (part 09, rule 4.2 and section 11): thresholds of the daily task. */
+  FRAUD_FAST_RECEIPT_MINUTES: 10,
+  FRAUD_SHORT_TRIP_PERCENT: 20,
+  FRAUD_MOCKED_POINTS_PERCENT: 20,
+  FRAUD_REPEATED_PAIR_LOADS: 5,
+  FRAUD_REPEATED_PAIR_DAYS: 30,
+  FRAUD_RELEASES: 3,
+  FRAUD_RELEASES_DAYS: 7,
 } as const;

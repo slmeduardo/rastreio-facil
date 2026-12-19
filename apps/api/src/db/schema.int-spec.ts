@@ -2366,3 +2366,136 @@ describe("payments (plan 0019)", () => {
     expect(await findCreditBalanceMismatches(db)).toEqual([]);
   });
 });
+
+describe("bans and fraud flags (part 09)", () => {
+  const HASH = "b".repeat(64);
+
+  it("accepts a ban only with a 1..500 character reason (users_ban_complete, users_ban_reason_length)", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "users_ban_complete", (sp) =>
+        sp.update(schema.users).set({ bannedAt: sql`now()` }).where(eq(schema.users.id, DRIVER)),
+      );
+      await expectViolation(tx, "users_ban_complete", (sp) =>
+        sp.update(schema.users).set({ banReason: "fraud" }).where(eq(schema.users.id, DRIVER)),
+      );
+      await expectViolation(tx, "users_ban_reason_length", (sp) =>
+        sp
+          .update(schema.users)
+          .set({ bannedAt: sql`now()`, banReason: "" })
+          .where(eq(schema.users.id, DRIVER)),
+      );
+      await expectViolation(tx, "users_ban_reason_length", (sp) =>
+        sp
+          .update(schema.users)
+          .set({ bannedAt: sql`now()`, banReason: "x".repeat(501) })
+          .where(eq(schema.users.id, DRIVER)),
+      );
+      await tx
+        .update(schema.users)
+        .set({ bannedAt: sql`now()`, banReason: "x".repeat(500) })
+        .where(eq(schema.users.id, DRIVER));
+    });
+  });
+
+  it("refuses clearing or changing a ban once set (users_ban_immutable)", async () => {
+    await inRollback(async (tx) => {
+      await tx
+        .update(schema.users)
+        .set({ bannedAt: sql`now()`, banReason: "fraud" })
+        .where(eq(schema.users.id, DRIVER));
+      for (const changes of [
+        { bannedAt: null, banReason: null },
+        { banReason: "other" },
+        { bannedAt: sql`now() - interval '1 day'` },
+      ]) {
+        await expectViolation(tx, "users_ban_immutable", (sp) =>
+          sp.update(schema.users).set(changes).where(eq(schema.users.id, DRIVER)),
+        );
+      }
+    });
+  });
+
+  it("validates and freezes banned CPF hashes (banned_cpfs)", async () => {
+    await inRollback(async (tx) => {
+      await expectViolation(tx, "banned_cpfs_hash_format", (sp) =>
+        sp.insert(schema.bannedCpfs).values({ cpfHash: "B".repeat(64), sourceUserId: DRIVER }),
+      );
+      await expectViolation(tx, "banned_cpfs_hash_format", (sp) =>
+        sp.insert(schema.bannedCpfs).values({ cpfHash: "b".repeat(63), sourceUserId: DRIVER }),
+      );
+      await tx.insert(schema.bannedCpfs).values({ cpfHash: HASH, sourceUserId: DRIVER });
+      await expectViolation(tx, "banned_cpfs_cpf_hash_unique", (sp) =>
+        sp.insert(schema.bannedCpfs).values({ cpfHash: HASH, sourceUserId: SHIPPER }),
+      );
+      await expectViolation(tx, "banned_cpfs_append_only", (sp) =>
+        sp
+          .update(schema.bannedCpfs)
+          .set({ sourceUserId: SHIPPER })
+          .where(eq(schema.bannedCpfs.cpfHash, HASH)),
+      );
+      await expectViolation(tx, "banned_cpfs_append_only", (sp) =>
+        sp.delete(schema.bannedCpfs).where(eq(schema.bannedCpfs.cpfHash, HASH)),
+      );
+      await expectViolation(tx, "banned_cpfs_no_truncate", (sp) =>
+        sp.execute(sql`truncate banned_cpfs cascade`),
+      );
+    });
+  });
+
+  it("accepts each fraud flag kind and validates its shape and dedupe key (fraud_flags)", async () => {
+    await inRollback(async (tx) => {
+      const loadId = await insertLoad(tx, validLoad("closed"));
+      const valid = (kind: string, index: number, changes: Record<string, unknown> = {}) =>
+        ({
+          kind,
+          dedupeKey: `signal-${index}`,
+          loadId: ["mocked_location", "fast_receipt", "short_trip"].includes(kind) ? loadId : null,
+          userId: DRIVER,
+          otherUserId: kind === "repeated_pair" ? SHIPPER : null,
+          ...changes,
+        }) as typeof schema.fraudFlags.$inferInsert;
+      const kinds = [
+        "mocked_location",
+        "fast_receipt",
+        "short_trip",
+        "repeated_pair",
+        "many_releases",
+      ];
+      for (const [index, kind] of kinds.entries()) {
+        await tx.insert(schema.fraudFlags).values(valid(kind, index));
+      }
+      await expectViolation(tx, "fraud_flags_kind_valid", (sp) =>
+        sp.insert(schema.fraudFlags).values(valid("unknown", 10)),
+      );
+      await expectViolation(tx, "fraud_flags_load_matches_kind", (sp) =>
+        sp.insert(schema.fraudFlags).values(valid("mocked_location", 11, { loadId: null })),
+      );
+      await expectViolation(tx, "fraud_flags_other_user_matches_kind", (sp) =>
+        sp.insert(schema.fraudFlags).values(valid("repeated_pair", 12, { otherUserId: null })),
+      );
+      await expectViolation(tx, "fraud_flags_dedupe_key_length", (sp) =>
+        sp.insert(schema.fraudFlags).values(valid("many_releases", 13, { dedupeKey: "" })),
+      );
+      await expectViolation(tx, "fraud_flags_dedupe_key_unique", (sp) =>
+        sp.insert(schema.fraudFlags).values(valid("many_releases", 14, { dedupeKey: "signal-0" })),
+      );
+      const [stored] = await tx
+        .select({ id: schema.fraudFlags.id })
+        .from(schema.fraudFlags)
+        .where(eq(schema.fraudFlags.dedupeKey, "signal-0"));
+      if (!stored) throw new Error("insert returned no row");
+      await expectViolation(tx, "fraud_flags_append_only", (sp) =>
+        sp
+          .update(schema.fraudFlags)
+          .set({ details: { changed: 1 } })
+          .where(eq(schema.fraudFlags.id, stored.id)),
+      );
+      await expectViolation(tx, "fraud_flags_append_only", (sp) =>
+        sp.delete(schema.fraudFlags).where(eq(schema.fraudFlags.id, stored.id)),
+      );
+      await expectViolation(tx, "fraud_flags_no_truncate", (sp) =>
+        sp.execute(sql`truncate fraud_flags cascade`),
+      );
+    });
+  });
+});

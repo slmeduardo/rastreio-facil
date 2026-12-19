@@ -3,6 +3,25 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 09 — Dinheiro e antifraude (2026-12-18)
+
+O dinheiro no provedor sempre cobre o que a plataforma deve; quando não cobre, os saques param (regra 11).
+
+### Adicionado
+
+- Fundo de reserva: R$ 0,80 por carga concluída, lançado pelo banco na conclusão, só de inclusão
+  ([0038](docs/decisions/0038-reserve-fund.md), valor à espera do dono).
+- Conferência diária de caixa: saldo do provedor contra créditos, prêmios das cargas ativas, carteiras, saques em
+  andamento e fundo. Com falta, o suporte recebe e-mail e os saques novos recebem "Saques pausados para conferência.
+  Seu saldo está seguro. Tente mais tarde."
+- Bloqueio de conta: não entra, perde as sessões, não redefine a senha nem saca; o CPF dela não saca em outra conta.
+- Alertas de fraude diários, sem mexer em dinheiro: GPS falso, canhoto rápido, trajeto curto, par repetido e muitas
+  trocas.
+
+### Mudado
+
+- Nova variável `CPF_HASH_SECRET`, obrigatória em produção.
+
 ## Parte 10 — Privacidade (2026-12-18)
 
 Cada conta baixa os próprios dados, e a foto do canhoto não fica guardada para sempre (regra 13).

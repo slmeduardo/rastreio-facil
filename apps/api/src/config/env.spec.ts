@@ -107,7 +107,12 @@ describe("SUPPORT_EMAIL", () => {
 
 describe("APP_URL", () => {
   const SAFE = { ...REQUIRED, NODE_ENV: "development" };
-  const PRODUCTION = { ...REQUIRED, NODE_ENV: "production", THROTTLE_KEY_SECRET: SECRET_32 };
+  const PRODUCTION = {
+    ...REQUIRED,
+    NODE_ENV: "production",
+    THROTTLE_KEY_SECRET: SECRET_32,
+    CPF_HASH_SECRET: SECRET_32,
+  };
 
   /** The messages of the APP_URL issues of `envSchema`, without the boot locks. */
   function appUrlIssues(raw: Record<string, string | undefined>): string[] {
@@ -160,6 +165,7 @@ describe("CORS_ORIGINS", () => {
     ...REQUIRED,
     NODE_ENV: "production",
     THROTTLE_KEY_SECRET: SECRET_32,
+    CPF_HASH_SECRET: SECRET_32,
     APP_URL: "https://app.test",
   };
 
@@ -272,6 +278,7 @@ describe("PIX_PROVIDER", () => {
     const message = errorOf({
       NODE_ENV: "production",
       THROTTLE_KEY_SECRET: SECRET_32,
+      CPF_HASH_SECRET: SECRET_32,
       APP_URL: "https://app.test",
     });
 
@@ -382,6 +389,52 @@ describe("THROTTLE_KEY_SECRET", () => {
   });
 });
 
+describe("CPF_HASH_SECRET", () => {
+  it("is required in production, with a hint and without values", () => {
+    const message = errorOf({ NODE_ENV: "production", THROTTLE_KEY_SECRET: SECRET_32 });
+
+    expect(message).toContain("CPF_HASH_SECRET");
+    expect(message).toContain("openssl rand -base64 32");
+  });
+
+  it.each(["development", "test"])("may be absent in %s", (nodeEnv) => {
+    expect(validateEnv({ ...REQUIRED, NODE_ENV: nodeEnv }).CPF_HASH_SECRET).toBeUndefined();
+  });
+
+  it.each(["development", "production"])(
+    "refuses 31 characters in %s without echoing the value",
+    (nodeEnv) => {
+      const secret = `${"x".repeat(30)}Q`;
+      const message = errorOf({
+        NODE_ENV: nodeEnv,
+        THROTTLE_KEY_SECRET: SECRET_32,
+        CPF_HASH_SECRET: secret,
+      });
+
+      expect(message).toContain("CPF_HASH_SECRET");
+      expect(message).toContain("at least 32 characters");
+      expect(message).not.toContain(secret);
+    },
+  );
+
+  it.each(["development", "production"])("refuses a whitespace-only secret in %s", (nodeEnv) => {
+    const message = errorOf({
+      NODE_ENV: nodeEnv,
+      THROTTLE_KEY_SECRET: SECRET_32,
+      CPF_HASH_SECRET: " ".repeat(32),
+    });
+
+    expect(message).toContain("CPF_HASH_SECRET");
+    expect(message).toContain("must not be only whitespace");
+  });
+
+  it("accepts 32 characters", () => {
+    expect(validateEnv({ ...REQUIRED, CPF_HASH_SECRET: SECRET_32 }).CPF_HASH_SECRET).toBe(
+      SECRET_32,
+    );
+  });
+});
+
 describe("readBootEnv", () => {
   it("validates the raw strings: defaults included, CORS_ORIGINS split into an array", () => {
     const booted = readBootEnv({
@@ -414,6 +467,7 @@ describe("readBootEnv", () => {
           ...REQUIRED,
           NODE_ENV: "production",
           THROTTLE_KEY_SECRET: SECRET_32,
+          CPF_HASH_SECRET: SECRET_32,
           APP_URL: "https://app.test",
         }),
       ).toThrow('terms version "draft" cannot run in production');

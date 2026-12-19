@@ -17,18 +17,18 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 ## Depois
 
-| Parte                    | Entrega                                                                                                                                                                      | Regras      | Espera você                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | --------------------------------------------------- |
-| 08 Notificações          | Push e e-mail: motorista vinculado, rastreio iniciado, endereço alterado, carga encerrada, prêmio liberado                                                                   | 5, 6        | —                                                   |
-| 09 Dinheiro e antifraude | Conferência diária de caixa que bloqueia saques; fundo de reserva; banimento por conta, aparelho e CPF; GPS falso; padrões suspeitos, com as cargas pagas de cobertura baixa | 4.2, 8, 11  | [0038](../decisions/0038-reserve-fund.md)           |
-| 11 Integrações reais     | Pix, busca de endereço, e-mail e armazenamento do canhoto, atrás das portas que já existem                                                                                   | 4, 5.1, 6.4 | [0044](../decisions/0044-real-providers.md)         |
-| 12 Suporte               | Painel SUPERADMIN com registro imutável de ações, e chat                                                                                                                     | 12          | [0043](../decisions/0043-support-admin-approval.md) |
-| 13 Deploy e lojas        | [Pré-requisitos do deploy](../product/launch-checklist.md#6-pré-requisitos-do-primeiro-deploy), hospedagem, domínio, EAS e publicação                                        | 13          | contas, domínio e revisão legal                     |
+| Parte                | Entrega                                                                                                                               | Regras      | Espera você                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------- | --------------------------------------------------- |
+| 08 Notificações      | Push e e-mail: motorista vinculado, rastreio iniciado, endereço alterado, carga encerrada, prêmio liberado                            | 5, 6        | —                                                   |
+| 11 Integrações reais | Pix, busca de endereço, e-mail e armazenamento do canhoto, atrás das portas que já existem                                            | 4, 5.1, 6.4 | [0044](../decisions/0044-real-providers.md)         |
+| 12 Suporte           | Painel SUPERADMIN com registro imutável de ações, e chat                                                                              | 12          | [0043](../decisions/0043-support-admin-approval.md) |
+| 13 Deploy e lojas    | [Pré-requisitos do deploy](../product/launch-checklist.md#6-pré-requisitos-do-primeiro-deploy), hospedagem, domínio, EAS e publicação | 13          | contas, domínio e revisão legal                     |
 
 ## Feito
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [09 Dinheiro e antifraude](parts/09-money-antifraud.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [10 Privacidade](parts/10-privacy.md)                                                                         | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [06 Corrigir endereços](parts/06-address-edits.md)                                                            | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [14 Fim da carga e pagamento](parts/14-load-closing.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |

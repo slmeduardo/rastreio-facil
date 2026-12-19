@@ -13,6 +13,7 @@ const TRUST_PROXY_FORMAT =
 const TRUST_PROXY_TOO_BROAD =
   "TRUST_PROXY must not trust ranges broader than /8 (IPv4) or /7 (IPv6): with a range that wide almost any client could choose its own IP, as with true";
 const THROTTLE_KEY_SECRET_HINT = "generate one with `openssl rand -base64 32`";
+const CPF_HASH_SECRET_HINT = "generate one with `openssl rand -base64 32`";
 const ORIGIN_CANONICAL =
   "must be an origin only (scheme, host and optional port), without path, query, fragment or trailing slash";
 const ORIGIN_SCHEME = "must use http:// or https://";
@@ -185,6 +186,19 @@ export const envSchema = z
       })
       .optional(),
     /**
+     * HMAC key of `banned_cpfs` (auth/ban.service.ts). Dedicated so rotating the attempt-counter
+     * secret does not invalidate the hashes. Required in production; elsewhere a missing value
+     * becomes a random secret per process (see auth/cpf-hash.ts). Never rotate without re-hashing
+     * `banned_cpfs`.
+     */
+    CPF_HASH_SECRET: z
+      .string()
+      .min(32, { message: `must have at least 32 characters (${CPF_HASH_SECRET_HINT})` })
+      .refine((value) => value.trim() !== "", {
+        message: `must not be only whitespace (${CPF_HASH_SECRET_HINT})`,
+      })
+      .optional(),
+    /**
      * Origin of the app that opens the links sent by email (`<APP_URL>/reset-password#token=…`).
      * Canonical (`new URL(v).origin === v`), http or https only; https and required in production.
      */
@@ -235,6 +249,13 @@ export const envSchema = z
         code: "custom",
         path: ["THROTTLE_KEY_SECRET"],
         message: `required in production (${THROTTLE_KEY_SECRET_HINT})`,
+      });
+    }
+    if (env.NODE_ENV === "production" && env.CPF_HASH_SECRET === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CPF_HASH_SECRET"],
+        message: `required in production (${CPF_HASH_SECRET_HINT})`,
       });
     }
     if (

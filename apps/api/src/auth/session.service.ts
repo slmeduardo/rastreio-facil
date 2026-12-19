@@ -14,6 +14,8 @@ import { generateSessionToken, hashSessionToken } from "./session-token.js";
 export interface FoundSession {
   sessionId: string;
   needsRenewal: boolean;
+  /** A banned account (part 09): the guard answers 403 account_banned, never renews. */
+  banned: boolean;
   user: AuthUser;
 }
 
@@ -51,6 +53,7 @@ export class SessionService {
         email: users.email,
         role: users.role,
         emailVerifiedAt: users.emailVerifiedAt,
+        bannedAt: users.bannedAt,
       })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
@@ -64,7 +67,12 @@ export class SessionService {
       )
       .limit(1);
     if (!row) return null;
-    return { sessionId: row.sessionId, needsRenewal: row.needsRenewal, user: toAuthUser(row) };
+    return {
+      sessionId: row.sessionId,
+      needsRenewal: row.needsRenewal,
+      banned: row.bannedAt !== null,
+      user: toAuthUser(row),
+    };
   }
 
   /** Write only: pushes the deadline to now + TTL, never past created_at + MAX_AGE. */

@@ -90,6 +90,8 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
   público de quem testou>)`, e não com a do IP do proxy.
 - [ ] `THROTTLE_KEY_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -base64 32`), guardado
       como segredo do provedor, nunca no repositório.
+- [ ] `CPF_HASH_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -base64 32`), guardado como
+      segredo do provedor, nunca no repositório; nunca girar sem recalcular os hashes de `banned_cpfs`.
 - [ ] **Log do Postgres sem dado pessoal:** `log_error_verbosity = terse` (tira o
       `DETAIL: Key (email)=(…)`), `log_min_error_statement = panic`, `log_parameter_max_length_on_error = 0`,
       `log_parameter_max_length = 0`, `log_statement = none`; conferir `log_min_duration_statement` e
@@ -100,9 +102,10 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
 - [ ] Termos e política de privacidade publicados (plano **0032**) e `CURRENT_TERMS_VERSION` diferente
       de `"draft"` (a API se recusa a subir em produção sem isso).
 - [ ] `NODE_ENV=production` no ambiente do processo, conferido no deploy real. Sem ele a API não exige
-      `THROTTLE_KEY_SECRET` (gera um segredo aleatório por processo, e os contadores recomeçam a cada
-      boot), não recusa os termos `"draft"` e trata o ambiente como dev (o Pix simulado só sobe com
-      `NODE_ENV` explícito de dev/teste e banco local, plano 0020).
+      `THROTTLE_KEY_SECRET` nem `CPF_HASH_SECRET` (gera um segredo aleatório por processo: os contadores
+      recomeçam e os hashes de `banned_cpfs` deixam de bater a cada boot), não recusa os termos `"draft"`
+      e trata o ambiente como dev (o Pix simulado só sobe com `NODE_ENV` explícito de dev/teste e banco
+      local, plano 0020).
 - [ ] **Papel do banco da API separado do dono das migrations** (plano 0019, Em aberto 11): `REVOKE`
       de escrita direta nas tabelas de dinheiro (`shipper_credit_balances`) e funções de lançamento
       `SECURITY DEFINER`; as travas do banco não valem para o dono das tabelas.

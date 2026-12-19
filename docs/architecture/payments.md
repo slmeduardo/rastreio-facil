@@ -88,10 +88,44 @@ resultado desconhecido fica `processing` e é reenviado com o mesmo id. CPF e ch
 mascarados e nunca vão para log. Mínimo R$ 7 ([0049](../decisions/0049-withdrawal-minimum-seven.md)), taxa simulada R$ 1 e bloqueio de 24 h
 após trocar senha ou chave `[A CONFIRMAR]`.
 
+**Contas bloqueadas e CPF bloqueado** (parte 09; ver [auth.md](auth.md#bloqueio-de-conta-e-cpf)):
+`POST /driver/wallet/pix-key` e `POST /driver/wallet/withdrawals` respondem `403 account_banned` para a conta
+bloqueada e `409 cpf_banned` quando o CPF está em `banned_cpfs` (também na criação do perfil de recebimento). O
+saque continua recusando `503 withdrawals_paused` enquanto a última conferência não estiver ok.
+
+## Fundo de reserva
+
+**Fundo de reserva** (regra 15, item 5; [0038](../decisions/0038-reserve-fund.md)): `reserve_fund_entries`
+(só de inclusão) ganha R$ 0,80 por carga concluída, por gatilho em `loads` na mesma transação do
+canhoto ou do encerramento pelo embarcador; o banco recusa mudança, exclusão, `TRUNCATE` e lançamento
+para carga que não está concluída. Só o suporte usa o fundo.
+
 ## Conferência de caixa
 
-**Conferência de caixa** (regra 11): `findCreditBalanceMismatches`
-(`payments/credit-reconciliation.ts`) devolve os saldos diferentes da soma do livro.
+**Conferência de caixa** (regra 11; `payments/cash-reconciliation.service.ts`): tarefa diária que lê
+tudo numa transação `REPEATABLE READ` e grava uma linha em `cash_reconciliations` (só de inclusão,
+com checks para `ok = (shortfall_cents = 0 e credit_mismatches = 0)`). O que a plataforma deve é a
+soma de: créditos dos embarcadores (`shipper_credit_balances`); `driver_reward_cents` das cargas em
+`paid`, `linked` ou `tracking`; créditos já usados em cargas ainda em `awaiting_payment`
+(`loads.credit_applied_cents`, coluna `pending_credit_cents`); saldo das carteiras
+(`driver_wallet_entries`, a receber e disponível); saques em `processing` (`withdrawals.amount_cents`);
+e o fundo de reserva. `shortfall_cents` é `max(0, devido − saldo do provedor)`. O saldo vem de
+`PixProvider.balanceCents()`, lido antes e depois da transação do instantâneo: se os dois valores
+diferem, a conferência inteira é refeita (até 3 tentativas); se ainda assim não estabilizar, grava os
+valores mais recentes e só marca falta quando os dois valores confirmam (`devido` maior que ambos),
+senão grava falta zero. O provedor simulado soma `price_cents − credit_applied_cents` das cargas já
+pagas (`paid`, `linked`, `tracking` ou `closed`) e subtrai `amount_cents` dos saques `paid` (o valor
+sacado inclui a taxa que o provedor retém). A margem da plataforma fica no provedor, então um saldo
+saudável normalmente é maior que o devido. `credit_mismatches` conta os saldos diferentes do livro
+(`findCreditBalanceMismatches` em `payments/credit-reconciliation.ts`). Se o provedor falhar no boot
+ou numa execução agendada, a conferência registra o erro e não grava linha: o último resultado (e o
+estado da pausa de saques) fica valendo.
+
+**Saques pausados:** enquanto a última linha de `cash_reconciliations` tiver `ok = false`, um saque
+novo recebe `503 withdrawals_paused` ("Saques pausados para conferência. Seu saldo está seguro.
+Tente mais tarde."); sem nenhuma linha ainda, os saques seguem liberados. Quando a conferência não
+está ok, o suporte recebe um e-mail (no MVP, o transporte de console) com o assunto
+"Conferência de caixa: falta de R$ X". Cargas e créditos seguem normais.
 
 ## Retenção
 

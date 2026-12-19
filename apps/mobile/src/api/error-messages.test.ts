@@ -45,6 +45,10 @@ describe("messageForError", () => {
     // One source: the literal is checked with the link texts (link-messages.test.ts).
     ["invalid_token", INVALID_TOKEN_MESSAGE],
     ["service_unavailable", "O serviço está ocupado. Tente de novo em alguns segundos."],
+    [
+      "withdrawals_paused",
+      "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde.",
+    ],
     ["active_load", "Você tem uma carga em andamento."],
     ["not_found", SOMETHING_WRONG],
     ["payload_too_large", SOMETHING_WRONG],
@@ -52,6 +56,18 @@ describe("messageForError", () => {
     ["internal_error", SOMETHING_WRONG],
   ])("%s → %p", (code, expected) => {
     expect(messageForError(apiError(code))).toBe(expected);
+  });
+
+  it("AC-09.7 maps the new ban texts and the paused withdrawal text", () => {
+    expect(messageForError(apiError("account_banned", null, 403))).toBe(
+      "Sua conta foi bloqueada. Fale com o suporte.",
+    );
+    expect(messageForError(apiError("cpf_banned", null, 409))).toBe(
+      "Este CPF não pode receber saques. Fale com o suporte.",
+    );
+    expect(messageForError(apiError("withdrawals_paused", null, 503))).toBe(
+      "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde.",
+    );
   });
 
   it("network and unexpected", () => {

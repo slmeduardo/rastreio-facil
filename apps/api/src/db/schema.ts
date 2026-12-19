@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   doublePrecision,
@@ -34,7 +35,9 @@ import {
  * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql;
  * the driver trip end guards in drizzle/0028_driver_trip_end.sql; the pay-on-arrival closing guards
  * in drizzle/0031_pay_on_arrival.sql; the receipt photo retention guard in
- * drizzle/0033_receipt_retention.sql.
+ * drizzle/0033_receipt_retention.sql; the reserve fund and cash reconciliation guards in
+ * drizzle/0034_money_antifraud.sql; the ban and fraud flag guards in
+ * drizzle/0035_bans_and_fraud_flags.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -76,6 +79,10 @@ export const users = pgTable(
     updatedAt: updatedAt(),
     /** Set once by the account deletion (plan 0008); the row stays for the FKs, with no personal data. */
     deletedAt: timestamp({ withTimezone: true }),
+    /** Set by the ban service (part 09); once set it never changes (`users_ban_immutable`). */
+    bannedAt: timestamp({ withTimezone: true }),
+    /** Why the account was banned (part 09), 1 to 500 characters; kept after deletion. */
+    banReason: text(),
   },
   (t) => [
     check("users_role_valid", sql`${t.role} in ${USER_ROLES}`.inlineParams()),
@@ -88,7 +95,35 @@ export const users = pgTable(
       "users_deleted_anonymized",
       sql`${t.deletedAt} is null or (${t.email} = 'deleted-' || ${t.id}::text || '@invalid' and ${t.passwordHash} = '!' and ${t.name} is null and ${t.emailVerifiedAt} is null and ${t.passwordChangedAt} is null)`,
     ),
+    check("users_ban_complete", sql`(${t.bannedAt} is null) = (${t.banReason} is null)`),
+    check(
+      "users_ban_reason_length",
+      sql`${t.banReason} is null or char_length(${t.banReason}) between 1 and 500`,
+    ),
     uniqueIndex("users_email_unique").on(t.email),
+  ],
+);
+
+/**
+ * CPFs of banned accounts (part 09; rule 11): only the HMAC-SHA256 hash (`auth/cpf-hash.ts`), never
+ * the CPF. Append-only; another account cannot set a payout profile or withdraw with this CPF.
+ */
+export const bannedCpfs = pgTable(
+  "banned_cpfs",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** Lowercase hex `HMAC-SHA256(secret, "cpf\0" + cpf)`. */
+    cpfHash: text().notNull(),
+    /** Account banned with this CPF; the row stays after deletion. */
+    sourceUserId: uuid()
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("banned_cpfs_hash_format", sql`${t.cpfHash} ~ '^[0-9a-f]{64}$'`),
+    uniqueIndex("banned_cpfs_cpf_hash_unique").on(t.cpfHash),
+    index("banned_cpfs_source_user_idx").on(t.sourceUserId),
   ],
 );
 
@@ -386,6 +421,8 @@ export const loads = pgTable(
     index("loads_shipper_awaiting_payment_idx")
       .on(t.shipperId)
       .where(sql`${t.status} = 'awaiting_payment'`),
+    // Daily fraud scan of closed loads (part 09).
+    index("loads_closed_idx").on(t.closedAt).where(sql`${t.status} = 'closed'`),
   ],
 );
 
@@ -477,6 +514,8 @@ export const loadCodes = pgTable(
     uniqueIndex("load_codes_one_active_per_load").on(t.loadId).where(sql`${t.status} = 'active'`),
     // A driver's last result without an active load looks up their revoked codes.
     index("load_codes_driver_revoked_idx").on(t.usedBy).where(sql`${t.status} = 'revoked'`),
+    // Daily fraud scan of recent revocations (part 09).
+    index("load_codes_revoked_at_idx").on(t.revokedAt).where(sql`${t.revokedAt} is not null`),
   ],
 );
 
@@ -572,6 +611,52 @@ export const deliveryReceipts = pgTable(
     check("delivery_receipts_size_valid", sql`${t.sizeBytes} > 0`),
     uniqueIndex("delivery_receipts_storage_key_unique").on(t.storageKey),
     index("delivery_receipts_driver_idx").on(t.driverId),
+  ],
+);
+
+const FRAUD_FLAG_KINDS = [
+  "mocked_location",
+  "fast_receipt",
+  "short_trip",
+  "repeated_pair",
+  "many_releases",
+] as const;
+
+/**
+ * Signals found by the daily fraud task (part 09; sections 4.2 and 11), append-only. No signal moves
+ * money by itself: support decides in part 12. `dedupe_key` makes each signal appear once.
+ */
+export const fraudFlags = pgTable(
+  "fraud_flags",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    kind: text({ enum: FRAUD_FLAG_KINDS }).notNull(),
+    /** Stable key of the signal: kind + load, pair and week, or driver and week. */
+    dedupeKey: text().notNull(),
+    /** The load of a load signal (`mocked_location`, `fast_receipt`, `short_trip`). */
+    loadId: uuid().references(() => loads.id),
+    /** The driver under observation (the account the signal points to). */
+    userId: uuid().references(() => users.id),
+    /** The shipper of a `repeated_pair` signal. */
+    otherUserId: uuid().references(() => users.id),
+    /** Counts, measures and reason codes only, never coordinates or other personal data. */
+    details: jsonb().$type<Record<string, number | boolean | string>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("fraud_flags_kind_valid", sql`${t.kind} in ${FRAUD_FLAG_KINDS}`.inlineParams()),
+    check("fraud_flags_dedupe_key_length", sql`char_length(${t.dedupeKey}) between 1 and 200`),
+    check(
+      "fraud_flags_load_matches_kind",
+      sql`(${t.kind} in ('mocked_location', 'fast_receipt', 'short_trip')) = (${t.loadId} is not null)`,
+    ),
+    check(
+      "fraud_flags_other_user_matches_kind",
+      sql`(${t.kind} = 'repeated_pair') = (${t.otherUserId} is not null)`,
+    ),
+    uniqueIndex("fraud_flags_dedupe_key_unique").on(t.dedupeKey),
+    index("fraud_flags_created_at_idx").on(t.createdAt.desc()),
+    index("fraud_flags_user_idx").on(t.userId),
   ],
 );
 
@@ -941,5 +1026,79 @@ export const driverWalletEntries = pgTable(
       .on(t.driverId)
       .where(sql`${t.kind} = 'account_deleted_forfeit'`),
     index("driver_wallet_entries_driver_idx").on(t.driverId, t.createdAt),
+  ],
+);
+
+/**
+ * Reserve fund of the platform (ADR 0038): R$ 0,80 per completed load, append-only. The database
+ * writes the entry when a load becomes `closed` + `completed` (`drizzle/0034`); only support uses
+ * the fund. Its sum is part of what the platform owes (rule 11).
+ */
+export const reserveFundEntries = pgTable(
+  "reserve_fund_entries",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    loadId: uuid()
+      .notNull()
+      .references(() => loads.id),
+    /** One completion sets aside one entry; the trigger writes 80 = RULES.RESERVE_FUND_CENTS_PER_LOAD. */
+    amountCents: bigint({ mode: "number" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("reserve_fund_entries_amount_positive", sql`${t.amountCents} > 0`),
+    uniqueIndex("reserve_fund_entries_load_unique").on(t.loadId),
+  ],
+);
+
+/**
+ * Daily cash reconciliation (rule 11; plan 09): append-only snapshots of what the provider holds
+ * against what the platform owes. `ok` is false when there is a shortfall or a shipper credit
+ * balance differs from its ledger; new withdrawals are paused while the latest row is not ok.
+ */
+export const cashReconciliations = pgTable(
+  "cash_reconciliations",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    ranAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** `PixProvider.balanceCents()` (the latest read when the two reads differ). */
+    providerBalanceCents: bigint({ mode: "number" }).notNull(),
+    /** Sum of `shipper_credit_balances.balance_cents`. */
+    shipperCreditsCents: bigint({ mode: "number" }).notNull(),
+    /** Sum of `loads.driver_reward_cents` of loads in `paid`, `linked` or `tracking`. */
+    activeRewardsCents: bigint({ mode: "number" }).notNull(),
+    /**
+     * Sum of `loads.credit_applied_cents` of loads in `awaiting_payment`: credit already debited
+     * from the shipper balance and not yet received by Pix, so still owed to the shipper.
+     */
+    pendingCreditCents: bigint({ mode: "number" }).notNull().default(0),
+    /** Sum of `driver_wallet_entries.amount_cents` (pending plus available, not yet withdrawn). */
+    driverBalancesCents: bigint({ mode: "number" }).notNull(),
+    /** Sum of `withdrawals.amount_cents` with status `processing`. */
+    withdrawalsInFlightCents: bigint({ mode: "number" }).notNull(),
+    /** Sum of `reserve_fund_entries.amount_cents`. */
+    reserveFundCents: bigint({ mode: "number" }).notNull(),
+    /** Count of balances that differ from their shipper credit ledger (`findCreditBalanceMismatches`). */
+    creditMismatches: integer().notNull(),
+    /**
+     * `max(0, owed - provider balance)`, where `owed` is the six liability columns. When the
+     * provider balance was not stable across the snapshot and both reads did not confirm the
+     * shortfall, it is recorded as 0 (see `CashReconciliationService.run`).
+     */
+    shortfallCents: bigint({ mode: "number" }).notNull(),
+    ok: boolean().notNull(),
+  },
+  (t) => [
+    check("cash_reconciliations_shortfall_non_negative", sql`${t.shortfallCents} >= 0`),
+    check("cash_reconciliations_credit_mismatches_non_negative", sql`${t.creditMismatches} >= 0`),
+    check(
+      "cash_reconciliations_parts_non_negative",
+      sql`${t.shipperCreditsCents} >= 0 and ${t.activeRewardsCents} >= 0 and ${t.pendingCreditCents} >= 0 and ${t.driverBalancesCents} >= 0 and ${t.withdrawalsInFlightCents} >= 0 and ${t.reserveFundCents} >= 0`,
+    ),
+    check(
+      "cash_reconciliations_ok_matches",
+      sql`${t.ok} = (${t.shortfallCents} = 0 and ${t.creditMismatches} = 0)`,
+    ),
+    index("cash_reconciliations_ran_at_idx").on(t.ranAt.desc()),
   ],
 );

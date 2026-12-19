@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   type OnModuleInit,
   UnauthorizedException,
@@ -39,6 +40,11 @@ function conflict(body: ApiError): ConflictException {
 function invalidCredentials(): UnauthorizedException {
   const body: ApiError = { code: "invalid_credentials" };
   return new UnauthorizedException(body);
+}
+
+function accountBanned(): ForbiddenException {
+  const body: ApiError = { code: "account_banned" };
+  return new ForbiddenException(body);
 }
 
 @Injectable()
@@ -92,6 +98,10 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
+   * A banned account answers `403 account_banned` only after the password matches: a wrong password
+   * (and an unknown or deleted email) stays `401 invalid_credentials`, so the response never reveals
+   * which emails exist to someone without the password. The session guard refuses its old sessions.
+   *
    * Same answer for an unknown email and a wrong password, after the same amount of work.
    * Attempt limits first (rule 11), in this order, each one stopping the next: `login_ip` (only
    * failures count), `login_email_ip` (brute force from one IP) and `login_email` (distributed
@@ -129,10 +139,11 @@ export class AuthService implements OnModuleInit {
       },
     );
     if (!user || !valid) throw invalidCredentials();
+    if (user.bannedAt !== null) throw accountBanned();
 
-    const token = await this.database.db.transaction(async (tx) => {
+    const created = await this.database.db.transaction(async (tx) => {
       const [current] = await tx
-        .select({ id: users.id })
+        .select({ id: users.id, bannedAt: users.bannedAt })
         .from(users)
         .where(
           and(
@@ -142,9 +153,13 @@ export class AuthService implements OnModuleInit {
           ),
         )
         .for("share");
-      return current ? this.sessions.create(tx, user.id) : null;
+      if (!current) return { kind: "invalid" as const };
+      if (current.bannedAt !== null) return { kind: "banned" as const };
+      return { kind: "ok" as const, token: await this.sessions.create(tx, user.id) };
     });
-    if (token === null) throw invalidCredentials();
+    if (created.kind === "invalid") throw invalidCredentials();
+    if (created.kind === "banned") throw accountBanned();
+    const token = created.token;
 
     await this.throttle.refund("login_ip", subject);
     await this.throttle.clear("login_email_ip", subject);

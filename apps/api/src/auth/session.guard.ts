@@ -54,6 +54,11 @@ export class SessionGuard implements CanActivate {
 
     const session = await this.sessions.find(token);
     if (!session) throw unauthorized();
+    // A banned account loses its sessions when banned; this is defense in depth.
+    if (session.banned) {
+      const body: ApiError = { code: "account_banned" };
+      throw new ForbiddenException(body);
+    }
 
     // Awaited, so the response only leaves once the new deadline is stored.
     if (session.needsRenewal) await this.sessions.renew(session.sessionId);

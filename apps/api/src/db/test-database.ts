@@ -18,6 +18,9 @@ import { authThrottles } from "./schema.js";
 /** `THROTTLE_KEY_SECRET` of `pnpm test:db` (vitest.integration.config.ts): fixed, test-only. */
 export const TEST_THROTTLE_KEY_SECRET = "test-only-throttle-key-secret-not-for-real-use";
 
+/** `CPF_HASH_SECRET` of `pnpm test:db` (vitest.integration.config.ts): fixed, test-only. */
+export const TEST_CPF_HASH_SECRET = "test-only-cpf-hash-secret-not-for-real-use";
+
 const DEFAULT_URL = "postgres://rastreio:rastreio@localhost:5432/rastreio_test";
 const GUARD_MESSAGE =
   "TEST_DATABASE_URL must be postgres://<user>:<password>@<local host>:<port>/rastreio_test";

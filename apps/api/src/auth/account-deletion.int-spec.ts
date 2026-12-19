@@ -22,9 +22,11 @@ import {
 } from "vitest";
 import { CapacityExceededError } from "../common/http-errors.js";
 import {
+  bannedCpfs,
   deliveryReceipts,
   driverPayoutProfiles,
   emailTokens,
+  fraudFlags,
   loadCodes,
   loads,
   sessions,
@@ -291,6 +293,26 @@ async function fullAccount() {
       sql`update driver_wallet_entries set available_at = now() where driver_id = ${userId}`,
     );
   });
+  // Fraud records (part 09): a banned CPF hash and one flag of each user column, kept after deletion.
+  await db.insert(bannedCpfs).values({
+    cpfHash: `${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}`,
+    sourceUserId: userId,
+  });
+  await db.insert(fraudFlags).values([
+    {
+      kind: "many_releases",
+      dedupeKey: `account-deletion-${randomUUID()}`,
+      userId,
+      details: { releases: 3 },
+    },
+    {
+      kind: "repeated_pair",
+      dedupeKey: `account-deletion-${randomUUID()}`,
+      userId: shipper.user.id,
+      otherUserId: userId,
+      details: { loads: 5 },
+    },
+  ]);
   // A failed withdrawal: nothing was paid, so the deletion erases the CPF too.
   await db.insert(withdrawals).values({
     driverId: userId,
