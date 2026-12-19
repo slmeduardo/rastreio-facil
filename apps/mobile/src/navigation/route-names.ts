@@ -11,3 +11,5 @@ export const APP_HOME = "index";
 export const RESET_PASSWORD_ROUTE = "reset-password";
 /** = `VERIFY_EMAIL_PATH` without the "/" (the route file is src/app/verify-email.tsx). */
 export const VERIFY_EMAIL_ROUTE = "verify-email";
+/** The public account deletion page (the route file is src/app/account-deletion.tsx). */
+export const ACCOUNT_DELETION_ROUTE = "account-deletion";

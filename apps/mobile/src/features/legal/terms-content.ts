@@ -1,6 +1,29 @@
 import { RULES } from "@rastreio/shared";
 
 /**
+ * What deleting the account does, shared by the terms and the public account deletion page
+ * (part 19) so both always say the same. The terms join `erased`, `kept` and `pix` into one
+ * paragraph, in that order, with a space between them.
+ */
+export const ACCOUNT_DELETION_TEXT = {
+  requirements:
+    "Você pode excluir a conta no app ou no site. Uma carga ativa ou um saque em andamento precisam terminar antes. Crédito ou saldo que restar é perdido, e pedimos sua confirmação.",
+  erased: "Na exclusão, apagamos nome, e-mail e senha.",
+  kept: "Cargas, rastreio, canhoto e registros financeiros continuam guardados, ligados a um identificador sem seu e-mail.",
+  pix: "A chave Pix é apagada; o CPF só continua se já houve um saque pago.",
+  exportData:
+    "Você pode baixar os seus dados em Conta → Baixar meus dados, no app ou no site: um arquivo JSON com tudo o que guardamos sobre a sua conta.",
+} as const;
+
+export const TERMS_DELETION_SECTION_TITLE = "Excluir a conta e pedir seus dados";
+
+const ACCOUNT_DELETION_PARAGRAPH = [
+  ACCOUNT_DELETION_TEXT.erased,
+  ACCOUNT_DELETION_TEXT.kept,
+  ACCOUNT_DELETION_TEXT.pix,
+].join(" ");
+
+/**
  * Draft of the terms of use and privacy policy (rule 13), not reviewed by a lawyer. It describes only
  * what the code does today: change it together with the behavior, and see docs/product/launch-checklist.md.
  */
@@ -77,11 +100,11 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
     ],
   },
   {
-    title: "Excluir a conta e pedir seus dados",
+    title: TERMS_DELETION_SECTION_TITLE,
     paragraphs: [
-      "Você pode excluir a conta no app ou no site. Uma carga ativa ou um saque em andamento precisam terminar antes. Crédito ou saldo que restar é perdido, e pedimos sua confirmação.",
-      "Na exclusão, apagamos nome, e-mail e senha. Cargas, rastreio, canhoto e registros financeiros continuam guardados, ligados a um identificador sem seu e-mail. A chave Pix é apagada; o CPF só continua se já houve um saque pago.",
-      "Você pode baixar os seus dados em Conta → Baixar meus dados, no app ou no site: um arquivo JSON com tudo o que guardamos sobre a sua conta.",
+      ACCOUNT_DELETION_TEXT.requirements,
+      ACCOUNT_DELETION_PARAGRAPH,
+      ACCOUNT_DELETION_TEXT.exportData,
     ],
   },
 ];

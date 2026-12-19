@@ -127,4 +127,7 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+- **Tela pública sem depender de `features/auth`:** `features/legal` não pode importar `features/auth` pelas fronteiras do ESLint; a rota `src/app/account-deletion.tsx` lê `useAuth` e passa `signedIn` para `AccountDeletionScreen`.
+- **Intenção do login só em memória e presa à conta:** `features/auth/login-next-pending.ts` guarda o destino junto com o `user.id` da resposta aceita; o `AccountStack` consome uma vez depois do guarda trocar, descarta se a conta não for a mesma e limpa ao sair ou desmontar. O contexto `navigation/login-next-landing.ts` faz o "Voltar" do cabeçalho ir ao Início só nessa chegada; aberta normalmente, "Excluir conta" continua voltando à Conta.

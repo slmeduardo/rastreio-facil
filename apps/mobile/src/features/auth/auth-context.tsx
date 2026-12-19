@@ -1,6 +1,7 @@
 import * as SplashScreen from "expo-splash-screen";
 import { createContext, type ReactNode, useContext, useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
+import { clearPendingLoginNext } from "./login-next-pending";
 import { type AuthState, type SessionStore, sessionStore } from "./session-store";
 
 const AuthContext = createContext<SessionStore | null>(null);
@@ -55,7 +56,10 @@ export function useAuth(): Auth {
   return {
     state,
     signIn: store.signIn,
-    logout: store.logout,
+    logout: () => {
+      clearPendingLoginNext();
+      return store.logout();
+    },
     endDeletedAccount: store.endDeletedAccount,
     replaceUser: store.replaceUser,
     refreshUser: store.refreshUser,

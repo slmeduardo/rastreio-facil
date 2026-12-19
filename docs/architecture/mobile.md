@@ -63,8 +63,14 @@ uma rota nova; na CI o `Href` é largo, e a guarda são os testes de `pathname` 
 `(auth)/_layout.tsx` usa `unstable_settings.anchor = "login"` (o `initialRouteName` está obsoleto
 na SDK 58): `/signup` e `/forgot-password` (0016) abertos direto ficam com o login embaixo; uma
 navegação de fora do grupo só põe o login embaixo com `withAnchor`. Fora dos dois grupos, abertas com ou sem sessão: `/terms`
-(regra 13; provisória até o 0032) e `/reset-password` (0015) e `/verify-email` (0017), com o token
-do fragmento capturado antes do roteador (abaixo). Essas rotas desenham `ExitToStart`
+(regra 13; provisória até o 0032), `/account-deletion` (parte 19, `ACCOUNT_DELETION_ROUTE`), `/reset-password` (0015) e `/verify-email` (0017), com o token
+do fragmento capturado antes do roteador (abaixo). A página pública `/account-deletion`
+(`features/legal/account-deletion-screen.tsx`) usa `ACCOUNT_DELETION_TEXT`, a mesma constante de
+`terms-content.ts`, e o botão sem sessão abre `/login?next=delete-account`. Só o login lê `next`,
+por uma lista fechada (`LOGIN_NEXT` e `parseLoginNext`, em `features/auth/login-next.ts`): valor
+desconhecido é ignorado e o login segue ao início. No sucesso, a intenção (só em memória, presa à
+conta que entrou) é consumida uma vez pelo `AccountStack`, que abre `/delete-account` sobre o
+início; o "Voltar" do cabeçalho volta ao início nesse caso. Essas rotas desenham `ExitToStart`
 (`src/navigation/exit-to-start.tsx`): sem nada embaixo na pilha raiz (aberta direto, ou a sessão
 terminou com ela aberta), "Ir para o início" faz `replace("/")` e o guarda escolhe o grupo.
 `/reset-password` é `RESET_PASSWORD_ROUTE` e `/verify-email` é `VERIFY_EMAIL_ROUTE` em
