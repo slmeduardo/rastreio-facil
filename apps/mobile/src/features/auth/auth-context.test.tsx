@@ -18,6 +18,7 @@ const USER: AuthUser = {
   email: "ana@example.com",
   role: "driver",
   emailVerified: false,
+  notifyByEmail: true,
 };
 
 /** A store whose state the test sets by hand. */

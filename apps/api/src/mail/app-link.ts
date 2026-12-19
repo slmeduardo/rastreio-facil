@@ -11,3 +11,8 @@ export function buildAppLink(appUrl: string, path: LinkTokenPath, token: string)
   url.hash = linkFragment(token);
   return url.href;
 }
+
+/** Link without a token, to open the app (notifications of part 08). */
+export function appHomeLink(appUrl: string): string {
+  return new URL("/", appUrl).href;
+}

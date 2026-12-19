@@ -9,6 +9,7 @@ const USER = {
   email: "ana@example.com",
   role: "driver",
   emailVerified: false,
+  notifyByEmail: true,
 } as const;
 
 function respond(

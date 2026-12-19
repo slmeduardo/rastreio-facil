@@ -86,6 +86,15 @@ function patchMe(token: string | undefined, payload: Record<string, unknown>) {
   });
 }
 
+function patchNotifications(token: string | undefined, payload: Record<string, unknown>) {
+  return testApp.app.inject({
+    method: "PATCH",
+    url: "/auth/account/notifications",
+    headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+    payload,
+  });
+}
+
 function tokenOf(res: { body: string }): string {
   const body: unknown = JSON.parse(res.body);
   if (typeof body !== "object" || body === null || !("token" in body)) {
@@ -119,6 +128,7 @@ describe("POST /auth/signup", () => {
       email,
       role: "driver",
       emailVerified: false,
+      notifyByEmail: true,
     });
 
     const rows = await rowsFor(testApp.db, email);
@@ -319,6 +329,7 @@ describe("GET /auth/me", () => {
         email: user.email,
         role: "shipper",
         emailVerified: false,
+        notifyByEmail: true,
       },
     });
   });
@@ -337,6 +348,7 @@ describe("GET /auth/me", () => {
         email,
         role: "driver",
         emailVerified: false,
+        notifyByEmail: true,
       },
     });
   });
@@ -354,7 +366,14 @@ describe("GET /auth/me", () => {
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toEqual({
-      user: { id: user.id, name: null, email, role: "driver", emailVerified: false },
+      user: {
+        id: user.id,
+        name: null,
+        email,
+        role: "driver",
+        emailVerified: false,
+        notifyByEmail: true,
+      },
     });
   });
 
@@ -383,6 +402,7 @@ describe("PATCH /auth/me", () => {
         email,
         role: "driver",
         emailVerified: false,
+        notifyByEmail: true,
       },
     });
     expect((await rowsFor(testApp.db, email)).users[0]?.name).toBe("Ana Paula");
@@ -451,6 +471,68 @@ describe("PATCH /auth/me", () => {
     });
     expect(res.body).not.toContain("NomeSecreto");
     expect((await rowsFor(testApp.db, email)).users[0]?.name).toBe("Ricardo");
+  });
+});
+
+describe("PATCH /auth/account/notifications", () => {
+  it("turns the preference off, answers the updated AuthUser and stores it", async () => {
+    const email = uniqueEmail();
+    const signedUp = JSON.parse((await signup(signupBody(email))).body);
+
+    const res = await patchNotifications(signedUp.token, { notifyByEmail: false });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(res.body)).toEqual({
+      id: signedUp.user.id,
+      name: "Ricardo",
+      email,
+      role: "driver",
+      emailVerified: false,
+      notifyByEmail: false,
+    });
+    expect((await rowsFor(testApp.db, email)).users[0]?.notifyByEmail).toBe(false);
+    expect(JSON.parse((await me(signedUp.token)).body).user.notifyByEmail).toBe(false);
+
+    const again = await patchNotifications(signedUp.token, { notifyByEmail: true });
+    expect(again.statusCode).toBe(200);
+    expect(JSON.parse(again.body).notifyByEmail).toBe(true);
+  });
+
+  it("changes only the preference of the session's user", async () => {
+    const ownerEmail = uniqueEmail();
+    const owner = JSON.parse((await signup(signupBody(ownerEmail))).body);
+    const otherEmail = uniqueEmail();
+    expect((await signup(signupBody(otherEmail, "shipper", "Beto"))).statusCode).toBe(201);
+
+    expect((await patchNotifications(owner.token, { notifyByEmail: false })).statusCode).toBe(200);
+    expect((await rowsFor(testApp.db, ownerEmail)).users[0]?.notifyByEmail).toBe(false);
+    expect((await rowsFor(testApp.db, otherEmail)).users[0]?.notifyByEmail).toBe(true);
+  });
+
+  it.each([
+    ["without the field", {}],
+    ["with a string", { notifyByEmail: "false" }],
+    ["with a number", { notifyByEmail: 0 }],
+  ])("answers 400 invalid_body %s", async (_label, payload) => {
+    const email = uniqueEmail();
+    const signedUp = JSON.parse((await signup(signupBody(email))).body);
+
+    const res = await patchNotifications(signedUp.token, payload);
+
+    expect(expectApiError(res, 400, "invalid_body")).toEqual({
+      code: "invalid_body",
+      fields: ["notifyByEmail"],
+    });
+    expect((await rowsFor(testApp.db, email)).users[0]?.notifyByEmail).toBe(true);
+  });
+
+  it("answers 401 unauthorized without a session", async () => {
+    expectApiError(
+      await patchNotifications(undefined, { notifyByEmail: false }),
+      401,
+      "unauthorized",
+    );
   });
 });
 

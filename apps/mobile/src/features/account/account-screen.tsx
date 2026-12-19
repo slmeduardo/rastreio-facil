@@ -1,12 +1,17 @@
 import type { AccountExport, AuthUser } from "@rastreio/shared";
 import { type Href, Link, useFocusEffect } from "expo-router";
-import { type ReactNode, useCallback } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import * as authApi from "@/api/auth-api";
-import { ACCOUNT_EXPORT_LIMIT_MESSAGE, messageForSignedInAction } from "@/api/error-messages";
+import {
+  ACCOUNT_EXPORT_LIMIT_MESSAGE,
+  messageForSignedInAction,
+  SIGNED_IN_ACTION_FAILED,
+} from "@/api/error-messages";
 import { ContentPage } from "@/components/content-page";
 import { FormAlert } from "@/components/form-alert";
 import { LinkRow } from "@/components/link-row";
+import { spaceKeyHandler } from "@/components/space-key";
 import { Chip } from "@/components/ui/chip";
 import { useAuth } from "@/features/auth/auth-context";
 import { LogoutButton } from "@/features/auth/logout-button";
@@ -62,6 +67,7 @@ function AccountContent({ user }: { user: AuthUser }) {
         <Text style={[type.body, { color: colors.label }]}>{ROLE_LABEL[user.role]}</Text>
       </Item>
       <EmailVerificationStatus user={user} />
+      <EmailNotificationsRow user={user} />
       {user.role === "shipper" && !wideWeb ? (
         <LinkRow href={CREDITS_HREF} label="Créditos" />
       ) : null}
@@ -134,6 +140,116 @@ function EmailVerificationStatus({ user }: { user: AuthUser }) {
       return _exhaustive;
     }
   }
+}
+
+const NOTIFICATIONS_LABEL = "Avisos por e-mail";
+export const NOTIFICATIONS_CAPTION =
+  "Motorista vinculado, rastreio, chegada e prêmio. Os e-mails de segurança chegam sempre.";
+
+/**
+ * "Avisos por e-mail" (part 08; AC-08.5): a switch row for both roles. Tapping flips it right away
+ * (optimistic); the PATCH result replaces the session user, and a failure puts the switch back and
+ * shows the signed-in action text. The caption states that security emails are always sent.
+ */
+function EmailNotificationsRow({ user }: { user: AuthUser }) {
+  const { api, accountScope, replaceUser } = useAuth();
+  // The value shown while a PATCH is in flight (optimistic); null falls back to the session user.
+  const [optimistic, setOptimistic] = useState<boolean | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const enabled = optimistic ?? user.notifyByEmail;
+  const busy = optimistic !== null;
+
+  function abortRequest(scopeUserId: string, scopeSignal: AbortSignal): void {
+    if (scopeSignal.aborted && accountScope()?.userId === scopeUserId) {
+      setOptimistic(null);
+      setFailure(SIGNED_IN_ACTION_FAILED);
+    }
+  }
+
+  async function toggle(): Promise<void> {
+    if (busy) {
+      return;
+    }
+    const scope = accountScope();
+    if (scope === null) {
+      return;
+    }
+    setOptimistic(!enabled);
+    setFailure(null);
+    const result = await authApi.updateNotifications(api, scope, { notifyByEmail: !enabled });
+    if (scope.signal.aborted) {
+      abortRequest(scope.userId, scope.signal);
+      return;
+    }
+    if (result.ok) {
+      await replaceUser(result.data);
+      if (scope.signal.aborted) {
+        abortRequest(scope.userId, scope.signal);
+        return;
+      }
+      setOptimistic(null);
+      return;
+    }
+    setOptimistic(null);
+    setFailure(messageForSignedInAction(result.error));
+  }
+
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityLabel={NOTIFICATIONS_LABEL}
+        accessibilityState={{ checked: enabled, disabled: busy }}
+        aria-checked={enabled}
+        disabled={busy}
+        onPress={() => void toggle()}
+        onKeyDown={spaceKeyHandler(() => void toggle(), busy)}
+        style={({ pressed }) => ({
+          ...continuousCorners,
+          minHeight: 48,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: spacing.sm,
+          paddingHorizontal: spacing.md,
+          paddingVertical: spacing.sm,
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: colors.separator,
+          backgroundColor: colors.surface,
+          opacity: busy ? 0.6 : pressed ? 0.82 : 1,
+        })}
+      >
+        <View style={{ flex: 1, gap: spacing.xxs }}>
+          <Text style={[type.body, { color: colors.label }]}>{NOTIFICATIONS_LABEL}</Text>
+          <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
+            {NOTIFICATIONS_CAPTION}
+          </Text>
+        </View>
+        <View
+          style={{
+            width: 44,
+            height: 26,
+            borderRadius: 13,
+            padding: 3,
+            justifyContent: "center",
+            alignItems: enabled ? "flex-end" : "flex-start",
+            backgroundColor: enabled ? colors.tint : colors.separator,
+          }}
+        >
+          <View
+            style={{
+              width: 20,
+              height: 20,
+              borderRadius: 10,
+              backgroundColor: colors.surface,
+            }}
+          />
+        </View>
+      </Pressable>
+      <FormAlert message={failure} />
+    </View>
+  );
 }
 
 const EXPORT_LABEL = "Baixar meus dados";

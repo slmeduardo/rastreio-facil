@@ -57,10 +57,13 @@ publicado nos termos de uso"); o `assertDeployable` recusa produção sem ele.
 `MAIL_TRANSPORT`, **sem valor padrão** (sem ele a API não sobe): `console` (`ConsoleMailer`, loga a
 mensagem com o destinatário mascarado e avisa no boot) só em máquina local; `memory`
 (`MemoryMailer`, grava de forma síncrona) nos testes. Produção recusa os dois no
-`assertDeployable`, até o plano do provedor real. Todo envio passa por `sendInBackground`
-(`mail/send-in-background.ts`): não é aguardado, e uma rejeição ou um `throw` síncrono vira um
-`logger.error` com o contexto (`"password reset mail failed"`, `"email verification mail failed"`,
-`"account deletion mail failed"`) e só o `describeError`, nunca um `500`.
+`assertDeployable`, até o plano do provedor real. Os e-mails de segurança (senha, verificação,
+exclusão e painel) passam por `sendInBackground` (`mail/send-in-background.ts`): não são aguardados,
+e uma rejeição ou um `throw` síncrono vira um `logger.error` com o contexto (`"password reset mail
+failed"`, `"email verification mail failed"`, `"account deletion mail failed"`) e só o
+`describeError`, nunca um `500`. Os avisos de carga (parte 08) saem pela caixa de saída
+`notification_outbox`, cujo worker aguarda o `Mailer` para marcar envio ou retry
+([notifications.md](notifications.md)).
 
 ## Regras de log
 

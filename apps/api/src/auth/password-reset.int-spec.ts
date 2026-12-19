@@ -337,6 +337,7 @@ describe("POST /auth/password-reset/confirm", () => {
       email,
       role: "driver",
       emailVerified: true,
+      notifyByEmail: true,
     });
     expect((await me(firstSession)).statusCode).toBe(401);
     expect((await me(secondSession)).statusCode).toBe(401);

@@ -75,6 +75,7 @@ interface AccountExport {
     email: string;
     createdAt: string;
     emailVerifiedAt: string | null;
+    notifyByEmail: boolean; // parte 08
   };
   consents: { kind: string; version: string; at: string }[]; // termos e rastreio
   loads: ExportedLoad[]; // como embarcador (as dele) ou como motorista (as que ele levou)

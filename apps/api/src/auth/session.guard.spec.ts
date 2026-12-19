@@ -36,6 +36,7 @@ const DRIVER: AuthUser = {
   email: "driver@example.com",
   role: "driver",
   emailVerified: false,
+  notifyByEmail: true,
 };
 const TOKEN = "A".repeat(43);
 

@@ -28,7 +28,11 @@ jest.mock("./export-data", () => ({
 
 const REQUEST = "POST /auth/email-verification/request";
 const ME = "GET /auth/me";
+const NOTIFICATIONS = "PATCH /auth/account/notifications";
 const EXPORT = "GET /auth/account/export";
+const NOTIFICATIONS_LABEL = "Avisos por e-mail";
+const NOTIFICATIONS_CAPTION =
+  "Motorista vinculado, rastreio, chegada e prêmio. Os e-mails de segurança chegam sempre.";
 const EXPORT_LIMIT_MESSAGE = "Você já baixou seus dados várias vezes. Tente de novo em uma hora.";
 const EXPORT_CAPTION = "Um arquivo com tudo o que guardamos sobre você.";
 
@@ -42,6 +46,7 @@ function exportFor(session: AuthResponse): AccountExport {
       email: session.user.email,
       createdAt: "2026-12-01T12:00:00.000Z",
       emailVerifiedAt: session.user.emailVerified ? "2026-12-02T12:00:00.000Z" : null,
+      notifyByEmail: session.user.notifyByEmail,
     },
     consents: [{ kind: "terms" as const, version: "draft", at: "2026-12-01T12:00:00.000Z" }],
     loads: [],
@@ -425,6 +430,102 @@ describe("Minha conta: errors (rule 11)", () => {
     expect(t.http.callsTo(REQUEST)).toHaveLength(1);
     expect(button()).toHaveTextContent("Enviando…");
     expect(button()).toBeDisabled();
+  });
+});
+
+describe("Minha conta: e-mail notifications (AC-08.5)", () => {
+  const notificationSwitch = () => screen.getByRole("switch", { name: NOTIFICATIONS_LABEL });
+
+  it.each<[string, AuthResponse]>([
+    ["driver", DRIVER_SESSION],
+    ["shipper", SHIPPER_SESSION],
+  ])(
+    "AC-08.5 %s: shows the switch on with the caption; turning it off PATCHes and updates the user",
+    async (_role, session) => {
+      const t = await openAccount({ session });
+      expect(screen.getByText(NOTIFICATIONS_LABEL)).toBeOnTheScreen();
+      expect(screen.getByText(NOTIFICATIONS_CAPTION)).toBeOnTheScreen();
+      expect(notificationSwitch()).toBeChecked();
+
+      const updated: AuthUser = { ...session.user, notifyByEmail: false };
+      t.http.script(NOTIFICATIONS, { status: 200, body: updated });
+      await fireEvent.press(notificationSwitch());
+      await flush();
+
+      const calls = t.http.callsTo(NOTIFICATIONS);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.init.method).toBe("PATCH");
+      expect(JSON.parse(calls[0]?.init.body ?? "")).toEqual({ notifyByEmail: false });
+      expect(calls[0]?.init.headers.Authorization).toBe(`Bearer ${session.token}`);
+      expect(notificationSwitch()).not.toBeChecked();
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: updated });
+      expect(t.session.current()).toEqual({ token: session.token, user: updated });
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      t.http.script(NOTIFICATIONS, { status: 200, body: session.user });
+      await fireEvent.press(notificationSwitch());
+      await flush();
+      expect(JSON.parse(t.http.callsTo(NOTIFICATIONS)[1]?.init.body ?? "")).toEqual({
+        notifyByEmail: true,
+      });
+      expect(t.store.getState()).toEqual({ status: "signedIn", user: session.user });
+      expect(notificationSwitch()).toBeChecked();
+    },
+  );
+
+  it("AC-08.5 stays off after leaving and coming back to the Conta screen", async () => {
+    const t = await openAccount();
+    const updated: AuthUser = { ...DRIVER, notifyByEmail: false };
+    t.http.script(NOTIFICATIONS, { status: 200, body: updated });
+    await fireEvent.press(notificationSwitch());
+    await flush();
+    expect(notificationSwitch()).not.toBeChecked();
+
+    await fireEvent.press(screen.getByText("Termos de uso e privacidade"));
+    await flush();
+    await back();
+    await answerMe(t, updated);
+    expect(screen).toHavePathname("/account");
+    expect(notificationSwitch()).not.toBeChecked();
+    expect(t.session.current()?.user.notifyByEmail).toBe(false);
+  });
+
+  it("AC-08.5 flips optimistically, sends once while busy and keeps the new value on success", async () => {
+    const t = await openAccount();
+    t.http.script(NOTIFICATIONS, "hold");
+    await fireEvent.press(notificationSwitch());
+    await flush();
+    expect(notificationSwitch()).not.toBeChecked();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: DRIVER });
+    await fireEvent.press(notificationSwitch());
+    await flush();
+    expect(t.http.callsTo(NOTIFICATIONS)).toHaveLength(1);
+
+    const updated: AuthUser = { ...DRIVER, notifyByEmail: false };
+    const held = t.http.callsTo(NOTIFICATIONS)[0];
+    await act(async () => held?.answer({ status: 200, body: updated }));
+    await flush();
+    expect(t.http.callsTo(NOTIFICATIONS)).toHaveLength(1);
+    expect(notificationSwitch()).not.toBeChecked();
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: updated });
+  });
+
+  it("AC-08.5 rolls back the switch and keeps the user when the PATCH fails", async () => {
+    const t = await openAccount();
+    t.http.script(NOTIFICATIONS, "hold");
+    await fireEvent.press(notificationSwitch());
+    await flush();
+    expect(notificationSwitch()).not.toBeChecked();
+
+    const held = t.http.callsTo(NOTIFICATIONS)[0];
+    await act(async () => held?.answer("network"));
+    await flush();
+    expect(notificationSwitch()).toBeChecked();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Não foi possível falar com o servidor. Confira a internet e tente de novo.",
+    );
+    expect(t.store.getState()).toEqual({ status: "signedIn", user: DRIVER });
+    expect(t.session.current()?.user.notifyByEmail).toBe(true);
   });
 });
 

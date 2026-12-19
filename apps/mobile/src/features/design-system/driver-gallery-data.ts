@@ -24,6 +24,7 @@ export const GALLERY_USER: AuthUser = {
   email: "motorista@exemplo.com",
   role: "driver",
   emailVerified: true,
+  notifyByEmail: true,
 };
 
 export const GALLERY_CODE = "K7PM4QXR9TWD";

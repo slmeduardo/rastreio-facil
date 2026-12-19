@@ -53,6 +53,7 @@ export class SessionService {
         email: users.email,
         role: users.role,
         emailVerifiedAt: users.emailVerifiedAt,
+        notifyByEmail: users.notifyByEmail,
         bannedAt: users.bannedAt,
       })
       .from(sessions)

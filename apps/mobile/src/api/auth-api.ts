@@ -2,8 +2,10 @@ import {
   type AccountDeletionRequest,
   type AccountExport,
   type AuthResponse,
+  type AuthUser,
   accountExportSchema,
   authResponseSchema,
+  authUserSchema,
   type EmailVerificationConfirm,
   type LoginRequest,
   type MeResponse,
@@ -12,6 +14,7 @@ import {
   type PasswordResetRequest,
   type SignupRequest,
   type UpdateNameRequest,
+  type UpdateNotificationPreferenceRequest,
 } from "@rastreio/shared";
 import type { ApiClient, ApiResult, RequestScope } from "./client";
 
@@ -134,6 +137,22 @@ export function updateName(
     path: "/auth/me",
     body,
     response: meResponseSchema,
+    auth: { token: scope.token },
+    signal: scope.signal,
+  });
+}
+
+/** `PATCH /auth/account/notifications` (part 08; AC-08.5): e-mail notifications preference. */
+export function updateNotifications(
+  api: ApiClient,
+  scope: RequestScope,
+  body: UpdateNotificationPreferenceRequest,
+): Promise<ApiResult<AuthUser>> {
+  return api.request({
+    method: "PATCH",
+    path: "/auth/account/notifications",
+    body,
+    response: authUserSchema,
     auth: { token: scope.token },
     signal: scope.signal,
   });

@@ -18,6 +18,7 @@ export const DRIVER: AuthUser = {
   email: "ana@example.com",
   role: "driver",
   emailVerified: false,
+  notifyByEmail: true,
 };
 export const SHIPPER: AuthUser = {
   id: "0b7d4c2e-1a3f-4e5d-8c9b-2a1b3c4d5e6f",
@@ -25,6 +26,7 @@ export const SHIPPER: AuthUser = {
   email: "bia@example.com",
   role: "shipper",
   emailVerified: true,
+  notifyByEmail: true,
 };
 export const DRIVER_NAMED: AuthUser = { ...DRIVER, name: "Ricardo" };
 export const SHIPPER_NAMED: AuthUser = { ...SHIPPER, name: "Transportes Alvorada" };

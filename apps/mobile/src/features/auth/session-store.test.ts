@@ -15,6 +15,7 @@ const USER_A: AuthUser = {
   email: "ana@example.com",
   role: "driver",
   emailVerified: false,
+  notifyByEmail: true,
 };
 const USER_B: AuthUser = {
   id: "0b7d4c2e-1a3f-4e5d-8c9b-2a1b3c4d5e6f",
@@ -22,6 +23,7 @@ const USER_B: AuthUser = {
   email: "bia@example.com",
   role: "shipper",
   emailVerified: true,
+  notifyByEmail: true,
 };
 const TOKEN_A = "A".repeat(43);
 const TOKEN_B = "B".repeat(43);
@@ -640,6 +642,7 @@ describe("tab sync (plan 0013)", () => {
     email: "caio@example.com",
     role: "driver",
     emailVerified: true,
+    notifyByEmail: true,
   };
   const TOKEN_C = "C".repeat(43);
   const SESSION_C: AuthResponse = { token: TOKEN_C, user: USER_C };
@@ -838,6 +841,7 @@ describe("tab sync (plan 0013)", () => {
       email: "ana.nova@example.com",
       role: "shipper",
       emailVerified: true,
+      notifyByEmail: false,
     };
     const isUserKey = (key: string): key is keyof AuthUser => key in ALTERNATIVES;
 

@@ -8,11 +8,13 @@ import {
 import {
   type ApiError,
   type AuthResponse,
+  type AuthUser,
   CURRENT_TERMS_VERSION,
   type LoginRequest,
   type MeResponse,
   type SignupRequest,
   type UpdateNameRequest,
+  type UpdateNotificationPreferenceRequest,
 } from "@rastreio/shared";
 import { and, eq, isNull } from "drizzle-orm";
 import { isUniqueViolation } from "../common/db-errors.js";
@@ -182,11 +184,39 @@ export class AuthService implements OnModuleInit {
         email: users.email,
         role: users.role,
         emailVerifiedAt: users.emailVerifiedAt,
+        notifyByEmail: users.notifyByEmail,
       });
     if (!user) {
       const body: ApiError = { code: "unauthorized" };
       throw new UnauthorizedException(body);
     }
     return { user: toAuthUser(user) };
+  }
+
+  /**
+   * `PATCH /auth/account/notifications` (part 08): turns load event e-mail notifications on or off
+   * for the session's account only. Security e-mails ignore this preference.
+   */
+  async updateNotifications(
+    userId: string,
+    input: UpdateNotificationPreferenceRequest,
+  ): Promise<AuthUser> {
+    const [user] = await this.database.db
+      .update(users)
+      .set({ notifyByEmail: input.notifyByEmail })
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+      .returning({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        emailVerifiedAt: users.emailVerifiedAt,
+        notifyByEmail: users.notifyByEmail,
+      });
+    if (!user) {
+      const body: ApiError = { code: "unauthorized" };
+      throw new UnauthorizedException(body);
+    }
+    return toAuthUser(user);
   }
 }

@@ -131,12 +131,20 @@ export const authUserSchema = z.object({
   email: emailSchema,
   role: userRoleSchema,
   emailVerified: z.boolean(),
+  /** E-mail notifications of load events (part 08); older stored sessions default to on. */
+  notifyByEmail: z.boolean().default(true),
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
 
 /** `PATCH /auth/me` (ADR 0056): same rules as the signup name. Answered with `MeResponse`. */
 export const updateNameRequestSchema = z.object({ name: nameSchema });
 export type UpdateNameRequest = z.infer<typeof updateNameRequestSchema>;
+
+/** `PATCH /auth/account/notifications` (part 08): e-mail notifications preference. Answered with `AuthUser`. */
+export const updateNotificationPreferenceRequestSchema = z.object({ notifyByEmail: z.boolean() });
+export type UpdateNotificationPreferenceRequest = z.infer<
+  typeof updateNotificationPreferenceRequestSchema
+>;
 
 export const authResponseSchema = z.object({ token: opaqueTokenSchema, user: authUserSchema });
 export type AuthResponse = z.infer<typeof authResponseSchema>;
@@ -195,6 +203,7 @@ export const accountExportSchema = z.strictObject({
     email: emailSchema,
     createdAt: z.string(),
     emailVerifiedAt: z.string().nullable(),
+    notifyByEmail: z.boolean(),
   }),
   consents: z.array(
     z.strictObject({

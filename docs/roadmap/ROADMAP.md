@@ -28,6 +28,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [08 Notificações](parts/08-notifications.md)                                                                  | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [12 Painel de suporte](parts/12-support-admin.md)                                                             | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [09 Dinheiro e antifraude](parts/09-money-antifraud.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [10 Privacidade](parts/10-privacy.md)                                                                         | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |

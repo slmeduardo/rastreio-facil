@@ -1,13 +1,17 @@
-import { Body, Controller, Get, Header, HttpCode, Ip, Post } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Ip, Patch, Post } from "@nestjs/common";
 import {
   type AccountDeletionRequest,
   type AccountExport,
+  type AuthUser,
   accountDeletionRequestSchema,
+  type UpdateNotificationPreferenceRequest,
+  updateNotificationPreferenceRequestSchema,
 } from "@rastreio/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { AnyRole } from "./access.decorators.js";
 import { AccountDeletionService } from "./account-deletion.service.js";
 import { AccountExportService } from "./account-export.service.js";
+import { AuthService } from "./auth.service.js";
 import { type AuthContext, CurrentAuth } from "./current-auth.decorator.js";
 
 /**
@@ -20,6 +24,7 @@ export class AccountController {
   constructor(
     private readonly accountDeletion: AccountDeletionService,
     private readonly accountExport: AccountExportService,
+    private readonly auth: AuthService,
   ) {}
 
   /**
@@ -48,5 +53,20 @@ export class AccountController {
   @Header("Cache-Control", "no-store")
   export(@CurrentAuth() auth: AuthContext): Promise<AccountExport> {
     return this.accountExport.export(auth.user);
+  }
+
+  /**
+   * E-mail notifications preference (part 08): `200` with the updated `AuthUser`. Any signed-in
+   * role; `400 invalid_body` for a body outside `{ notifyByEmail: boolean }`.
+   */
+  @AnyRole()
+  @Patch("notifications")
+  @Header("Cache-Control", "no-store")
+  updateNotifications(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(updateNotificationPreferenceRequestSchema))
+    body: UpdateNotificationPreferenceRequest,
+  ): Promise<AuthUser> {
+    return this.auth.updateNotifications(auth.user.id, body);
   }
 }

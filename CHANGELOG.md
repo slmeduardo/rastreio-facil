@@ -3,6 +3,22 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 08 — Notificações (2026-12-18)
+
+Embarcador e motorista recebem um e-mail nos momentos que importam da carga, sem abrir o app.
+
+### Adicionado
+
+- Avisos por e-mail: motorista vinculado, rastreio começou, carga chegou ou terminou sem comprovação (embarcador);
+  prêmio a caminho, prêmio liberado para saque, endereço corrigido, liberado da carga e carga cancelada (motorista).
+- Caixa de saída gravada na mesma transação do evento: o aviso nunca se perde nem sai em dobro; 5 tentativas com
+  espera crescente.
+- "Avisos por e-mail" na Conta, ligado por padrão; os e-mails de segurança saem sempre.
+
+### Mudado
+
+- "Baixar meus dados" inclui a opção de avisos.
+
 ## Parte 12 — Painel de suporte (2026-12-18)
 
 O suporte entende qualquer conta ou carga pelo site, num acesso separado, e cada ação fica num registro que ninguém
