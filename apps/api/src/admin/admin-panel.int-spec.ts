@@ -1,0 +1,772 @@
+import { randomInt, randomUUID } from "node:crypto";
+import {
+  adminBanResponseSchema,
+  adminCashReconciliationsResponseSchema,
+  adminFraudFlagsResponseSchema,
+  adminLoadDetailResponseSchema,
+  adminLoadPointsResponseSchema,
+  adminPasswordResetResponseSchema,
+  adminReceiptResponseSchema,
+  adminRevealResponseSchema,
+  adminUserDetailResponseSchema,
+  adminUserSearchResponseSchema,
+  CURRENT_TRACKING_CONSENT_VERSION,
+  RULES,
+} from "@rastreio/shared";
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { THROTTLE_RULES } from "../auth/auth.constants.js";
+import {
+  adminActions,
+  cashReconciliations,
+  deliveryReceipts,
+  driverPayoutProfiles,
+  fraudFlags,
+  loads,
+  routeSummaries,
+  trackingPoints,
+  users,
+} from "../db/schema.js";
+import { assertDefaultInjectIpUnused } from "../db/test-database.js";
+import { createAdmin, loginAdmin } from "../test/admin-fixtures.js";
+import {
+  createUserWithSession,
+  expectApiError,
+  FIXTURE_PASSWORD,
+  inject,
+  insertLoad,
+  mailsTo,
+  markAccountDeleted,
+  seedThrottle,
+  tokenFromMail,
+  userRow,
+} from "../test/auth-fixtures.js";
+import { insertCreditEntry } from "../test/load-fixtures.js";
+import { createTestApp, type TestApp } from "../test/test-app.js";
+import { maskAdminCpf, maskAdminEmail, maskAdminPixKey } from "./admin-masking.js";
+
+let testApp: TestApp;
+
+beforeAll(async () => {
+  testApp = await createTestApp();
+});
+
+afterAll(async () => {
+  try {
+    await assertDefaultInjectIpUnused(testApp.db);
+  } finally {
+    await testApp.app.close();
+  }
+});
+
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString("base64");
+
+function adminCall(token: string, method: "GET" | "POST", url: string, payload?: object) {
+  return inject(testApp.app, {
+    method,
+    url,
+    headers: { "x-admin-session": token },
+    ...(payload === undefined ? {} : { payload }),
+  });
+}
+
+function userCall(token: string, method: "GET" | "POST", url: string, payload?: object) {
+  return inject(testApp.app, {
+    method,
+    url,
+    headers: { authorization: `Bearer ${token}` },
+    ...(payload === undefined ? {} : { payload }),
+  });
+}
+
+function loginUser(email: string, password = FIXTURE_PASSWORD) {
+  return inject(testApp.app, {
+    method: "POST",
+    url: "/auth/login",
+    payload: { email, password },
+  });
+}
+
+function expectReasonError(res: { statusCode: number; body: string }) {
+  const body = expectApiError(res, 400, "invalid_body");
+  expect(body).toEqual({ code: "invalid_body", fields: ["reason"] });
+}
+
+const newUser = (role: "shipper" | "driver") => createUserWithSession(testApp.app, { role });
+
+function syntheticCpf(): string {
+  return String(randomInt(10_000_000_000, 100_000_000_000));
+}
+
+async function driverWithPix() {
+  const driver = await newUser("driver");
+  const cpf = syntheticCpf();
+  const pixKey = `motorista-${randomUUID().slice(0, 8)}@example.com`;
+  await testApp.db
+    .update(users)
+    .set({ name: "Motorista Beta" })
+    .where(eq(users.id, driver.user.id));
+  await testApp.db
+    .insert(driverPayoutProfiles)
+    .values({ driverId: driver.user.id, cpf, pixKeyType: "email", pixKey });
+  return { ...driver, cpf, pixKey };
+}
+
+/** A tracked load closed by a receipt, with one stored point and the photo in storage. */
+async function deliveredLoad() {
+  const shipper = await newUser("shipper");
+  const driver = await newUser("driver");
+  const loadId = await insertLoad(testApp.db, {
+    shipperId: shipper.user.id,
+    driverId: driver.user.id,
+    status: "linked",
+  });
+  const started = await userCall(driver.token, "POST", `/driver/loads/${loadId}/tracking`, {
+    consentVersion: CURRENT_TRACKING_CONSENT_VERSION,
+  });
+  if (started.statusCode !== 200) throw new Error(`tracking start answered ${started.statusCode}`);
+  const [loadRow] = await testApp.db
+    .select({ startedAt: loads.trackingStartedAt })
+    .from(loads)
+    .where(eq(loads.id, loadId));
+  if (!loadRow?.startedAt) throw new Error("tracking load without start");
+  await testApp.db.insert(trackingPoints).values({
+    loadId,
+    recordedAt: loadRow.startedAt,
+    lat: -23.55,
+    lng: -46.63,
+    accuracyMeters: 5,
+    isMocked: false,
+  });
+  const delivered = await userCall(driver.token, "POST", `/driver/loads/${loadId}/receipt`, {
+    takenAt: new Date().toISOString(),
+    lat: -22.9,
+    lng: -43.2,
+    photoBase64: JPEG,
+  });
+  if (delivered.statusCode !== 200) {
+    throw new Error(`receipt answered ${delivered.statusCode}: ${delivered.body}`);
+  }
+  return { shipper, driver, loadId };
+}
+
+describe("support panel views (AC-12.5)", () => {
+  it("AC-12.5 searches masked accounts and opens a masked detail with CPF and Pix key", async () => {
+    const admin = await createAdmin(testApp.app, "superadmin");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const driver = await driverWithPix();
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    const flagId = randomUUID();
+    await testApp.db.insert(fraudFlags).values({
+      id: flagId,
+      kind: "many_releases",
+      dedupeKey: `many_releases:${driver.user.id}:${randomUUID()}`,
+      userId: driver.user.id,
+      details: { releases: 4 },
+    });
+
+    const exact = await adminCall(
+      session.token,
+      "GET",
+      `/admin/users?query=${encodeURIComponent(driver.email.toUpperCase())}`,
+    );
+    expect(exact.statusCode).toBe(200);
+    expect(exact.headers["cache-control"]).toBe("no-store");
+    const exactBody = adminUserSearchResponseSchema.parse(JSON.parse(exact.body));
+    expect(exactBody.users).toHaveLength(1);
+    expect(exactBody.users[0]).toMatchObject({
+      id: driver.user.id,
+      role: "driver",
+      name: "Motorista Beta",
+      email: maskAdminEmail(driver.email),
+      deletedAt: null,
+      bannedAt: null,
+    });
+    expect(exact.body).not.toContain(driver.email);
+
+    const prefix = await adminCall(
+      session.token,
+      "GET",
+      `/admin/users?query=${encodeURIComponent(driver.email.slice(0, 20))}`,
+    );
+    expect(prefix.statusCode).toBe(200);
+    const prefixBody = adminUserSearchResponseSchema.parse(JSON.parse(prefix.body));
+    expect(prefixBody.users.map((user) => user.id)).toContain(driver.user.id);
+
+    const byId = await adminCall(session.token, "GET", `/admin/users?query=${driver.user.id}`);
+    expect(byId.statusCode).toBe(200);
+    const byIdBody = adminUserSearchResponseSchema.parse(JSON.parse(byId.body));
+    expect(byIdBody.users).toHaveLength(1);
+    expect(byIdBody.users[0]?.id).toBe(driver.user.id);
+
+    const detail = await adminCall(session.token, "GET", `/admin/users/${driver.user.id}`);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.headers["cache-control"]).toBe("no-store");
+    const body = adminUserDetailResponseSchema.parse(JSON.parse(detail.body));
+    expect(body.user).toMatchObject({
+      id: driver.user.id,
+      email: maskAdminEmail(driver.email),
+      role: "driver",
+      deletedAt: null,
+      bannedAt: null,
+      banReason: null,
+    });
+    expect(body.payout).toEqual({
+      cpf: maskAdminCpf(driver.cpf),
+      pixKeyType: "email",
+      pixKey: maskAdminPixKey("email", driver.pixKey),
+    });
+    expect(body.loads.map((load) => load.id)).toContain(loadId);
+    expect(body.wallet).not.toBeNull();
+    expect(body.credit).toBeNull();
+    expect(body.fraudFlags.map((flag) => flag.id)).toContain(flagId);
+    expect(body.fraudFlags.find((flag) => flag.id === flagId)?.userEmail).toBe(
+      maskAdminEmail(driver.email),
+    );
+    expect(detail.body).not.toContain(driver.email);
+    expect(detail.body).not.toContain(driver.cpf);
+    expect(detail.body).not.toContain(driver.pixKey);
+
+    const viewActions = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(
+          eq(adminActions.action, "view_user"),
+          eq(adminActions.adminId, admin.admin.id),
+          eq(adminActions.targetId, driver.user.id),
+        ),
+      );
+    expect(viewActions).toHaveLength(1);
+    expect(viewActions[0]).toMatchObject({ targetType: "user", reason: null });
+
+    const shipperWithCredit = await newUser("shipper");
+    const cancelledLoadId = await insertLoad(testApp.db, {
+      shipperId: shipperWithCredit.user.id,
+      status: "closed",
+    });
+    await insertCreditEntry(testApp.db, {
+      shipperId: shipperWithCredit.user.id,
+      loadId: cancelledLoadId,
+      kind: "cancelled",
+      amountCents: RULES.LOAD_PRICE_CENTS,
+    });
+    const shipperDetail = await adminCall(
+      session.token,
+      "GET",
+      `/admin/users/${shipperWithCredit.user.id}`,
+    );
+    expect(shipperDetail.statusCode).toBe(200);
+    const shipperBody = adminUserDetailResponseSchema.parse(JSON.parse(shipperDetail.body));
+    expect(shipperBody.wallet).toBeNull();
+    expect(shipperBody.payout).toBeNull();
+    expect(shipperBody.credit?.balanceCents).toBe(RULES.LOAD_PRICE_CENTS);
+    expect(shipperBody.credit?.entries).toHaveLength(1);
+  });
+
+  it("AC-12.5 requires a reason to reveal, returns the clear value and logs it without the value", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const driver = await driverWithPix();
+
+    expectReasonError(
+      await adminCall(session.token, "POST", `/admin/users/${driver.user.id}/reveal`, {
+        field: "email",
+      }),
+    );
+    expectReasonError(
+      await adminCall(session.token, "POST", `/admin/users/${driver.user.id}/reveal`, {
+        field: "email",
+        reason: "   ",
+      }),
+    );
+
+    const clearEmail = await adminCall(
+      session.token,
+      "POST",
+      `/admin/users/${driver.user.id}/reveal`,
+      { field: "email", reason: "titular pediu confirmação" },
+    );
+    expect(clearEmail.statusCode).toBe(200);
+    expect(adminRevealResponseSchema.parse(JSON.parse(clearEmail.body))).toEqual({
+      field: "email",
+      value: driver.email,
+    });
+
+    const clearCpf = await adminCall(
+      session.token,
+      "POST",
+      `/admin/users/${driver.user.id}/reveal`,
+      { field: "cpf", reason: "conferência de saque" },
+    );
+    expect(clearCpf.statusCode).toBe(200);
+    expect(adminRevealResponseSchema.parse(JSON.parse(clearCpf.body))).toEqual({
+      field: "cpf",
+      value: driver.cpf,
+    });
+
+    const clearPix = await adminCall(
+      session.token,
+      "POST",
+      `/admin/users/${driver.user.id}/reveal`,
+      { field: "pixKey", reason: "conferência de saque" },
+    );
+    expect(clearPix.statusCode).toBe(200);
+    expect(adminRevealResponseSchema.parse(JSON.parse(clearPix.body))).toEqual({
+      field: "pixKey",
+      value: driver.pixKey,
+    });
+
+    const revealActions = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(eq(adminActions.adminId, admin.admin.id), eq(adminActions.targetId, driver.user.id)),
+      );
+    const expected: [string, string][] = [
+      ["reveal_email", "titular pediu confirmação"],
+      ["reveal_cpf", "conferência de saque"],
+      ["reveal_pixKey", "conferência de saque"],
+    ];
+    for (const [action, reason] of expected) {
+      const row = revealActions.find((candidate) => candidate.action === action);
+      expect(row).toMatchObject({ action, targetType: "user", reason });
+      const logged = JSON.stringify({
+        before: row?.before,
+        after: row?.after,
+        reason: row?.reason,
+      });
+      expect(logged).not.toContain(driver.email);
+      expect(logged).not.toContain(driver.cpf);
+      expect(logged).not.toContain(driver.pixKey);
+    }
+  });
+
+  it("AC-12.5 throttles reveal after the per-admin limit", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const target = await newUser("shipper");
+    await seedThrottle(
+      testApp.db,
+      "admin_reveal_email",
+      { email: admin.admin.email },
+      THROTTLE_RULES.admin_reveal_email.limit,
+    );
+
+    const res = await adminCall(session.token, "POST", `/admin/users/${target.user.id}/reveal`, {
+      field: "email",
+      reason: "teste de limite",
+    });
+
+    expectApiError(res, 429, "too_many_attempts");
+    expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
+  });
+
+  it("AC-12.5 logs view_load, view_points and view_receipt with reasons and returns points, summary and the photo", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const trip = await deliveredLoad();
+
+    const detail = await adminCall(session.token, "GET", `/admin/loads/${trip.loadId}`);
+    expect(detail.statusCode).toBe(200);
+    const detailBody = adminLoadDetailResponseSchema.parse(JSON.parse(detail.body));
+    expect(detailBody.load).toMatchObject({
+      id: trip.loadId,
+      status: "closed",
+      outcome: "completed",
+    });
+    expect(detailBody.shipper.email).toBe(maskAdminEmail(trip.shipper.email));
+    expect(detailBody.driver?.email).toBe(maskAdminEmail(trip.driver.email));
+    expect(detailBody.timeline.map((event) => event.kind)).toContain("closed");
+    expect(detailBody.coverage.source).toBe("points");
+    expect(detailBody.coverage.pointCount).toBe(1);
+    expect(detailBody.receipt).not.toBeNull();
+    expect(detailBody.receipt?.photoDeletedAt).toBeNull();
+    expect(detail.body).not.toContain(trip.shipper.email);
+    expect(detail.body).not.toContain(trip.driver.email);
+    expect(detail.body).not.toContain(JPEG);
+
+    const viewLoad = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(and(eq(adminActions.action, "view_load"), eq(adminActions.targetId, trip.loadId)));
+    expect(viewLoad).toHaveLength(1);
+    expect(viewLoad[0]).toMatchObject({
+      adminId: admin.admin.id,
+      targetType: "load",
+      reason: null,
+    });
+
+    expectReasonError(
+      await adminCall(session.token, "POST", `/admin/loads/${trip.loadId}/points`, {}),
+    );
+    const pointsRes = await adminCall(session.token, "POST", `/admin/loads/${trip.loadId}/points`, {
+      reason: "analise de rota",
+    });
+    expect(pointsRes.statusCode).toBe(200);
+    const pointsBody = adminLoadPointsResponseSchema.parse(JSON.parse(pointsRes.body));
+    expect(pointsBody.points).toHaveLength(1);
+    expect(pointsBody.points[0]).toMatchObject({ lat: -23.55, lng: -46.63, isMocked: false });
+    expect(pointsBody.summary).toBeNull();
+
+    await testApp.db.delete(trackingPoints).where(eq(trackingPoints.loadId, trip.loadId));
+    const summaryPath: [number, number][] = [
+      [-23.55, -46.63],
+      [-22.9, -43.2],
+    ];
+    await testApp.db.insert(routeSummaries).values({
+      loadId: trip.loadId,
+      pointCount: 2,
+      mockedCount: 1,
+      firstRecordedAt: new Date(Date.now() - 120_000),
+      lastRecordedAt: new Date(Date.now() - 60_000),
+      distanceMeters: 1200,
+      path: summaryPath,
+    });
+    const summaryRes = await adminCall(
+      session.token,
+      "POST",
+      `/admin/loads/${trip.loadId}/points`,
+      { reason: "analise de resumo" },
+    );
+    expect(summaryRes.statusCode).toBe(200);
+    const summaryBody = adminLoadPointsResponseSchema.parse(JSON.parse(summaryRes.body));
+    expect(summaryBody.points).toEqual([]);
+    expect(summaryBody.summary).toMatchObject({
+      pointCount: 2,
+      mockedCount: 1,
+      distanceMeters: 1200,
+      path: summaryPath,
+    });
+
+    const viewPoints = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(and(eq(adminActions.action, "view_points"), eq(adminActions.targetId, trip.loadId)));
+    expect(viewPoints).toHaveLength(2);
+    expect(viewPoints.map((row) => row.reason).sort()).toEqual([
+      "analise de resumo",
+      "analise de rota",
+    ]);
+
+    expectReasonError(
+      await adminCall(session.token, "POST", `/admin/loads/${trip.loadId}/receipt`, {}),
+    );
+    const receiptRes = await adminCall(
+      session.token,
+      "POST",
+      `/admin/loads/${trip.loadId}/receipt`,
+      { reason: "conferencia de entrega" },
+    );
+    expect(receiptRes.statusCode).toBe(200);
+    const receiptBody = adminReceiptResponseSchema.parse(JSON.parse(receiptRes.body));
+    expect(receiptBody.photoBase64).toBe(JPEG);
+    expect(receiptBody.takenAt).toEqual(expect.any(String));
+
+    const viewReceipt = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(and(eq(adminActions.action, "view_receipt"), eq(adminActions.targetId, trip.loadId)));
+    expect(viewReceipt).toHaveLength(1);
+    expect(viewReceipt[0]).toMatchObject({ reason: "conferencia de entrega" });
+    expect(JSON.stringify(viewReceipt[0])).not.toContain(JPEG);
+
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(deliveryReceipts)
+        .set({ photoDeletedAt: sql`now()` })
+        .where(eq(deliveryReceipts.loadId, trip.loadId));
+    });
+    const expired = await adminCall(session.token, "POST", `/admin/loads/${trip.loadId}/receipt`, {
+      reason: "conferencia de entrega",
+    });
+    expectApiError(expired, 410, "receipt_expired");
+  });
+});
+
+describe("support panel ban (AC-12.6)", () => {
+  it("AC-12.6 support gets 403; superadmin bans with before/after in the log and a second ban gets 409", async () => {
+    const support = await createAdmin(testApp.app, "support");
+    const supportSession = await loginAdmin(testApp.app, support.admin);
+    const superadmin = await createAdmin(testApp.app, "superadmin");
+    const superadminSession = await loginAdmin(testApp.app, superadmin.admin);
+    const target = await newUser("driver");
+
+    const forbidden = await adminCall(
+      supportSession.token,
+      "POST",
+      `/admin/users/${target.user.id}/ban`,
+      { reason: "fraude confirmada" },
+    );
+    expectApiError(forbidden, 403, "admin_forbidden");
+    expect((await userRow(testApp.db, target.user.id))?.bannedAt).toBeNull();
+
+    expectReasonError(
+      await adminCall(superadminSession.token, "POST", `/admin/users/${target.user.id}/ban`, {}),
+    );
+
+    const banned = await adminCall(
+      superadminSession.token,
+      "POST",
+      `/admin/users/${target.user.id}/ban`,
+      { reason: "  Fraude confirmada  " },
+    );
+    expect(banned.statusCode).toBe(200);
+    const body = adminBanResponseSchema.parse(JSON.parse(banned.body));
+    expect(body.banReason).toBe("Fraude confirmada");
+    const row = await userRow(testApp.db, target.user.id);
+    expect(row?.banReason).toBe("Fraude confirmada");
+    expect(row?.bannedAt?.getTime()).toBe(new Date(body.bannedAt).getTime());
+
+    const login = await loginUser(target.email);
+    expectApiError(login, 403, "account_banned");
+
+    const logs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(and(eq(adminActions.action, "ban_user"), eq(adminActions.targetId, target.user.id)));
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      adminId: superadmin.admin.id,
+      targetType: "user",
+      reason: "Fraude confirmada",
+      before: { bannedAt: null },
+      after: { bannedAt: body.bannedAt, banReason: "Fraude confirmada" },
+    });
+
+    const second = await adminCall(
+      superadminSession.token,
+      "POST",
+      `/admin/users/${target.user.id}/ban`,
+      { reason: "tentativa repetida" },
+    );
+    expectApiError(second, 409, "already_banned");
+    const logsAfter = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(and(eq(adminActions.action, "ban_user"), eq(adminActions.targetId, target.user.id)));
+    expect(logsAfter).toHaveLength(1);
+  });
+});
+
+describe("support panel fraud flags, cash and reset link (AC-12.7)", () => {
+  it("AC-12.7 lists fraud flags and cash reconciliations newest first with masked user emails", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    const keys = {
+      older: `many_releases:${driver.user.id}:${randomUUID()}`,
+      middle: `repeated_pair:${shipper.user.id}:${driver.user.id}:${randomUUID()}`,
+      newer: `fast_receipt:${loadId}:${randomUUID()}`,
+    };
+    const base = Date.now() - 10 * 60_000;
+    await testApp.db.insert(fraudFlags).values([
+      {
+        kind: "many_releases",
+        dedupeKey: keys.older,
+        userId: driver.user.id,
+        details: { releases: 5 },
+        createdAt: new Date(base),
+      },
+      {
+        kind: "repeated_pair",
+        dedupeKey: keys.middle,
+        userId: driver.user.id,
+        otherUserId: shipper.user.id,
+        details: { loads: 4 },
+        createdAt: new Date(base + 60_000),
+      },
+      {
+        kind: "fast_receipt",
+        dedupeKey: keys.newer,
+        loadId,
+        userId: driver.user.id,
+        details: { seconds: 120 },
+        createdAt: new Date(base + 120_000),
+      },
+    ]);
+
+    const flagsRes = await adminCall(session.token, "GET", "/admin/fraud-flags");
+    expect(flagsRes.statusCode).toBe(200);
+    expect(flagsRes.headers["cache-control"]).toBe("no-store");
+    const flagsBody = adminFraudFlagsResponseSchema.parse(JSON.parse(flagsRes.body));
+    expect(flagsBody.flags.length).toBeLessThanOrEqual(100);
+    const indexOf = (key: string) => flagsBody.flags.findIndex((flag) => flag.dedupeKey === key);
+    expect(indexOf(keys.newer)).toBeGreaterThan(-1);
+    expect(indexOf(keys.newer)).toBeLessThan(indexOf(keys.middle));
+    expect(indexOf(keys.middle)).toBeLessThan(indexOf(keys.older));
+    const repeated = flagsBody.flags.find((flag) => flag.dedupeKey === keys.middle);
+    expect(repeated).toMatchObject({
+      kind: "repeated_pair",
+      userId: driver.user.id,
+      userEmail: maskAdminEmail(driver.email),
+      otherUserId: shipper.user.id,
+      otherUserEmail: maskAdminEmail(shipper.email),
+    });
+    expect(flagsRes.body).not.toContain(driver.email);
+    expect(flagsRes.body).not.toContain(shipper.email);
+
+    const filtered = await adminCall(session.token, "GET", "/admin/fraud-flags?kind=fast_receipt");
+    expect(filtered.statusCode).toBe(200);
+    const filteredBody = adminFraudFlagsResponseSchema.parse(JSON.parse(filtered.body));
+    expect(filteredBody.flags.length).toBeGreaterThan(0);
+    expect(filteredBody.flags.every((flag) => flag.kind === "fast_receipt")).toBe(true);
+    expect(filteredBody.flags.map((flag) => flag.dedupeKey)).toContain(keys.newer);
+
+    const reconciliationBase = Date.now() - 5_000;
+    const olderReconciliation = await testApp.db
+      .insert(cashReconciliations)
+      .values({
+        ranAt: new Date(reconciliationBase),
+        providerBalanceCents: 10_000,
+        shipperCreditsCents: 500,
+        activeRewardsCents: 700,
+        pendingCreditCents: 0,
+        driverBalancesCents: 700,
+        withdrawalsInFlightCents: 0,
+        reserveFundCents: 80,
+        creditMismatches: 0,
+        shortfallCents: 0,
+        ok: true,
+      })
+      .returning({ id: cashReconciliations.id });
+    const newerReconciliation = await testApp.db
+      .insert(cashReconciliations)
+      .values({
+        ranAt: new Date(reconciliationBase + 2_000),
+        providerBalanceCents: 20_000,
+        shipperCreditsCents: 0,
+        activeRewardsCents: 0,
+        pendingCreditCents: 0,
+        driverBalancesCents: 0,
+        withdrawalsInFlightCents: 0,
+        reserveFundCents: 80,
+        creditMismatches: 1,
+        shortfallCents: 0,
+        ok: false,
+      })
+      .returning({ id: cashReconciliations.id });
+    const olderId = olderReconciliation[0]?.id;
+    const newerId = newerReconciliation[0]?.id;
+    if (!olderId || !newerId) throw new Error("insert returned no row");
+
+    const cashRes = await adminCall(session.token, "GET", "/admin/cash-reconciliations");
+    expect(cashRes.statusCode).toBe(200);
+    const cashBody = adminCashReconciliationsResponseSchema.parse(JSON.parse(cashRes.body));
+    expect(cashBody.reconciliations.length).toBeLessThanOrEqual(100);
+    const newerIndex = cashBody.reconciliations.findIndex((row) => row.id === newerId);
+    const olderIndex = cashBody.reconciliations.findIndex((row) => row.id === olderId);
+    expect(newerIndex).toBeGreaterThan(-1);
+    expect(olderIndex).toBeGreaterThan(-1);
+    expect(newerIndex).toBeLessThan(olderIndex);
+    expect(cashBody.reconciliations[newerIndex]).toMatchObject({
+      providerBalanceCents: 20_000,
+      creditMismatches: 1,
+      ok: false,
+    });
+  });
+
+  it("AC-12.7 sends the standard reset email with a reason, logs it and respects the email throttle", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const target = await newUser("driver");
+
+    expectReasonError(
+      await adminCall(session.token, "POST", `/admin/users/${target.user.id}/password-reset`, {}),
+    );
+
+    const sent = await adminCall(
+      session.token,
+      "POST",
+      `/admin/users/${target.user.id}/password-reset`,
+      { reason: "pessoa pediu pelo telefone" },
+    );
+    expect(sent.statusCode).toBe(200);
+    expect(adminPasswordResetResponseSchema.parse(JSON.parse(sent.body))).toEqual({ sent: true });
+    const mails = mailsTo(testApp.app, target.email);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.subject).toBe("Redefinir sua senha do Rastreio Fácil");
+    tokenFromMail(mails[0] ?? { to: "", subject: "", text: "" });
+
+    const logs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(
+          eq(adminActions.action, "send_password_reset"),
+          eq(adminActions.targetId, target.user.id),
+        ),
+      );
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      adminId: admin.admin.id,
+      targetType: "user",
+      reason: "pessoa pediu pelo telefone",
+    });
+
+    await seedThrottle(
+      testApp.db,
+      "reset_request_email",
+      { email: target.email },
+      THROTTLE_RULES.reset_request_email.limit,
+    );
+    const throttled = await adminCall(
+      session.token,
+      "POST",
+      `/admin/users/${target.user.id}/password-reset`,
+      { reason: "pedido repetido" },
+    );
+    expectApiError(throttled, 429, "too_many_attempts");
+    expect(mailsTo(testApp.app, target.email)).toHaveLength(1);
+    const logsAfter = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(
+          eq(adminActions.action, "send_password_reset"),
+          eq(adminActions.targetId, target.user.id),
+        ),
+      );
+    expect(logsAfter).toHaveLength(1);
+  });
+
+  it("AC-12.7 refuses password reset for a banned or deleted account with 409 account_unavailable", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const banned = await newUser("driver");
+    await testApp.db
+      .update(users)
+      .set({ bannedAt: sql`now()`, banReason: "fraude confirmada" })
+      .where(eq(users.id, banned.user.id));
+    const deleted = await newUser("shipper");
+    await markAccountDeleted(testApp.db, deleted.user.id);
+
+    const bannedRes = await adminCall(
+      session.token,
+      "POST",
+      `/admin/users/${banned.user.id}/password-reset`,
+      { reason: "tentativa de recuperacao" },
+    );
+    expectApiError(bannedRes, 409, "account_unavailable");
+    const deletedRes = await adminCall(
+      session.token,
+      "POST",
+      `/admin/users/${deleted.user.id}/password-reset`,
+      { reason: "tentativa de recuperacao" },
+    );
+    expectApiError(deletedRes, 409, "account_unavailable");
+    expect(mailsTo(testApp.app, banned.email)).toEqual([]);
+  });
+});

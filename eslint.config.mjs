@@ -24,7 +24,7 @@ const API_IMPORTS = {
   mail: ["common", "config"],
   payments: ["common", "config", "db", "mail"],
   auth: ["common", "config", "db", "mail", "payments"],
-  admin: ["auth", "common", "config", "db", "mail"],
+  admin: ["auth", "common", "config", "db", "mail", "loads", "payments", "wallet"],
   health: ["auth", "db"],
   places: ["auth", "common", "config"],
   loads: ["auth", "common", "config", "db", "payments"],

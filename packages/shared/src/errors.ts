@@ -47,6 +47,8 @@ export const API_ERROR_CODES = [
   "not_tracking",
   "receipt_expired",
   "admin_forbidden",
+  "already_banned",
+  "account_unavailable",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

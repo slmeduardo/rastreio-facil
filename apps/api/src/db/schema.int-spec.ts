@@ -1477,6 +1477,7 @@ describe("auth_throttles", () => {
         "admin_login_ip",
         "admin_login_email",
         "admin_verify_ip",
+        "admin_reveal_email",
         "login",
       ]) {
         const values = throttle({ scope });

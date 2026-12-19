@@ -40,6 +40,20 @@ export class LoadsService {
    * retention deleted the photo, `404` otherwise (rule 13).
    */
   async receipt(shipperId: string, loadId: string): Promise<LoadReceipt> {
+    return this.readReceipt(
+      and(eq(loads.id, loadId), eq(loads.shipperId, shipperId), eq(loads.status, "closed")),
+    );
+  }
+
+  /**
+   * The receipt photo of a closed load for the support panel (part 12); the caller records the
+   * audit with the mandatory reason. Same `404` and `410 receipt_expired` as the shipper route.
+   */
+  async receiptForSupport(loadId: string): Promise<LoadReceipt> {
+    return this.readReceipt(and(eq(loads.id, loadId), eq(loads.status, "closed")));
+  }
+
+  private async readReceipt(filter: SQL | undefined): Promise<LoadReceipt> {
     const [row] = await this.database.db
       .select({
         takenAt: deliveryReceipts.takenAt,
@@ -48,7 +62,7 @@ export class LoadsService {
       })
       .from(deliveryReceipts)
       .innerJoin(loads, eq(loads.id, deliveryReceipts.loadId))
-      .where(and(eq(loads.id, loadId), eq(loads.shipperId, shipperId), eq(loads.status, "closed")));
+      .where(filter);
     if (!row) throw notFound();
     if (row.photoDeletedAt) {
       const body: ApiError = { code: "receipt_expired" };

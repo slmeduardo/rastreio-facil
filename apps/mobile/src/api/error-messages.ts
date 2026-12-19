@@ -95,6 +95,10 @@ function defaultMessage(code: ApiErrorCode): string {
       return "Esta ação não está disponível para o seu tipo de conta.";
     case "admin_forbidden":
       return "Seu papel não permite esta ação.";
+    case "already_banned":
+      return "Esta conta já está bloqueada.";
+    case "account_unavailable":
+      return "Conta excluída ou bloqueada.";
     case "too_many_attempts":
       return "Muitas tentativas. Tente de novo {wait}.";
     case "invalid_token":

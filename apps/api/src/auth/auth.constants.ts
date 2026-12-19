@@ -76,6 +76,8 @@ export const THROTTLE_RULES = {
   admin_login_ip: { kind: "ip", limit: 30, windowMinutes: 15 },
   admin_login_email: { kind: "email", limit: 10, windowMinutes: 15 },
   admin_verify_ip: { kind: "ip", limit: 30, windowMinutes: 15 },
+  // Support panel reveal of masked data (part 12): 30 reveals per hour for each admin.
+  admin_reveal_email: { kind: "email", limit: 30, windowMinutes: 60 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;

@@ -46,6 +46,44 @@ Os contratos ficam em `packages/shared/src/admin.ts`; as rotas em `apps/api/src/
   `403 { code: "admin_forbidden" }` para outro papel. `GET /admin/actions` é só `superadmin` e devolve as
   100 ações mais novas.
 
+## Rotas do painel
+
+Todas exigem o cabeçalho `x-admin-session`, exceto `POST /admin/login` e `POST /admin/login/verify`; fora de
+`ADMIN_ALLOWED_IPS` qualquer uma responde `404 not_found`. Toda resposta traz `Cache-Control: no-store`.
+`support` e `superadmin` podem usar todas, menos `GET /admin/actions` e `POST /admin/users/:id/ban`, que são
+só `superadmin` (`403 admin_forbidden` para o outro papel).
+
+| Rota                                               | Papel      | O que faz                                                                                                                                                  | Registro em `admin_actions`                                                          |
+| -------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `POST /admin/login`                                | público    | Sempre `200 { challengeId }`; só senha certa de admin ativo manda o código por e-mail.                                                                     | —                                                                                    |
+| `POST /admin/login/verify`                         | público    | Troca o desafio e o código por `{ token, admin }`; código vale uma vez e por 10 min.                                                                       | —                                                                                    |
+| `POST /admin/logout`                               | qualquer   | Apaga a sessão (`204`).                                                                                                                                    | —                                                                                    |
+| `GET /admin/actions`                               | superadmin | As 100 ações mais novas, mais novas primeiro.                                                                                                              | —                                                                                    |
+| `GET /admin/users?query=`                          | qualquer   | Busca por e-mail exato (sem diferenciar maiúsculas), id (uuid) ou prefixo de e-mail (3+ caracteres); até 20 contas, mais novas primeiro, e-mail mascarado. | —                                                                                    |
+| `GET /admin/users/:id`                             | qualquer   | Conta mascarada com bloqueio, cargas, carteira e saques (motorista), crédito (embarcador), perfil Pix mascarado e alertas de fraude.                       | `view_user` (sem motivo)                                                             |
+| `GET /admin/loads/:id`                             | qualquer   | Carga, linha do tempo, cobertura e contagem de pontos (ou resumo), canhoto só com metadados, correções de endereço, partes mascaradas e alertas da carga.  | `view_load` (sem motivo)                                                             |
+| `POST /admin/loads/:id/points` `{ reason }`        | qualquer   | Pontos de GPS guardados; sem eles, o resumo de rota. Motivo obrigatório.                                                                                   | `view_points` com motivo (sem coordenadas)                                           |
+| `POST /admin/loads/:id/receipt` `{ reason }`       | qualquer   | `{ takenAt, photoBase64 }` como a rota do embarcador; `410 receipt_expired` quando a foto já foi apagada. Motivo obrigatório.                              | `view_receipt` com motivo (sem a foto)                                               |
+| `POST /admin/users/:id/reveal` `{ field, reason }` | qualquer   | Valor claro de `email`, `cpf` ou `pixKey`. Motivo obrigatório; limite `admin_reveal_email` de 30 por hora por admin.                                       | `reveal_<field>` com motivo, sem o valor claro                                       |
+| `POST /admin/users/:id/ban` `{ reason }`           | superadmin | Chama `BanService.ban`, derruba sessões e recusa login (`403 account_banned`); já bloqueada → `409 already_banned`; excluída → `409 account_unavailable`.  | `ban_user` com motivo, `before { bannedAt: null }` e `after { bannedAt, banReason }` |
+| `POST /admin/users/:id/password-reset` `{reason}`  | qualquer   | Manda o link padrão de redefinição pelo caminho normal (com os limites por e-mail e IP); conta excluída ou bloqueada → `409 account_unavailable`.          | `send_password_reset` com motivo                                                     |
+| `GET /admin/fraud-flags?kind=`                     | qualquer   | Os 100 alertas mais novos, filtro opcional por `kind`, e-mails das contas envolvidas mascarados.                                                           | —                                                                                    |
+| `GET /admin/cash-reconciliations`                  | qualquer   | As 100 conferências de caixa mais novas, mais novas primeiro.                                                                                              | —                                                                                    |
+
+## Mascaramento, motivos e registro
+
+- E-mail: `ed***@gm***.com` (dois caracteres da parte local, dois do primeiro rótulo do domínio e o TLD).
+  CPF: `***.456.789-**`. Chave Pix: e-mail como o e-mail, CPF como o CPF, telefone e chave aleatória
+  guardam os 4 últimos caracteres. O valor claro só sai em `POST /admin/users/:id/reveal` (logado sem ele,
+  com motivo e limite por admin).
+- Rotas que mudam algo ou revelam dado (`points`, `receipt`, `reveal`, `ban`, `password-reset`) exigem
+  `reason` não vazia de 1 a 500 caracteres via `AdminActionsService.requireReason`, respondendo
+  `400 invalid_body` com `fields: ["reason"]` sem ela. `view_user` e `view_load` são registradas sem motivo.
+- Ações nunca guardam valor claro, senha, token, foto nem coordenada no registro; só identificadores,
+  motivo, contadores e metadados (o `after` de `view_points` diz se veio de pontos, resumo ou nada).
+- Senha nunca é revelada nem definida pelo painel: o reset só dispara o mesmo e-mail do app. O painel
+  não cria, move ou desbloqueia dinheiro nem desbloqueia conta.
+
 ## Criar um admin
 
 Só pelo servidor, nunca pelo site: a senha entra pela entrada padrão (nunca em argumento), com 10 a 128

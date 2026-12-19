@@ -54,6 +54,8 @@ describe("messageForError", () => {
     ["payload_too_large", SOMETHING_WRONG],
     ["bad_request", SOMETHING_WRONG],
     ["internal_error", SOMETHING_WRONG],
+    ["already_banned", "Esta conta já está bloqueada."],
+    ["account_unavailable", "Conta excluída ou bloqueada."],
   ])("%s → %p", (code, expected) => {
     expect(messageForError(apiError(code))).toBe(expected);
   });

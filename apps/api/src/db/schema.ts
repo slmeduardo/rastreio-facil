@@ -196,6 +196,7 @@ const THROTTLE_SCOPES = [
   "admin_login_ip",
   "admin_login_email",
   "admin_verify_ip",
+  "admin_reveal_email",
 ] as const;
 
 /**
