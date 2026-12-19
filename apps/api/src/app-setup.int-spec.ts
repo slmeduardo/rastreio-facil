@@ -104,7 +104,10 @@ describe("CORS with CORS_ORIGINS listed", () => {
     expect(headerText(res.headers["access-control-expose-headers"])).toContain("Retry-After");
   });
 
-  it("puts the CORS headers and a readable Retry-After on a real 429 (rule 11)", async () => {
+  // Eleven logins, each paying for a password hash check: 5 s was too tight on CI runners.
+  it("puts the CORS headers and a readable Retry-After on a real 429 (rule 11)", {
+    timeout: 20_000,
+  }, async () => {
     const ip = uniqueIp();
     const email = uniqueEmail();
     const login = () =>
