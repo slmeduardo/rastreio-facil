@@ -33,13 +33,13 @@ recomendação do kit de decisões.
 
 ## Fora do escopo
 
-| Item                                       | Onde entra                      |
-| ------------------------------------------ | ------------------------------- |
-| Fazer o deploy de verdade                  | Parte 13, com as contas         |
-| Arquivo de configuração de uma hospedagem  | Exemplo no roteiro, sem arquivo |
-| Funções `SECURITY DEFINER` para o dinheiro | Depois, se a revisão pedir      |
-| Backups e restauração testada              | Parte 13 (depende do provedor)  |
-| Build do app nas lojas (EAS)               | Parte 13                        |
+| Item                                       | Onde entra                                                                                          |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Fazer o deploy de verdade                  | Parte 13, com as contas                                                                             |
+| Arquivo de configuração de uma hospedagem  | Exemplo no roteiro, sem arquivo                                                                     |
+| Funções `SECURITY DEFINER` para o dinheiro | Desnecessárias: os gatilhos valem para o `rastreio_app` (provado depois, em `db-roles.int-spec.ts`) |
+| Backups e restauração testada              | Parte 13 (depende do provedor)                                                                      |
+| Build do app nas lojas (EAS)               | Parte 13                                                                                            |
 
 ## Arquivos
 

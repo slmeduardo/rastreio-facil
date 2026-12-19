@@ -31,9 +31,11 @@ PostgreSQL com Drizzle. Regras de dinheiro gravadas no banco ficam em [payments.
   existentes): sem isso um objeto criado antes no `search_path` do chamador pode sequestrar o corpo
   da função. `db-roles.int-spec.ts` confere que todas as funções `plpgsql` de `public` estão
   fixadas.
-- Em produção as tabelas de dinheiro ainda precisam de `REVOKE` de escrita direta para o
-  `rastreio_app` e de funções `SECURITY DEFINER`; isso é item separado do checklist e do plano
-  próprio de dinheiro.
+- As travas de dinheiro são gatilhos e só valem para quem não é dono das tabelas. Como o
+  `rastreio_app` não é dono, ele não desliga gatilhos nem esvazia as tabelas de dinheiro, não grava
+  saldo do embarcador fora de um lançamento e não credita a carteira do motorista sem carga
+  concluída (`db-roles.int-spec.ts`). Por isso não há `REVOKE` extra nem funções `SECURITY DEFINER`:
+  uma trava nova de dinheiro entra como gatilho, nunca como checagem só no serviço.
 - Triggers e outras travas ficam em migrations custom: `pnpm db:generate --custom --name <descricao>`.
 - Listas de valores usam `text({ enum })` + um check nomeado com `.inlineParams()`. Teste cada valor
   usado numa regra (check, índice parcial ou `WHEN`): um valor digitado errado desativa a regra sem erro.
