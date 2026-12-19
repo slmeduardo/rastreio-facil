@@ -13,6 +13,13 @@ export const CLOCK_OFFSET_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** Responses slower than this are too imprecise to measure the offset and are ignored. */
 export const CLOCK_MAX_ROUND_TRIP_MS = 10_000;
 
+/**
+ * The stored measurement is rewritten only when the offset moved this much or the stored one is
+ * this old: every API response measures, and a keychain write per response is wasted work.
+ */
+export const CLOCK_PERSIST_MIN_CHANGE_MS = 1_000;
+export const CLOCK_PERSIST_EVERY_MS = 60 * 60 * 1000;
+
 export type ClockOffsetStorage = {
   read(): string | null;
   write(value: string): void;
@@ -56,6 +63,7 @@ export function createServerClock(
   let offsetMs: number | null = null;
   let measuredAtMs: number | null = null;
   let loaded = false;
+  let persisted: ClockOffsetRecord | null = null;
   const listeners = new Set<() => void>();
 
   function removeQuietly(): void {
@@ -82,6 +90,7 @@ export function createServerClock(
     }
     offsetMs = record.offsetMs;
     measuredAtMs = record.measuredAtMs;
+    persisted = record;
   }
 
   function currentOffset(): number {
@@ -116,13 +125,20 @@ export function createServerClock(
     if (roundTripMs < 0 || roundTripMs > CLOCK_MAX_ROUND_TRIP_MS) return;
     const measured = serverMs - (sentAtMs + receivedAtMs) / 2;
     if (!Number.isFinite(measured)) return;
+    load();
     offsetMs = measured;
     measuredAtMs = receivedAtMs;
-    loaded = true;
-    try {
-      storage.write(JSON.stringify({ offsetMs: measured, measuredAtMs: receivedAtMs }));
-    } catch {
-      // The measurement still works in memory until the next response or open.
+    if (
+      persisted === null ||
+      Math.abs(measured - persisted.offsetMs) >= CLOCK_PERSIST_MIN_CHANGE_MS ||
+      Math.abs(receivedAtMs - persisted.measuredAtMs) >= CLOCK_PERSIST_EVERY_MS
+    ) {
+      try {
+        storage.write(JSON.stringify({ offsetMs: measured, measuredAtMs: receivedAtMs }));
+        persisted = { offsetMs: measured, measuredAtMs: receivedAtMs };
+      } catch {
+        // The measurement still works in memory until the next response or open.
+      }
     }
     notify();
   }

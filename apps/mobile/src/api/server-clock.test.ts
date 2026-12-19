@@ -1,4 +1,9 @@
-import { CLOCK_OFFSET_KEY, CLOCK_OFFSET_MAX_AGE_MS } from "./server-clock-core";
+import {
+  CLOCK_OFFSET_KEY,
+  CLOCK_OFFSET_MAX_AGE_MS,
+  CLOCK_PERSIST_EVERY_MS,
+  createServerClock,
+} from "./server-clock-core";
 
 jest.mock("expo-secure-store", () => {
   const globals = globalThis as { __phoneClockSecureStore?: Map<string, string> };
@@ -172,5 +177,29 @@ describe("AC-21.4 — points keep the GPS clock and correct only the phone clock
     expect(clock.clockOffsetMs()).toBe(30_000);
     expect(clock.correctedNow()).toBe(phoneNow);
     expect(clock.correctLocationTime(phoneNow + 5_000, phoneNow)).toBe(phoneNow + 5_000);
+  });
+});
+
+describe("AC-21.2 — the stored offset is not rewritten on every response", () => {
+  it("AC-21.2 writes again only when the offset moves 1 s or the stored one is an hour old", () => {
+    let nowMs = 1_000_000_000_000;
+    const writes: string[] = [];
+    const clock = createServerClock(
+      { read: () => null, write: (value) => writes.push(value), remove: () => {} },
+      () => nowMs,
+    );
+    const measure = (offsetMs: number) => clock.recordServerTime(nowMs + offsetMs, nowMs, nowMs);
+
+    measure(600_000);
+    measure(600_400);
+    expect(writes).toHaveLength(1);
+    expect(clock.clockOffsetMs()).toBe(600_400);
+
+    measure(601_500);
+    expect(writes).toHaveLength(2);
+
+    nowMs += CLOCK_PERSIST_EVERY_MS;
+    measure(601_500);
+    expect(writes).toHaveLength(3);
   });
 });
