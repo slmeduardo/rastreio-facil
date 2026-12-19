@@ -60,7 +60,8 @@ uma cobrança `pending`, a rotina pergunta ao provedor (`getCharge`), fora de tr
 vez e no máximo 50 por rodada. Se o provedor diz que foi paga com `paidAt` até o fim do prazo, o
 pagamento é aplicado como o webhook faria (`receive`, numa transação com a cobrança travada) e a carga
 vira `paid` com código; nada vira `late` nem crédito. Se não foi paga no prazo (ou sem `paidAt`), a
-cobrança expira como antes. Falha ou demora do provedor deixa a cobrança `pending` para a próxima
+cobrança expira como antes; um pagamento depois do prazo fica registrado como `late` na mesma transação,
+com aviso ao suporte, sem esperar o webhook. Falha ou demora do provedor deixa a cobrança `pending` para a próxima
 rodada; passadas 24 h do prazo, ela expira como antes e o suporte recebe
 `Pix for support: txid=<txid> expired_without_provider_answer` (sem dados do pagador). Cobrança
 `creating` expira direto. Devoluções encontradas nessa consulta também são registradas e revogam o

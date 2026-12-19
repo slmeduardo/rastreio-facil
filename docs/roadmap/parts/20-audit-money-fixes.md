@@ -1,6 +1,6 @@
 # 20 — Correções da auditoria de dinheiro
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `fix/audit-money`
 - **Regras:** 2.3, 4.2, 4.4 e 5.1 de [business-rules.md](../../product/business-rules.md)
 
@@ -112,3 +112,5 @@ Só o que a spec não previa.
 - **Código revogado por devolução fica sem `revoked_at`/`revoked_by`:** `LOAD_CODE_REVOKERS` não tem valor para devolução e a parte não pede migration nova; fica como no cancelamento.
 - **Consulta ao provedor na expiração também registra devoluções:** se o estado pago trouxer MED ou estorno, a mesma transação registra as devoluções e revoga o código ativo, como o webhook.
 - **Pagamento com valor divergente descoberto na expiração:** `receive` registra `amount_mismatch` para o suporte e a expiração da carga segue na mesma transação, para a cobrança não ficar presa em `pending`.
+- **Pix pago depois do prazo achado na expiração:** a rotina expira a cobrança e, na mesma transação, registra o pagamento como `late` com o aviso ao suporte, sem esperar o webhook chegar (teste "expires a Pix paid after the deadline").
+- **Expiração sem trava de lote:** a busca das vencidas deixou o `FOR UPDATE SKIP LOCKED`, porque a consulta ao provedor fica fora de transação. Cada cobrança expira numa transação própria e o `UPDATE` só pega cobrança ainda aberta, então duas instâncias não expiram nem pagam duas vezes; no pior caso as duas consultam o provedor.

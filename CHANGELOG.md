@@ -3,6 +3,20 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 20 — Correções da auditoria de dinheiro (2026-12-19)
+
+Três falhas achadas na auditoria de dinheiro de 2026-12-19.
+
+### Corrigido
+
+- Um Pix pago no prazo não vira mais "pagamento atrasado" quando o aviso do provedor chega depois do prazo: antes
+  de expirar a cobrança, a rotina pergunta ao provedor. Pago no prazo, a carga fica paga com código; pago depois,
+  vai ao suporte como atrasado na hora. Provedor fora do ar segura a cobrança por até 24 h e depois avisa o
+  suporte.
+- Um Pix devolvido (MED ou estorno) antes do vínculo não deixa mais o motorista pegar a carga: a prévia e o
+  vínculo respondem "código inválido" e o código é revogado. O aviso de devolução também revoga o código.
+- A prévia do código mostra o nome da carga.
+
 ## Parte 19 — Página pública para excluir a conta (2026-12-19)
 
 Quem tem conta acha na web, sem instalar o app, como excluir a conta (link exigido pelo Google Play).

@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                                                                  | Entrega                                                                              | Regras             |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------ |
-| [20 Correções da auditoria de dinheiro](parts/20-audit-money-fixes.md) | Pix pago no prazo nunca vira atrasado; Pix devolvido não é vinculado; nome na prévia | 2.3, 4.2, 4.4, 5.1 |
+Nada em execução: a próxima parte sai de "Depois".
 
 ## Próximo
 
@@ -28,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [20 Correções da auditoria de dinheiro](parts/20-audit-money-fixes.md)                                        | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [19 Página pública para excluir a conta](parts/19-web-account-deletion.md)                                    | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [18 Restaurar backup sem trazer contas excluídas](parts/18-restore-deletions.md)                              | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [17 Aparelho e versão do app](parts/17-device-info.md)                                                        | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
