@@ -1,6 +1,6 @@
 # 17 — Aparelho e versão do app
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/device-info`
 - **Regras:** 3, 11, 12 e 13 de [business-rules.md](../../product/business-rules.md)
 
@@ -206,3 +206,4 @@ devices: { installationId: string; platform: string | null; osVersion: string | 
   iOS o Keychain sobrevive à desinstalação, então o id pode continuar depois de reinstalar (o
   Android e o site geram outro). O roteiro de deploy manda publicar a API antes do site, porque a
   API antiga não conhece os quatro cabeçalhos no CORS.
+  | Ao bloquear a conta, a tela já mostra os aparelhos como bloqueados | O bloqueio pega todo aparelho visto em 90 dias, que é a lista inteira; antes a tela só atualizava a conta |

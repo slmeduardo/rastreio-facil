@@ -3,6 +3,24 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 17 — Aparelho e versão do app (2026-12-19)
+
+O suporte vê em qual aparelho e versão cada conta entra, e o aparelho de uma conta banida não volta.
+
+### Adicionado
+
+- O app manda um id de instalação aleatório, a plataforma e as versões do app e do sistema; a API guarda até 10
+  aparelhos por conta, por 90 dias.
+- "Aparelhos" no painel do suporte, com "Bloqueado" e "Desbloquear aparelho" (só superadmin, com motivo registrado).
+- Banir uma conta bloqueia os aparelhos dela: cadastro, login e nova senha desse aparelho recebem `403`.
+- Alerta `shared_device`: 3 contas no mesmo aparelho em 30 dias, visível em todas as contas envolvidas.
+- "Baixar meus dados" e os termos incluem os aparelhos.
+
+### Mudado
+
+- A mensagem de acesso bloqueado ficou neutra: "Este acesso está bloqueado. Se acha que é um engano, fale com o
+  suporte."
+
 ## Parte 16 — Pronto para o deploy (2026-12-19)
 
 O primeiro deploy vira seguir um roteiro: [deploy.md](docs/architecture/deploy.md).
