@@ -804,9 +804,13 @@ describe("failures", () => {
   it("answers 204 when the notice fails, logging only the context", async () => {
     const spies = spyLogs();
     const { email, token } = await account();
-    vi.spyOn(testApp.app.get(Mailer), "send").mockRejectedValueOnce(
-      new Error(`smtp refused for ${email}`),
-    );
+    // Only this recipient fails: the outbox worker (part 08) may send other mail meanwhile.
+    const mailer = testApp.app.get(Mailer);
+    const send = mailer.send.bind(mailer);
+    vi.spyOn(mailer, "send").mockImplementation(async (message) => {
+      if (message.to === email) throw new Error(`smtp refused for ${email}`);
+      await send(message);
+    });
 
     expect((await deleteAccount(token)).statusCode).toBe(204);
 
