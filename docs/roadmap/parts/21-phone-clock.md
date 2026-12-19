@@ -24,7 +24,7 @@ em "Riscos e em aberto".
 | Diferença do relógio | O app mede `offset = servidor − (envio + chegada) / 2` em cada resposta com o cabeçalho, ignorando respostas que demoraram mais de 10 s. Guarda o último valor em memória e no armazenamento local do aparelho, com a data da medida, e usa o guardado por até 7 dias (o app pode abrir sem internet) |
 | Quando corrigir      | Só com diferença de 1 minuto ou mais; abaixo disso, nada muda (a folga da API já cobre)                                                                                                                                                                                                               |
 | Canhoto              | A hora da foto passa a ser `Date.now() + offset`, gravada assim na fila. Uma nova tentativa manda a mesma hora                                                                                                                                                                                        |
-| Pontos               | A hora de um ponto vem do sistema de localização, que às vezes já usa a hora do GPS (certa). Por isso, em cada entrega de posições, um ponto só é corrigido se a hora dele estiver mais perto do relógio do celular do que da hora corrigida (`                                                       | agora − t | ≤   | agora + offset − t | `). A hora corrigida é gravada na fila; uma nova tentativa manda a mesma hora, sem duplicar ponto |
+| Pontos               | A hora de um ponto vem do sistema de localização, que às vezes já usa a hora do GPS (certa). Por isso, em cada entrega de posições, a fonte é classificada uma vez pelo ponto mais novo do lote: se ele estiver mais perto do relógio do celular do que da hora corrigida (`                          | agora − t | ≤   | agora + offset − t | `), o lote inteiro é do relógio do celular e recebe o offset; senão, nenhum ponto do lote é corrigido. A hora corrigida é gravada na fila; uma nova tentativa manda a mesma hora, sem duplicar ponto |
 | Aviso                | Com diferença de 2 minutos ou mais, o painel de rastreio do motorista mostra um aviso: "O relógio do celular está errado. Ative data e hora automáticas nas configurações do celular." Some quando a diferença cai abaixo de 2 minutos                                                                |
 | Servidor             | A folga de 5 minutos e as recusas continuam iguais: a correção é do app                                                                                                                                                                                                                               |
 | Site                 | O site do embarcador não rastreia: lê o cabeçalho, mas não usa                                                                                                                                                                                                                                        |
@@ -64,7 +64,7 @@ export const CLOCK_WARNING_MIN_MS = 120_000;
 export function recordServerTime(serverMs: number, sentAtMs: number, receivedAtMs: number): void;
 export function clockOffsetMs(): number; // 0 sem medida válida
 export function correctedNow(): number;
-export function correctLocationTime(timestampMs: number, phoneNowMs: number): number;
+export function correctLocationTimes(timestampsMs: number[], phoneNowMs: number): number[];
 ```
 
 Cabeçalho: `x-server-time: 1797670000000`.
@@ -117,11 +117,12 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Riscos e em aberto
 
-| Risco ou pergunta                                           | Padrão se ninguém responder                                                                 |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| O sistema mistura hora do GPS e do relógio na mesma entrega | A regra é por ponto, não por entrega                                                        |
-| A pessoa muda a hora do celular no meio da viagem           | A próxima resposta da API corrige a diferença; pontos já gravados ficam com a hora da época |
-| Proxy do provedor remove cabeçalhos desconhecidos           | Conferir no deploy real (parte 13); sem o cabeçalho, nada muda em relação a hoje            |
+| Risco ou pergunta                                                                      | Padrão se ninguém responder                                                                                                                                                                       |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O sistema mistura hora do GPS e do relógio na mesma entrega                            | A fonte é classificada uma vez por entrega, pelo ponto mais novo do lote                                                                                                                          |
+| A pessoa muda a hora do celular no meio da viagem                                      | A próxima resposta da API corrige a diferença; um salto de relógio que cancela o offset medido descarta o offset na hora; pontos já gravados ficam com a hora da época                            |
+| Pessoa corrige o relógio sem internet e reabre o app antes de qualquer resposta da API | Ainda usa o offset guardado até a próxima resposta da API (ao reabrir, a referência do relógio monotônico é refeita; o offset antigo só sai na próxima resposta ou quando outro salto o cancelar) |
+| Proxy do provedor remove cabeçalhos desconhecidos                                      | Conferir no deploy real (parte 13); sem o cabeçalho, nada muda em relação a hoje                                                                                                                  |
 
 ## Decisões tomadas na execução
 
@@ -132,8 +133,9 @@ Só o que a spec não previa.
   trocar de conta, porque não é dado da conta. Entrou em `EXCEPTIONS` do
   `local-data-coverage.test.ts`; `LOCAL_DATA_CLEANERS` e a revisão da adoção de abas não mudam.
 - **Leitura síncrona:** o contrato é síncrono, então o nativo usa `getItem`/`setItem` síncronos do
-  `SecureStore` (com `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`; a remoção usa `deleteItemAsync` sem
-  esperar) e a web usa o `localStorage` direto. O núcleo comum (`server-clock-core.ts`) recebe um
+  `SecureStore` (com `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`; a remoção sobrescreve a chave com string
+  vazia, lida como sem medida, em vez de `deleteItemAsync`, que poderia correr com uma gravação
+  nova) e a web usa o `localStorage` direto. O núcleo comum (`server-clock-core.ts`) recebe um
   adaptador síncrono; leitura que falha vale como sem medida, gravação que falha mantém o valor em
   memória.
 - **Expiração na leitura:** a validade de 7 dias é conferida a cada leitura contra a data medida
@@ -147,5 +149,24 @@ Só o que a spec não previa.
   junto com `Retry-After`; sem isso o cliente web não consegue lê-lo.
 - **Onde o corte de 1 minuto vale:** `clockOffsetMs()` devolve a última medida válida (inclusive
   abaixo de 1 min); o corte de `CLOCK_CORRECTION_MIN_MS` vale em `correctedNow()` e
-  `correctLocationTime()`. O cliente só aceita `x-server-time` numérico positivo e ignora ida e volta
+  `correctLocationTimes()`. O cliente só aceita `x-server-time` numérico positivo e ignora ida e volta
   negativa ou acima de 10 s; a data da medida é o `receivedAtMs`.
+- **Relógio corrigido à mão (M1):** `createServerClock` recebe um terceiro parâmetro
+  `monotonic: () => number` (padrão `performance.now`; nativo e web passam `() => performance.now()`)
+  e guarda um par de referência `(wallMs, monoMs)` em cada medida e ao carregar o registro guardado.
+  Em `currentOffset()`, `jump = (agora − ref.wallMs) − (monotonic() − ref.monoMs)`; o offset só é
+  descartado (memória, armazenamento e aviso, com notificação aos ouvintes) quando
+  `|jump| >= CLOCK_CORRECTION_MIN_MS` e `|jump − offset| <= max(30 s, 10% × |offset|)`, ou seja,
+  quando o salto cancela a diferença medida (celular atrasado corrigido para frente: `offset > 0`,
+  `jump ≈ offset`; adiantado corrigido para trás: `offset < 0`, `jump ≈ offset`, inclusive quando o
+  relógio volta para antes de `measuredAtMs`). Como o relógio monotônico pode pausar na suspensão do
+  aparelho, um salto que não casa com o offset não descarta nada.
+- **Pontos por entrega (M2):** a classificação é uma só por lote, pelo timestamp mais novo:
+  `|agora − tMaisNovo| <= |agora + offset − tMaisNovo|` decide se o lote é do relógio do celular
+  (aplica o offset a todos os pontos) ou do GPS (não aplica a nenhum). Evita classificar errado um
+  ponto antigo do relógio do celular (mais velho que metade do offset) e um ponto antigo do GPS
+  quando o celular está atrasado.
+- **Arredondamento da correção (L1):** a correção aplicada (em `correctedNow()` e nos pontos) usa o
+  offset arredondado ao múltiplo de 10 s mais próximo (`Math.round(offset / 10_000) * 10_000`) para
+  que a mesma posição entregue duas vezes receba o mesmo `recordedAt`; `clockOffsetMs()` continua
+  devolvendo o valor bruto e os cortes de 1 min e 2 min aplicam-se ao valor bruto.

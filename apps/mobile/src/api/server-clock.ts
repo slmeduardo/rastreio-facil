@@ -13,31 +13,35 @@ const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };
 
-const clock: ServerClock = createServerClock({
-  read() {
-    try {
-      return SecureStore.getItem(CLOCK_OFFSET_KEY, OPTIONS);
-    } catch {
-      // Invalidated Keystore or backup: start without a measurement, the next response measures.
-      return null;
-    }
+const clock: ServerClock = createServerClock(
+  {
+    read() {
+      try {
+        return SecureStore.getItem(CLOCK_OFFSET_KEY, OPTIONS);
+      } catch {
+        // Invalidated Keystore or backup: start without a measurement, the next response measures.
+        return null;
+      }
+    },
+    write(value) {
+      try {
+        SecureStore.setItem(CLOCK_OFFSET_KEY, value, OPTIONS);
+      } catch {
+        // Still works in memory for this session; the next response tries again.
+      }
+    },
+    remove() {
+      try {
+        // Overwrite synchronously so it cannot race a later write; an empty value is no record.
+        SecureStore.setItem(CLOCK_OFFSET_KEY, "", OPTIONS);
+      } catch {
+        // Nothing else to do; the stale value is already ignored in memory.
+      }
+    },
   },
-  write(value) {
-    try {
-      SecureStore.setItem(CLOCK_OFFSET_KEY, value, OPTIONS);
-    } catch {
-      // Still works in memory for this session; the next response tries again.
-    }
-  },
-  remove() {
-    try {
-      // SecureStore has no synchronous delete; the expired value is already ignored in memory.
-      void SecureStore.deleteItemAsync(CLOCK_OFFSET_KEY, OPTIONS).catch(() => {});
-    } catch {
-      // Nothing else to do; the next read ignores the stale value.
-    }
-  },
-});
+  () => Date.now(),
+  () => performance.now(),
+);
 
 export function recordServerTime(serverMs: number, sentAtMs: number, receivedAtMs: number): void {
   clock.recordServerTime(serverMs, sentAtMs, receivedAtMs);
@@ -51,8 +55,8 @@ export function correctedNow(): number {
   return clock.correctedNow();
 }
 
-export function correctLocationTime(timestampMs: number, phoneNowMs: number): number {
-  return clock.correctLocationTime(timestampMs, phoneNowMs);
+export function correctLocationTimes(timestampsMs: number[], phoneNowMs: number): number[] {
+  return clock.correctLocationTimes(timestampsMs, phoneNowMs);
 }
 
 /** Lets the tracking panel update its warning as soon as a response changes the offset. */

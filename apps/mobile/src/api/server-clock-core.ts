@@ -20,6 +20,13 @@ export const CLOCK_MAX_ROUND_TRIP_MS = 10_000;
 export const CLOCK_PERSIST_MIN_CHANGE_MS = 1_000;
 export const CLOCK_PERSIST_EVERY_MS = 60 * 60 * 1000;
 
+/** Applied corrections are rounded to this step so a repeated point gets the same time. */
+const CLOCK_APPLIED_STEP_MS = 10_000;
+
+/** A manual clock fix is recognized when the wall/monotonic jump matches the offset closely. */
+const CLOCK_JUMP_MIN_TOLERANCE_MS = 30_000;
+const CLOCK_JUMP_TOLERANCE_RATIO = 0.1;
+
 export type ClockOffsetStorage = {
   read(): string | null;
   write(value: string): void;
@@ -28,16 +35,18 @@ export type ClockOffsetStorage = {
 
 type ClockOffsetRecord = { offsetMs: number; measuredAtMs: number };
 
+type ClockReference = { wallMs: number; monoMs: number };
+
 export type ServerClock = {
   recordServerTime(serverMs: number, sentAtMs: number, receivedAtMs: number): void;
   clockOffsetMs(): number;
   correctedNow(): number;
-  correctLocationTime(timestampMs: number, phoneNowMs: number): number;
+  correctLocationTimes(timestampsMs: number[], phoneNowMs: number): number[];
   subscribe(listener: () => void): () => void;
 };
 
 function parseClockOffset(raw: string | null): ClockOffsetRecord | null {
-  if (raw === null) return null;
+  if (raw === null || raw === "") return null;
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -51,6 +60,11 @@ function parseClockOffset(raw: string | null): ClockOffsetRecord | null {
   return { offsetMs, measuredAtMs };
 }
 
+function appliedOffsetMs(offsetMs: number): number {
+  if (Math.abs(offsetMs) < CLOCK_CORRECTION_MIN_MS) return 0;
+  return Math.round(offsetMs / CLOCK_APPLIED_STEP_MS) * CLOCK_APPLIED_STEP_MS;
+}
+
 /**
  * Measures and applies `offset = server - (sent + received) / 2` (part 21). The last valid
  * measurement lives in memory and in the platform storage, with its measurement date, and expires
@@ -59,9 +73,11 @@ function parseClockOffset(raw: string | null): ClockOffsetRecord | null {
 export function createServerClock(
   storage: ClockOffsetStorage,
   now: () => number = () => Date.now(),
+  monotonic: () => number = () => performance.now(),
 ): ServerClock {
   let offsetMs: number | null = null;
   let measuredAtMs: number | null = null;
+  let reference: ClockReference | null = null;
   let loaded = false;
   let persisted: ClockOffsetRecord | null = null;
   const listeners = new Set<() => void>();
@@ -72,6 +88,25 @@ export function createServerClock(
     } catch {
       // A storage failure only leaves the stale record for the next open to ignore.
     }
+  }
+
+  function setReference(): void {
+    reference = { wallMs: now(), monoMs: monotonic() };
+  }
+
+  function notify(): void {
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  }
+
+  function clearOffset(): void {
+    offsetMs = null;
+    measuredAtMs = null;
+    persisted = null;
+    reference = null;
+    removeQuietly();
+    notify();
   }
 
   function load(): void {
@@ -85,32 +120,41 @@ export function createServerClock(
     }
     const record = parseClockOffset(raw);
     if (record === null) {
-      if (raw !== null) removeQuietly();
+      if (raw !== null && raw !== "") removeQuietly();
       return;
     }
     offsetMs = record.offsetMs;
     measuredAtMs = record.measuredAtMs;
     persisted = record;
+    setReference();
   }
 
   function currentOffset(): number {
     load();
     if (offsetMs === null || measuredAtMs === null) return 0;
-    const age = now() - measuredAtMs;
+    const wallNow = now();
+    if (reference !== null) {
+      const monoNow = monotonic();
+      // Wall time moving faster (or slower) than monotonic time means the phone clock changed.
+      const jump = wallNow - reference.wallMs - (monoNow - reference.monoMs);
+      const tolerance = Math.max(
+        CLOCK_JUMP_MIN_TOLERANCE_MS,
+        CLOCK_JUMP_TOLERANCE_RATIO * Math.abs(offsetMs),
+      );
+      // A monotonic clock may pause while the phone sleeps, so only a jump that cancels the
+      // measured difference (phone behind fixed forward, or ahead fixed backward) drops it.
+      if (Math.abs(jump) >= CLOCK_CORRECTION_MIN_MS && Math.abs(jump - offsetMs) <= tolerance) {
+        clearOffset();
+        return 0;
+      }
+    }
+    const age = wallNow - measuredAtMs;
     // A clock moved backwards leaves a future date: still expire past 7 days, not immediately.
     if (!Number.isFinite(age) || Math.abs(age) > CLOCK_OFFSET_MAX_AGE_MS) {
-      offsetMs = null;
-      measuredAtMs = null;
-      removeQuietly();
+      clearOffset();
       return 0;
     }
     return offsetMs;
-  }
-
-  function notify(): void {
-    for (const listener of [...listeners]) {
-      listener();
-    }
   }
 
   function recordServerTime(serverMs: number, sentAtMs: number, receivedAtMs: number): void {
@@ -128,6 +172,7 @@ export function createServerClock(
     load();
     offsetMs = measured;
     measuredAtMs = receivedAtMs;
+    setReference();
     if (
       persisted === null ||
       Math.abs(measured - persisted.offsetMs) >= CLOCK_PERSIST_MIN_CHANGE_MS ||
@@ -148,20 +193,29 @@ export function createServerClock(
   }
 
   function correctedNow(): number {
-    const offset = currentOffset();
-    const applied = Math.abs(offset) >= CLOCK_CORRECTION_MIN_MS ? offset : 0;
-    return now() + applied;
+    return now() + appliedOffsetMs(currentOffset());
   }
 
-  function correctLocationTime(timestampMs: number, phoneNowMs: number): number {
-    if (!Number.isFinite(timestampMs) || !Number.isFinite(phoneNowMs)) return timestampMs;
+  function correctLocationTimes(timestampsMs: number[], phoneNowMs: number): number[] {
     const offset = currentOffset();
-    if (Math.abs(offset) < CLOCK_CORRECTION_MIN_MS) return timestampMs;
-    const correctedNowMs = phoneNowMs + offset;
-    // A point stamped by the phone clock is closer to the phone's now than to the corrected now.
-    return Math.abs(phoneNowMs - timestampMs) <= Math.abs(correctedNowMs - timestampMs)
-      ? timestampMs + offset
-      : timestampMs;
+    const applied = appliedOffsetMs(offset);
+    if (applied === 0 || timestampsMs.length === 0 || !Number.isFinite(phoneNowMs)) {
+      return [...timestampsMs];
+    }
+    let newestMs = -Infinity;
+    for (const timestamp of timestampsMs) {
+      if (Number.isFinite(timestamp) && timestamp > newestMs) newestMs = timestamp;
+    }
+    if (newestMs === -Infinity) return [...timestampsMs];
+    // Classify the source of the whole batch by its newest point: a point stamped by the phone
+    // clock is closer to the phone's now than to the corrected now. Old points in the same batch
+    // follow the batch (GPS points can look like phone points when they are older than half the
+    // offset). Thresholds use the raw offset, the applied correction the rounded one.
+    const phoneClock = Math.abs(phoneNowMs - newestMs) <= Math.abs(phoneNowMs + offset - newestMs);
+    if (!phoneClock) return [...timestampsMs];
+    return timestampsMs.map((timestamp) =>
+      Number.isFinite(timestamp) ? timestamp + applied : timestamp,
+    );
   }
 
   function subscribe(listener: () => void): () => void {
@@ -171,5 +225,5 @@ export function createServerClock(
     };
   }
 
-  return { recordServerTime, clockOffsetMs, correctedNow, correctLocationTime, subscribe };
+  return { recordServerTime, clockOffsetMs, correctedNow, correctLocationTimes, subscribe };
 }

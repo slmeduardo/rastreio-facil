@@ -19,9 +19,6 @@ jest.mock("expo-secure-store", () => {
     setItem: jest.fn((key: string, value: string) => {
       current.set(key, value);
     }),
-    deleteItemAsync: jest.fn(async (key: string) => {
-      current.delete(key);
-    }),
   };
 });
 
@@ -110,7 +107,9 @@ describe("AC-21.2 — the app measures and stores the server clock offset", () =
     expect(reopened.clockOffsetMs()).toBe(600_000);
     jest.setSystemTime(start + 40 + CLOCK_OFFSET_MAX_AGE_MS + 1);
     expect(reopened.clockOffsetMs()).toBe(0);
-    expect(secureStore().has(CLOCK_OFFSET_KEY)).toBe(false);
+    // Native removal overwrites synchronously with an empty value, which reads as no record.
+    expect(secureStore().get(CLOCK_OFFSET_KEY)).toBe("");
+    expect(freshModules().clock.clockOffsetMs()).toBe(0);
   });
 
   it("AC-21.2 ignores responses without a valid header and accepts a round trip of exactly 10 s", async () => {
@@ -155,8 +154,108 @@ describe("AC-21.2 — the app measures and stores the server clock offset", () =
   });
 });
 
+describe("AC-21.2 — a phone clock fixed by hand drops the stale offset", () => {
+  const BASE_WALL_MS = 1_000_000_000_000;
+
+  function controlledClock(initial: string | null = null) {
+    let wallMs = BASE_WALL_MS;
+    let monoMs = 5_000;
+    let stored: string | null = initial;
+    const clock = createServerClock(
+      {
+        read: () => stored,
+        write: (value) => {
+          stored = value;
+        },
+        remove: () => {
+          stored = null;
+        },
+      },
+      () => wallMs,
+      () => monoMs,
+    );
+    return {
+      clock,
+      stored: () => stored,
+      wall: () => wallMs,
+      advanceReal(ms: number) {
+        wallMs += ms;
+        monoMs += ms;
+      },
+      moveWall(ms: number) {
+        wallMs += ms;
+      },
+      record(offsetMs: number) {
+        clock.recordServerTime(wallMs + offsetMs, wallMs, wallMs);
+      },
+    };
+  }
+
+  it("AC-21.2 drops a positive offset when a phone behind is fixed forward and notifies listeners", () => {
+    const subject = controlledClock();
+    const listener = jest.fn();
+    subject.clock.subscribe(listener);
+    subject.record(600_000);
+    expect(subject.clock.clockOffsetMs()).toBe(600_000);
+    listener.mockClear();
+
+    // 10 s of real time, then the user moves the phone clock forward 10 minutes.
+    subject.advanceReal(10_000);
+    subject.moveWall(600_000);
+
+    expect(subject.clock.clockOffsetMs()).toBe(0);
+    expect(subject.stored()).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(subject.clock.correctedNow()).toBe(subject.wall());
+  });
+
+  it("AC-21.2 drops a negative offset when a phone ahead is fixed backward past the measurement", () => {
+    const subject = controlledClock();
+    const listener = jest.fn();
+    subject.clock.subscribe(listener);
+    subject.record(-600_000);
+    expect(subject.clock.clockOffsetMs()).toBe(-600_000);
+    listener.mockClear();
+
+    // The phone is 10 minutes ahead; fixing it puts it 590 s before the measurement date.
+    subject.advanceReal(10_000);
+    subject.moveWall(-600_000);
+    expect(subject.wall() - BASE_WALL_MS).toBe(-590_000);
+
+    expect(subject.clock.clockOffsetMs()).toBe(0);
+    expect(subject.stored()).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-21.2 keeps the offset after a sleep-like jump that does not match it", () => {
+    const subject = controlledClock();
+    const listener = jest.fn();
+    subject.clock.subscribe(listener);
+    subject.record(600_000);
+    listener.mockClear();
+
+    // The phone slept 20 minutes: wall time moved, the monotonic clock paused.
+    subject.moveWall(1_200_000);
+
+    expect(subject.clock.clockOffsetMs()).toBe(600_000);
+    expect(subject.stored()).not.toBeNull();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("AC-21.2 recognizes the fix from a stored record loaded on reopen", () => {
+    const storedRecord = JSON.stringify({ offsetMs: 600_000, measuredAtMs: BASE_WALL_MS });
+    const subject = controlledClock(storedRecord);
+    expect(subject.clock.clockOffsetMs()).toBe(600_000);
+
+    // The reference pair is taken when the stored record loads; a later fix still cancels it.
+    subject.moveWall(600_000);
+    expect(subject.clock.clockOffsetMs()).toBe(0);
+    expect(subject.stored()).toBeNull();
+  });
+});
+
 describe("AC-21.4 — points keep the GPS clock and correct only the phone clock", () => {
-  it("AC-21.4 corrects only points stamped by the phone clock and changes nothing under 1 minute", () => {
+  it("AC-21.4 classifies a batch by its newest point and changes nothing under 1 minute", () => {
     jest.useFakeTimers();
     const phoneNow = new Date(2026, 11, 19, 12, 0, 0).getTime();
     jest.setSystemTime(phoneNow);
@@ -167,16 +266,73 @@ describe("AC-21.4 — points keep the GPS clock and correct only the phone clock
     expect(clock.clockOffsetMs()).toBe(-600_000);
     expect(clock.correctedNow()).toBe(phoneNow - 600_000);
 
-    const phonePoint = phoneNow + 5_000;
-    const gpsPoint = phoneNow - 600_000 + 8_000;
-    expect(clock.correctLocationTime(phonePoint, phoneNow)).toBe(phoneNow - 600_000 + 5_000);
-    expect(clock.correctLocationTime(gpsPoint, phoneNow)).toBe(gpsPoint);
+    const freshPhonePoint = phoneNow - 1_000;
+    const sixMinuteOldPhonePoint = phoneNow - 360_000;
+    expect(clock.correctLocationTimes([freshPhonePoint, sixMinuteOldPhonePoint], phoneNow)).toEqual(
+      [freshPhonePoint - 600_000, sixMinuteOldPhonePoint - 600_000],
+    );
+
+    const gpsFreshPoint = phoneNow - 600_000 + 8_000;
+    const gpsOldPoint = phoneNow - 600_000 + 2_000;
+    expect(clock.correctLocationTimes([gpsFreshPoint, gpsOldPoint], phoneNow)).toEqual([
+      gpsFreshPoint,
+      gpsOldPoint,
+    ]);
 
     // Under 1 minute nothing changes.
     clock.recordServerTime(phoneNow + 30_000, phoneNow, phoneNow);
     expect(clock.clockOffsetMs()).toBe(30_000);
     expect(clock.correctedNow()).toBe(phoneNow);
-    expect(clock.correctLocationTime(phoneNow + 5_000, phoneNow)).toBe(phoneNow + 5_000);
+    expect(clock.correctLocationTimes([phoneNow - 1_000], phoneNow)).toEqual([phoneNow - 1_000]);
+  });
+
+  it("AC-21.4 does not correct old GPS-time points when the phone is 20 minutes behind", () => {
+    jest.useFakeTimers();
+    const phoneNow = new Date(2026, 11, 19, 12, 0, 0).getTime();
+    jest.setSystemTime(phoneNow);
+    const { clock } = freshModules();
+
+    // Phone 20 minutes behind: server - phone = +20 minutes.
+    clock.recordServerTime(phoneNow + 1_200_000, phoneNow, phoneNow);
+    expect(clock.clockOffsetMs()).toBe(1_200_000);
+    const freshGpsPoint = phoneNow + 1_200_000;
+    const twelveMinuteOldGpsPoint = freshGpsPoint - 12 * 60_000;
+    expect(clock.correctLocationTimes([twelveMinuteOldGpsPoint, freshGpsPoint], phoneNow)).toEqual([
+      twelveMinuteOldGpsPoint,
+      freshGpsPoint,
+    ]);
+  });
+
+  it("AC-21.4 corrects a phone-clock batch forward when the phone is behind", () => {
+    jest.useFakeTimers();
+    const phoneNow = new Date(2026, 11, 19, 12, 0, 0).getTime();
+    jest.setSystemTime(phoneNow);
+    const { clock } = freshModules();
+
+    clock.recordServerTime(phoneNow + 1_200_000, phoneNow, phoneNow);
+    const batch = [phoneNow - 1_000, phoneNow - 30_000];
+    expect(clock.correctLocationTimes(batch, phoneNow)).toEqual([
+      phoneNow + 1_199_000,
+      phoneNow + 1_170_000,
+    ]);
+  });
+
+  it("AC-21.4 applies the offset rounded to 10 s while keeping the raw offset and thresholds", () => {
+    jest.useFakeTimers();
+    const phoneNow = new Date(2026, 11, 19, 12, 0, 0).getTime();
+    jest.setSystemTime(phoneNow);
+    const { clock } = freshModules();
+
+    clock.recordServerTime(phoneNow + 600_400, phoneNow, phoneNow);
+    expect(clock.clockOffsetMs()).toBe(600_400);
+    expect(clock.correctedNow()).toBe(phoneNow + 600_000);
+    const point = phoneNow - 1_000;
+    expect(clock.correctLocationTimes([point], phoneNow)).toEqual([point + 600_000]);
+
+    clock.recordServerTime(phoneNow + 59_999, phoneNow, phoneNow);
+    expect(clock.clockOffsetMs()).toBe(59_999);
+    expect(clock.correctedNow()).toBe(phoneNow);
+    expect(clock.correctLocationTimes([point], phoneNow)).toEqual([point]);
   });
 });
 

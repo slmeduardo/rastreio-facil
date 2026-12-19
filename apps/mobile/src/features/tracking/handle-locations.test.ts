@@ -82,4 +82,60 @@ describe("handleLocations clock correction (AC-21.4)", () => {
     ]);
     expect(mockUploadPending).toHaveBeenCalledTimes(1);
   });
+
+  it("AC-21.4 classifies each delivery by its newest point", async () => {
+    jest.useFakeTimers();
+    const phoneNow = new Date(2026, 11, 19, 12, 0, 0).getTime();
+    jest.setSystemTime(phoneNow);
+    const coords = { latitude: -23.9, longitude: -46.3, accuracy: 12 };
+
+    // Phone 10 minutes ahead: old and fresh phone-clock points in one batch are both corrected.
+    recordServerTime(phoneNow - 600_000, phoneNow, phoneNow);
+    await handleLocations(session, [
+      { timestamp: phoneNow - 360_000, coords },
+      { timestamp: phoneNow - 1_000, coords },
+    ]);
+    expect(mockAdd.mock.calls[0]?.[1]).toEqual([
+      {
+        recordedAt: new Date(phoneNow - 960_000).toISOString(),
+        lat: -23.9,
+        lng: -46.3,
+        accuracyMeters: 12,
+        isMocked: false,
+      },
+      {
+        recordedAt: new Date(phoneNow - 601_000).toISOString(),
+        lat: -23.9,
+        lng: -46.3,
+        accuracyMeters: 12,
+        isMocked: false,
+      },
+    ]);
+
+    // Phone 20 minutes behind: old and fresh GPS-time points in one batch stay unchanged.
+    mockAdd.mockClear();
+    recordServerTime(phoneNow + 1_200_000, phoneNow, phoneNow);
+    const freshGps = phoneNow + 1_200_000;
+    const oldGps = freshGps - 12 * 60_000;
+    await handleLocations(session, [
+      { timestamp: oldGps, coords },
+      { timestamp: freshGps, coords },
+    ]);
+    expect(mockAdd.mock.calls[0]?.[1]).toEqual([
+      {
+        recordedAt: new Date(oldGps).toISOString(),
+        lat: -23.9,
+        lng: -46.3,
+        accuracyMeters: 12,
+        isMocked: false,
+      },
+      {
+        recordedAt: new Date(freshGps).toISOString(),
+        lat: -23.9,
+        lng: -46.3,
+        accuracyMeters: 12,
+        isMocked: false,
+      },
+    ]);
+  });
 });

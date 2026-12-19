@@ -545,17 +545,26 @@ O provedor vê o IP e a região olhada. Sem rede ou nos testes e na web, a rota 
 resposta com `x-server-time` mede `offset = servidor − (envio + chegada) / 2`; respostas com mais de
 10 s de ida e volta são ignoradas. O último valor fica em memória e no armazenamento do aparelho
 (`SecureStore` no nativo, `localStorage` na web) com a data da medida e vale por 7 dias, para o app
-abrir sem internet. É fato do aparelho, não dado da conta: não tem cleaner e está nas exceções do
+abrir sem internet; no nativo a remoção sobrescreve a chave com string vazia em vez de usar
+`deleteItemAsync`. É fato do aparelho, não dado da conta: não tem cleaner e está nas exceções do
 `local-data-coverage.test.ts`. O cliente (`src/api/client.ts`) mede em toda resposta com o cabeçalho.
-A correção só vale com `|offset| >= 60 s` (`CLOCK_CORRECTION_MIN_MS`): o canhoto grava
-`takenAt = correctedNow()` na fila (nova tentativa manda a mesma hora) e cada ponto, ao ser guardado
-por `handleLocations`, só é corrigido se estiver mais perto do relógio do celular do que da hora
-corrigida (`|agora − t| <= |agora + offset − t|`), preservando a hora do GPS; a hora corrigida fica na
-fila. Com `|offset| >= 120 s` (`CLOCK_WARNING_MIN_MS`) o painel do rastreio (`TrackingClockNotice` em
+O núcleo guarda um par de referência `(relógio de parede, monotônico)` a cada medida e ao carregar o
+registro; se o salto `(parede decorrida) − (monotônica decorrida)` tiver magnitude de pelo menos 60 s
+e cancelar o offset (`|jump − offset| <= max(30 s, 10% × |offset|)`), o relógio foi corrigido à mão e
+o offset é descartado da memória e do armazenamento, notificando os ouvintes; um salto só de
+suspensão do aparelho que não casa com o offset mantém a medida.
+A correção só vale com `|offset| >= 60 s` (`CLOCK_CORRECTION_MIN_MS`, no offset bruto), e o valor
+aplicado é arredondado ao múltiplo de 10 s mais próximo para que a mesma posição repetida gere o mesmo
+`recordedAt`; `clockOffsetMs()` continua devolvendo o offset bruto. O canhoto grava
+`takenAt = correctedNow()` na fila (nova tentativa manda a mesma hora) e cada entrega de posições é
+classificada uma única vez, pelo ponto mais novo do lote: se ele estiver mais perto do relógio do
+celular do que da hora corrigida (`|agora − t| <= |agora + offset − t|`), todos os pontos do lote
+recebem o offset; senão nenhum recebe, preservando a hora do GPS. A hora corrigida fica na fila. Com
+`|offset| >= 120 s` (`CLOCK_WARNING_MIN_MS`) o painel do rastreio (`TrackingClockNotice` em
 `tracking-panel.tsx`, desenhado por `trip-screen.tsx`) mostra o `Notice` "O relógio do celular está
-errado. Ative data e hora automáticas nas configurações do celular." e some quando cai abaixo disso;
-na web o aviso não aparece. O site lê o cabeçalho (exposto no CORS), mas não usa. O servidor não muda:
-a folga de 5 min e as recusas continuam iguais.
+errado. Ative data e hora automáticas nas configurações do celular." e some quando cai abaixo disso
+ou quando o offset é descartado; na web o aviso não aparece. O site lê o cabeçalho (exposto no CORS),
+mas não usa. O servidor não muda: a folga de 5 min e as recusas continuam iguais.
 
 ## Rastreio no celular
 

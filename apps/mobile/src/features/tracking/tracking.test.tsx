@@ -137,6 +137,10 @@ beforeEach(async () => {
   recordServerTime(Date.now(), Date.now(), Date.now());
 });
 
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 it("asks for nothing and collects nothing before the consent", async () => {
   const { store, http } = createTestStore({ session: DRIVER_SESSION });
   http.script(
@@ -308,6 +312,8 @@ it("AC-21.3 stores and sends the corrected receipt time, and a retry sends the s
   expect(firstAttempt).toHaveLength(1);
   expect(JSON.parse(firstAttempt[0]?.init.body ?? "")).toMatchObject({ takenAt: corrected });
 
+  // The offset changes before the retry: the queued receipt keeps the time first stored.
+  recordServerTime(phoneNow + 240_000, phoneNow, phoneNow);
   await act(async () => {
     await flow.send();
   });
@@ -344,5 +350,41 @@ it("AC-21.5 shows the wrong clock warning while tracking and hides it below 2 mi
   });
   await flush();
 
+  expect(screen.queryByText(warning)).toBeNull();
+});
+
+it("AC-21.5 uses the 119 s / 120 s boundary and warns for a positive offset too", async () => {
+  jest.useFakeTimers();
+  const now = new Date(2026, 11, 19, 12, 0, 0).getTime();
+  jest.setSystemTime(now);
+  recordServerTime(now - 119_000, now, now);
+  const warning =
+    "O relógio do celular está errado. Ative data e hora automáticas nas configurações do celular.";
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  http.script("GET /driver/load", { status: 200, body: answer("tracking") });
+
+  await renderWithAuth(store);
+  await flush();
+  await flush();
+
+  expect(screen.queryByText(warning)).toBeNull();
+
+  await act(async () => {
+    recordServerTime(now - 120_000, now, now);
+  });
+  await flush();
+  expect(screen.getByText(warning)).toBeOnTheScreen();
+
+  await act(async () => {
+    recordServerTime(now + 120_000, now, now);
+  });
+  await flush();
+  expect(screen.getByText(warning)).toBeOnTheScreen();
+
+  await act(async () => {
+    recordServerTime(now + 119_000, now, now);
+  });
+  await flush();
   expect(screen.queryByText(warning)).toBeNull();
 });
