@@ -15,6 +15,25 @@ PostgreSQL com Drizzle. Regras de dinheiro gravadas no banco ficam em [payments.
   garante as transições válidas, o incremento dos contadores e o acesso por papel: isso é da API.
   Fora das tabelas de dinheiro (que travam também `DELETE` e `TRUNCATE`), as travas não valem para
   `DELETE`; nenhuma vale para o dono das tabelas.
+- Em produção a API **não** usa o dono das tabelas: `apps/api/scripts/db-roles.sql` cria
+  `rastreio_app` (login comum, sem posse, sem `TRUNCATE`/`CREATE`/`ALTER`/`DISABLE TRIGGER`, sem
+  `TEMP` no banco e sem `CREATE` no schema `public` — o `PUBLIC` perde esses dois privilégios e o
+  script falha se a revogação não valer; também recusa papel com atributos administrativos ou
+  membro de outro papel), com `SELECT`/`INSERT`/`UPDATE`/`DELETE` nas tabelas, `USAGE`/`SELECT` nas
+  sequências, `EXECUTE` nas funções e `ALTER DEFAULT PRIVILEGES` para objetos futuros do dono. Rode-o
+  **como o mesmo usuário de `MIGRATION_DATABASE_URL`** contra o banco (senha de `app_password` por
+  `\set` na entrada padrão, sem senha em argumento; veja [deploy.md](deploy.md)). A API roda com
+  `DATABASE_URL` do `rastreio_app`; o dono aplica migrations com `MIGRATION_DATABASE_URL` pelo
+  migrador de produção `apps/api/src/db/migrate.ts` (`node dist/db/migrate.js`, sem `drizzle-kit`),
+  que é o `release_command` no deploy.
+- **Toda função `plpgsql` nova no schema `public` precisa declarar `SET search_path = pg_catalog,
+  public, pg_temp`** (a migration `0042_pin_function_search_path` fixa o `search_path` das
+  existentes): sem isso um objeto criado antes no `search_path` do chamador pode sequestrar o corpo
+  da função. `db-roles.int-spec.ts` confere que todas as funções `plpgsql` de `public` estão
+  fixadas.
+- Em produção as tabelas de dinheiro ainda precisam de `REVOKE` de escrita direta para o
+  `rastreio_app` e de funções `SECURITY DEFINER`; isso é item separado do checklist e do plano
+  próprio de dinheiro.
 - Triggers e outras travas ficam em migrations custom: `pnpm db:generate --custom --name <descricao>`.
 - Listas de valores usam `text({ enum })` + um check nomeado com `.inlineParams()`. Teste cada valor
   usado numa regra (check, índice parcial ou `WHEN`): um valor digitado errado desativa a regra sem erro.

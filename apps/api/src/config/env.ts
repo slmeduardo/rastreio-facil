@@ -12,8 +12,8 @@ const TRUST_PROXY_FORMAT =
   "TRUST_PROXY must be false or a comma-separated list of IPs, CIDRs, loopback, linklocal or uniquelocal";
 const TRUST_PROXY_TOO_BROAD =
   "TRUST_PROXY must not trust ranges broader than /8 (IPv4) or /7 (IPv6): with a range that wide almost any client could choose its own IP, as with true";
-const THROTTLE_KEY_SECRET_HINT = "generate one with `openssl rand -base64 32`";
-const CPF_HASH_SECRET_HINT = "generate one with `openssl rand -base64 32`";
+const THROTTLE_KEY_SECRET_HINT = "generate one with `openssl rand -hex 32`";
+const CPF_HASH_SECRET_HINT = "generate one with `openssl rand -hex 32`";
 const ORIGIN_CANONICAL =
   "must be an origin only (scheme, host and optional port), without path, query, fragment or trailing slash";
 const ORIGIN_SCHEME = "must use http:// or https://";

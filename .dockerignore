@@ -1,0 +1,36 @@
+# Docker build context for apps/api/Dockerfile (part 16): from the repository root,
+# only the files the API image needs, and never a real .env file.
+
+**/node_modules
+**/dist
+**/.data
+**/.turbo
+**/*.tsbuildinfo
+
+.git
+.github
+.claude
+**/.evidence
+**/.impeccable
+.turbo
+
+**/.env
+**/.env.*
+!**/.env.example
+
+apps/mobile
+docs
+scripts
+
+CHANGELOG.md
+CLAUDE.md
+DESIGN.md
+PRODUCT.md
+README.md
+biome.json
+commitlint.config.mjs
+docker-compose.yml
+eslint.config.mjs
+knip.json
+lefthook.yml
+opencode.jsonc
