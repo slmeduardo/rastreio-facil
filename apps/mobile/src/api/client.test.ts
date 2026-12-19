@@ -1,5 +1,6 @@
 import { meResponseSchema } from "@rastreio/shared";
 import { createApiClient, type FetchInit, type FetchLike, type FetchResponseLike } from "./client";
+import { clockOffsetMs, recordServerTime } from "./server-clock";
 
 const TOKEN = "A".repeat(43);
 const OTHER_TOKEN = "B".repeat(43);
@@ -433,6 +434,48 @@ describe("createApiClient", () => {
     await expect(pending).resolves.toEqual({ ok: false, error: { kind: "network" } });
     expect(getDeviceHeaders).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(0);
+  });
+
+  it("AC-21.2 records x-server-time on success and error responses", async () => {
+    recordServerTime(Date.now(), Date.now(), Date.now());
+    let nowMs = Date.now();
+    let call = 0;
+    const withServerTime = (
+      status: number,
+      body: string,
+      serverTime: string,
+    ): FetchResponseLike => ({
+      status,
+      headers: {
+        get: (name) => (name.toLowerCase() === "x-server-time" ? serverTime : null),
+      },
+      text: () => Promise.resolve(body),
+    });
+    const client = createApiClient({
+      baseUrl: "http://localhost:3000",
+      fetch: () => {
+        const sentAt = nowMs;
+        call += 1;
+        if (call === 1) {
+          nowMs = sentAt + 20;
+          return Promise.resolve(withServerTime(204, "", String(sentAt + 10 + 600_000)));
+        }
+        nowMs = sentAt + 10;
+        return Promise.resolve(
+          withServerTime(500, errorBody("internal_error"), String(sentAt + 5 - 300_000)),
+        );
+      },
+      getToken: () => null,
+      onSessionExpired: () => {},
+      now: () => nowMs,
+    });
+
+    await client.request({ method: "POST", path: "/a", response: null, auth: false });
+    expect(clockOffsetMs()).toBe(600_000);
+    const failed = await client.request({ method: "GET", path: "/b", response: null, auth: false });
+    expect(failed.ok).toBe(false);
+    expect(clockOffsetMs()).toBe(-300_000);
+    recordServerTime(Date.now(), Date.now(), Date.now());
   });
 
   it("never logs (rules 2.6 and 13)", async () => {

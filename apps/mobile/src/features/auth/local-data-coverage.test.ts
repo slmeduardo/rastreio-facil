@@ -29,6 +29,10 @@ const EXCEPTIONS: Record<string, string> = {
     "installation id only: not account data, survives logout and deletion (may survive reinstall on iOS)",
   "api/device-headers.web.ts":
     "installation id only: not account data, survives logout and deletion until storage is cleared",
+  "api/server-clock.ts":
+    "clock offset only: a device fact, not account data, survives logout and deletion",
+  "api/server-clock.web.ts":
+    "clock offset only: a device fact, not account data, survives logout and deletion until storage is cleared",
   "features/auth/install-marker.ts": "install marker only: no account data",
   "features/admin/admin-session-storage.web.ts":
     "support panel session only: per-tab sessionStorage, never account data or localStorage",
