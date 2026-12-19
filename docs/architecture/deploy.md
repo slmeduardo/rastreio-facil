@@ -8,9 +8,10 @@ reais de Pix e endereço, termos publicados, e-mail, fotos, backups e revisão j
 dele.
 
 > **Estado atual do código:** `NODE_ENV=production` ainda recusa subir com `PIX_PROVIDER=fake`,
-> `GEOCODER=fake` e `CURRENT_TERMS_VERSION="draft"` (`apps/api/src/config/env.ts`). O roteiro deixa
-> tudo pronto para quando esses itens forem resolvidos (partes 11/19/23 e 32). Até lá, a prova de
-> ponta a ponta é o teste local/CI `bash .github/scripts/ci-image-smoke.sh`.
+> `GEOCODER=fake` e `CURRENT_TERMS_VERSION="draft"` (`apps/api/src/config/env.ts`), e também sem
+> `TRUST_PROXY` explícito diferente de `false` (parte 23). O roteiro deixa tudo pronto para quando
+> esses itens forem resolvidos (partes 11/19/32; a trava de `TRUST_PROXY` da parte 23 já vale). Até
+> lá, a prova de ponta a ponta é o teste local/CI `bash .github/scripts/ci-image-smoke.sh`.
 
 ## Peças do deploy
 
@@ -60,35 +61,35 @@ propósito. Guarde também as chaves de SMTP e do armazenamento S3-compatível f
 Todas são lidas e validadas no boot por `apps/api/src/config/env.ts`; a API se recusa a subir se
 alguma obrigatória faltar ou estiver inválida. Mensagens de erro nunca ecoam segredos.
 
-| Variável                 | Produção                                                                                                                                                                                            | Segredo?            |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `NODE_ENV`               | `production` (explícito no ambiente; sem ele a API trata como dev, não exige segredos nem recusa termos `draft`).                                                                                   | não                 |
-| `PORT`                   | `3000` (padrão).                                                                                                                                                                                    | não                 |
-| `DATABASE_URL`           | `postgres://rastreio_app:<senha>@<host>:5432/<banco>` — papel da API, nunca o dono.                                                                                                                 | sim                 |
-| `MIGRATION_DATABASE_URL` | Usada só pelo migrador (`node dist/db/migrate.js`): URL do dono das tabelas. Em produção fica no `release_command`.                                                                                 | sim                 |
-| `TRUST_PROXY`            | IPs/CIDRs do proxy real (no Fly, a faixa do proxy observada no deploy real; não presuma `loopback`) ou `loopback`/`linklocal`/`uniquelocal`; nunca número, `true` nem rede mais larga que /8 ou /7. | não                 |
-| `CORS_ORIGINS`           | Origens `https://` exatas do site, separadas por vírgula (sem `*`, sem barra no fim).                                                                                                               | não                 |
-| `ADMIN_ALLOWED_IPS`      | IPs/CIDRs de onde o painel `/admin` pode ser acessado; obrigatório e não vazio em produção. Fora da lista: `404`.                                                                                   | não (restrinja)     |
-| `THROTTLE_KEY_SECRET`    | Pelo menos 32 caracteres (`openssl rand -hex 32`). HMAC dos contadores de tentativas.                                                                                                               | sim                 |
-| `CPF_HASH_SECRET`        | Pelo menos 32 caracteres (`openssl rand -hex 32`). HMAC de `banned_cpfs`; não girar sem recalcular.                                                                                                 | sim                 |
-| `APP_URL`                | Origem `https://` do site (sem caminho nem barra no fim), usada nos links de e-mail.                                                                                                                | não                 |
-| `MAIL_TRANSPORT`         | `smtp` (produção recusa `console` e `memory`).                                                                                                                                                      | não                 |
-| `SMTP_HOST`              | Host do SMTP (ex.: `smtp.example.com`).                                                                                                                                                             | não                 |
-| `SMTP_PORT`              | `465` direto em TLS; outra porta exige STARTTLS; padrão `465`.                                                                                                                                      | não                 |
-| `SMTP_USER`              | Usuário do SMTP.                                                                                                                                                                                    | não (usuário)       |
-| `SMTP_PASSWORD`          | Senha do SMTP.                                                                                                                                                                                      | sim                 |
-| `MAIL_FROM`              | `Rastreio Fácil <no-reply@seudominio.com>` ou só o endereço, com domínio e SPF/DKIM/DMARC configurados.                                                                                             | não                 |
-| `PIX_PROVIDER`           | Hoje só existe `fake`, recusado em produção; aguarda o provedor real da parte 11. Não use `fake` em produção.                                                                                       | não                 |
-| `GEOCODER`               | Hoje só existe `fake`, recusado em produção; aguarda a busca real da parte 11.                                                                                                                      | não                 |
-| `RECEIPT_STORAGE`        | `s3` (produção recusa `local`).                                                                                                                                                                     | não                 |
-| `S3_ENDPOINT`            | `https://` em produção, endpoint compatível com S3, sem userinfo, query ou fragmento.                                                                                                               | não                 |
-| `S3_REGION`              | Região do provedor; padrão `auto`.                                                                                                                                                                  | não                 |
-| `S3_BUCKET`              | Balde privado, sem `/` nem `..`, com acesso público bloqueado.                                                                                                                                      | não                 |
-| `S3_ACCESS_KEY_ID`       | Chave com leitura, escrita, exclusão e `ListBucket` no balde.                                                                                                                                       | não (identificador) |
-| `S3_SECRET_ACCESS_KEY`   | Segredo da chave S3.                                                                                                                                                                                | sim                 |
-| `SUPPORT_EMAIL`          | Caixa monitorada (obrigatória em produção), citada no aviso de exclusão de conta.                                                                                                                   | não                 |
-| `RECEIPT_STORAGE_DIR`    | Só para `RECEIPT_STORAGE=local` em dev/teste; não usar em produção.                                                                                                                                 | não                 |
-| `UV_THREADPOOL_SIZE`     | Opcional; decisão de capacidade medida no servidor (padrão 4).                                                                                                                                      | não                 |
+| Variável                 | Produção                                                                                                                                                                                         | Segredo?            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| `NODE_ENV`               | `production` (explícito no ambiente; sem ele a API trata como dev, não exige segredos nem recusa termos `draft`).                                                                                | não                 |
+| `PORT`                   | `3000` (padrão).                                                                                                                                                                                 | não                 |
+| `DATABASE_URL`           | `postgres://rastreio_app:<senha>@<host>:5432/<banco>` — papel da API, nunca o dono.                                                                                                              | sim                 |
+| `MIGRATION_DATABASE_URL` | Usada só pelo migrador (`node dist/db/migrate.js`): URL do dono das tabelas. Em produção fica no `release_command`.                                                                              | sim                 |
+| `TRUST_PROXY`            | Obrigatório e ≠ `false` em produção (a API não sobe sem ele): IPs/CIDRs do proxy real (no Fly, a faixa confirmada no deploy real, sem CIDR inventado); nunca número, `true` ou /8 /7 mais largo. | não                 |
+| `CORS_ORIGINS`           | Origens `https://` exatas do site, separadas por vírgula (sem `*`, sem barra no fim).                                                                                                            | não                 |
+| `ADMIN_ALLOWED_IPS`      | IPs/CIDRs de onde o painel `/admin` pode ser acessado; obrigatório e não vazio em produção. Fora da lista: `404`.                                                                                | não (restrinja)     |
+| `THROTTLE_KEY_SECRET`    | Pelo menos 32 caracteres (`openssl rand -hex 32`). HMAC dos contadores de tentativas.                                                                                                            | sim                 |
+| `CPF_HASH_SECRET`        | Pelo menos 32 caracteres (`openssl rand -hex 32`). HMAC de `banned_cpfs`; não girar sem recalcular.                                                                                              | sim                 |
+| `APP_URL`                | Origem `https://` do site (sem caminho nem barra no fim), usada nos links de e-mail.                                                                                                             | não                 |
+| `MAIL_TRANSPORT`         | `smtp` (produção recusa `console` e `memory`).                                                                                                                                                   | não                 |
+| `SMTP_HOST`              | Host do SMTP (ex.: `smtp.example.com`).                                                                                                                                                          | não                 |
+| `SMTP_PORT`              | `465` direto em TLS; outra porta exige STARTTLS; padrão `465`.                                                                                                                                   | não                 |
+| `SMTP_USER`              | Usuário do SMTP.                                                                                                                                                                                 | não (usuário)       |
+| `SMTP_PASSWORD`          | Senha do SMTP.                                                                                                                                                                                   | sim                 |
+| `MAIL_FROM`              | `Rastreio Fácil <no-reply@seudominio.com>` ou só o endereço, com domínio e SPF/DKIM/DMARC configurados.                                                                                          | não                 |
+| `PIX_PROVIDER`           | Hoje só existe `fake`, recusado em produção; aguarda o provedor real da parte 11. Não use `fake` em produção.                                                                                    | não                 |
+| `GEOCODER`               | Hoje só existe `fake`, recusado em produção; aguarda a busca real da parte 11.                                                                                                                   | não                 |
+| `RECEIPT_STORAGE`        | `s3` (produção recusa `local`).                                                                                                                                                                  | não                 |
+| `S3_ENDPOINT`            | `https://` em produção, endpoint compatível com S3, sem userinfo, query ou fragmento.                                                                                                            | não                 |
+| `S3_REGION`              | Região do provedor; padrão `auto`.                                                                                                                                                               | não                 |
+| `S3_BUCKET`              | Balde privado, sem `/` nem `..`, com acesso público bloqueado.                                                                                                                                   | não                 |
+| `S3_ACCESS_KEY_ID`       | Chave com leitura, escrita, exclusão e `ListBucket` no balde.                                                                                                                                    | não (identificador) |
+| `S3_SECRET_ACCESS_KEY`   | Segredo da chave S3.                                                                                                                                                                             | sim                 |
+| `SUPPORT_EMAIL`          | Caixa monitorada (obrigatória em produção), citada no aviso de exclusão de conta.                                                                                                                | não                 |
+| `RECEIPT_STORAGE_DIR`    | Só para `RECEIPT_STORAGE=local` em dev/teste; não usar em produção.                                                                                                                              | não                 |
+| `UV_THREADPOOL_SIZE`     | Opcional; decisão de capacidade medida no servidor (padrão 4).                                                                                                                                   | não                 |
 
 `CURRENT_TERMS_VERSION` não é variável de ambiente: é constante em `packages/shared/src/auth.ts` e
 precisa deixar de ser `"draft"` (parte 32) antes do boot em produção.
@@ -191,7 +192,8 @@ com `fly help` se a sua versão do `flyctl` for diferente.
      APP_URL = "https://app.seudominio.com"
      CORS_ORIGINS = "https://app.seudominio.com"
      ADMIN_ALLOWED_IPS = "203.0.113.10"
-     # [CONFIRMAR NO DEPLOY REAL] faixa/CIDR dos proxies do Fly observada no deploy real
+     # Obrigatório em produção: substitua pela faixa/CIDR dos proxies do Fly confirmada no
+     # deploy real (veja abaixo); ausente, vazio ou "false" impede a API de subir.
      TRUST_PROXY = "<faixa/CIDR dos proxies do Fly confirmada no deploy real>"
      MAIL_TRANSPORT = "smtp"
      SMTP_HOST = "smtp.seudominio.com"
@@ -216,17 +218,19 @@ com `fly help` se a sua versão do `flyctl` for diferente.
        path = "/health"
    ```
 
-   **`TRUST_PROXY` no Fly não é `loopback`.** Ele precisa ser a faixa/CIDR dos proxies do Fly que
-   aparece na frente da aplicação no deploy real — confirme essa faixa na documentação atual do Fly
-   (ou comparando o comportamento no deploy real) antes de colocar o valor; número, `true` e faixas
-   mais largas que `/8` (IPv4) ou `/7` (IPv6) são recusados. Para verificar sem criar endpoint de
-   debug (proibido) e sem ler linhas de throttle (o IP fica só em HMAC): a partir de **duas redes
-   diferentes** (por exemplo Wi-Fi e dados móveis), gere falhas de login suficientes para esgotar o
-   limite de IP em uma e confira que a outra rede continua tentando (e que a primeira recebe `429`
-   com `Retry-After`); se `TRUST_PROXY` estiver errado, todas as redes aparecem como o mesmo IP do
-   proxy e caem juntas. Marque como **confirmar no deploy real** no checklist. Ajuste o restante aos
-   seus valores; `PIX_PROVIDER`/`GEOCODER` só terão valor real depois das partes correspondentes;
-   até lá o boot em produção é recusado de propósito.
+   **`TRUST_PROXY` no Fly não é `loopback`, e não há um CIDR fixo no repositório.** Em produção ele
+   é obrigatório e diferente de `false`: sem ele a API recusa subir com uma mensagem que cita
+   `TRUST_PROXY`. Ele precisa ser a faixa/CIDR dos proxies do Fly que aparece na frente da aplicação
+   no deploy real — confirme essa faixa na documentação atual do Fly (ou comparando o comportamento
+   no deploy real) antes de colocar o valor; número, `true` e faixas mais largas que `/8` (IPv4) ou
+   `/7` (IPv6) são recusados. Para verificar sem criar endpoint de debug (proibido) e sem ler linhas
+   de throttle (o IP fica só em HMAC): a partir de **duas redes diferentes** (por exemplo Wi-Fi e
+   dados móveis), gere falhas de login suficientes para esgotar o limite de IP em uma e confira que
+   a outra rede continua tentando (e que a primeira recebe `429` com `Retry-After`); se
+   `TRUST_PROXY` estiver errado (ou ausente), todas as redes aparecem como o mesmo IP do proxy e
+   caem juntas. Marque como **confirmar no deploy real** no checklist. Ajuste o restante aos seus
+   valores; `PIX_PROVIDER`/`GEOCODER` só terão valor real depois das partes correspondentes; até
+   lá o boot em produção é recusado de propósito.
 
 4. Grave os segredos no provedor (eles chegam à API e ao `release_command`) com `fly secrets import`
    lendo da entrada padrão, sem digitá-los em argumento de comando:
@@ -317,11 +321,12 @@ no navegador (console sem violação de CSP) e confira `Referrer-Policy` com um 
   includeSubDomains`. O mesmo vale para um `401`, um `404` e um `400` de URL malformada.
 - As migrations foram aplicadas uma vez (contagem em `drizzle.__drizzle_migrations` igual às
   entradas do journal) e o `release_command` não falhou.
-- **`TRUST_PROXY` (confirmar no deploy real):** use a faixa dos proxies do Fly confirmada no deploy
-  real; para verificar sem criar endpoint de debug (não permitido) e sem ler `auth_throttles` (o IP
-  fica só em HMAC), faça falhas de login a partir de duas redes diferentes e compare: esgotar o
-  limite de IP em uma rede deve dar `429` com `Retry-After` nela e deixar a outra rede tentar
-  normalmente (se `TRUST_PROXY` estiver errado, as duas caem juntas).
+- **`TRUST_PROXY` (confirmar no deploy real):** em produção precisa estar definido e diferente de
+  `false` (a API não sobe sem ele); use a faixa/CIDR dos proxies do Fly confirmada no deploy real,
+  nunca um valor inventado. Para verificar sem criar endpoint de debug (não permitido) e sem ler
+  `auth_throttles` (o IP fica só em HMAC), faça falhas de login a partir de duas redes diferentes e
+  compare: esgotar o limite de IP em uma rede deve dar `429` com `Retry-After` nela e deixar a outra
+  rede tentar normalmente (se `TRUST_PROXY` estiver errado, as duas caem juntas).
 - `/admin` fora de `ADMIN_ALLOWED_IPS` responde `404`.
 - O container roda como `node` (não root), o código em `/app` é do root (o `node` só lê) e não há
   arquivo `.env` nem `.env.*` (fora `.env.example`, se existir).

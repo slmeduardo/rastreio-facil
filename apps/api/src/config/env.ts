@@ -22,6 +22,8 @@ const CORS_ORIGINS_WILDCARD =
   "must not contain *: the list is compared exactly, and a lone * would allow every site";
 const CORS_ORIGINS_NULL = "must not be null (the origin of file:// pages and sandboxed iframes)";
 const CORS_ORIGINS_PRODUCTION = "must use https:// in production";
+const TRUST_PROXY_PRODUCTION =
+  "TRUST_PROXY is required in production and must not be false: list the real proxy IPs/CIDRs (see docs/architecture/deploy.md)";
 const ADMIN_ALLOWED_IPS_FORMAT = "must be a comma-separated list of IPs and CIDRs";
 const ADMIN_ALLOWED_IPS_REQUIRED =
   "required and non-empty in production (comma-separated IPs or CIDRs)";
@@ -385,6 +387,13 @@ export const envSchema = z
         code: "custom",
         path: ["ADMIN_ALLOWED_IPS"],
         message: ADMIN_ALLOWED_IPS_REQUIRED,
+      });
+    }
+    if (env.NODE_ENV === "production" && env.TRUST_PROXY === false) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["TRUST_PROXY"],
+        message: TRUST_PROXY_PRODUCTION,
       });
     }
     if (env.MAIL_TRANSPORT === "smtp") {

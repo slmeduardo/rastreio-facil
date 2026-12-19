@@ -137,7 +137,7 @@ export const previewLoadRequestSchema = z.object({ code: loadCodeSchema });
 export type PreviewLoadRequest = z.infer<typeof previewLoadRequestSchema>;
 
 /** What the driver sees before taking a load (rule 5.3): nothing of the shipper, the price or the code. */
-export const driverLoadPreviewSchema = z.strictObject({
+export const driverLoadPreviewSchema = z.object({
   pickup: loadPlaceSchema,
   dropoff: loadPlaceSchema,
   /** Straight line, pickup to dropoff. */
@@ -149,7 +149,7 @@ export const driverLoadPreviewSchema = z.strictObject({
 export type DriverLoadPreview = z.infer<typeof driverLoadPreviewSchema>;
 
 /** One address correction the current driver can see (section 5.4). */
-export const loadAddressChangeSchema = z.strictObject({
+export const loadAddressChangeSchema = z.object({
   field: z.enum(["pickup", "dropoff"]),
   from: loadPlaceSchema,
   to: loadPlaceSchema,
@@ -159,7 +159,7 @@ export const loadAddressChangeSchema = z.strictObject({
 export type LoadAddressChange = z.infer<typeof loadAddressChangeSchema>;
 
 /** A load as its driver sees it (section 5.3): nothing of the shipper, the price or the code. */
-export const driverLoadSchema = z.strictObject({
+export const driverLoadSchema = z.object({
   id: z.uuid(),
   status: z.enum(["linked", "tracking"]),
   name: z.string().nullable(),
@@ -186,7 +186,7 @@ export const DRIVER_LOAD_OUTCOMES = [
 ] as const;
 
 /** How the last tracked load of the driver ended (section 8). */
-export const driverLoadResultSchema = z.strictObject({
+export const driverLoadResultSchema = z.object({
   loadId: z.uuid(),
   outcome: z.enum(DRIVER_LOAD_OUTCOMES),
   /** When it ended for this driver (ISO 8601). */

@@ -145,3 +145,20 @@ Cada etapa termina com `pnpm check` verde e um commit.
 ## Decisões tomadas na execução
 
 Só o que a spec não previa.
+
+- O retrato é guardado para qualquer `DriverLoad` respondido (inclusive a carga `linked`) e a tela
+  offline reaproveita o `ActiveLoad`, que passa o aviso de sem internet também para a carga vinculada;
+  sem retrato, o estado anterior "Sua carga continua" continua sendo o fallback.
+- O motivo do canhoto recusado é exibido no `FormAlert` do estado inicial do canhoto (o mesmo
+  padrão do erro de captura), com o botão "Fotografar canhoto"; `setReceipt` limpa o motivo ao gravar
+  uma foto nova e a viagem relê o motivo a cada leitura de 60 s.
+- O diálogo de saída usa o título "Sair da conta?" e o `Dialog` destrutivo já existente; a leitura dos
+  dados locais usa `getActive`, `count` e `getReceipt`, e uma falha nessa leitura mantém a saída
+  direta como antes (a limpeza da conta apaga a fila de qualquer forma).
+- A trava de `TRUST_PROXY` fica no `envSchema` (`superRefine` de produção), junto das demais travas
+  de ambiente; a de `assertDeployable` continua só com termos e provedores para o smoke de imagem
+  seguir provando as três travas esperadas. O valor do Fly continua sendo o CIDR observado no deploy
+  real, sem fixar um CIDR no repositório.
+- A tela de erro é um componente funcional próprio (`components/error-boundary.tsx`) exportado como
+  `ErrorBoundary` no `_layout.tsx` da raiz, recebendo `{ error, retry }` do Expo Router; o `error`
+  nunca é desenhado.

@@ -49,6 +49,9 @@ site estático estão prontos na parte 16; o passo a passo está em
       `S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`.
 - [ ] Publicar os termos e trocar `CURRENT_TERMS_VERSION` (a API não sobe em produção com `"draft"`).
 - [ ] Publicar a política de privacidade numa URL `https://` pública (as lojas pedem o link).
+- [ ] Parte 13 (deploy), anotado: definir `min_machines_running` e `auto_stop` das máquinas no Fly e conferir no deploy real.
+- [ ] Parte 13 (deploy), anotado: configurar Dependabot para as dependências npm e rodar `pnpm audit` antes do lançamento.
+- [ ] Parte 13 (deploy), anotado: fixar as imagens do deploy por digest.
 
 ## 4. Contas e EAS
 
