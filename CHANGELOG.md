@@ -3,6 +3,24 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 18 — Restaurar backup sem trazer contas excluídas (2026-12-19)
+
+Restaurar um backup do banco não traz de volta quem excluiu a conta depois dele.
+
+### Adicionado
+
+- Comando `pnpm --filter @rastreio/api deletions:replay [--dry-run]` (na imagem,
+  `node dist/admin/replay-deletions.js`): lê o log da API pela entrada padrão e exclui de novo cada conta de
+  `[AccountDeletionService] account deleted <uuid>`, do mesmo jeito que a exclusão normal, sem mandar e-mail.
+- Saída só com uuid, resultado e centavos de saldo perdidos; banco de destino e total de ids no começo; log sem
+  nenhuma exclusão para com código 2. Rodar de novo não muda nada.
+- Roteiro de restauração em `docs/architecture/deploy.md`: parar o tráfego, restaurar, papel e migrations,
+  conciliar o Pix, ensaio, replay e só então voltar ao ar.
+
+### Mudado
+
+- A exclusão de conta e a reaplicação usam o mesmo passo de apagar, para nunca divergirem.
+
 ## Parte 17 — Aparelho e versão do app (2026-12-19)
 
 O suporte vê em qual aparelho e versão cada conta entra, e o aparelho de uma conta banida não volta.

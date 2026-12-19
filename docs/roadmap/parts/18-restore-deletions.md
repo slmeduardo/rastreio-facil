@@ -1,6 +1,6 @@
 # 18 — Restaurar backup sem trazer contas excluídas de volta
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/restore-deletions`
 - **Regras:** 12 e 13 de [business-rules.md](../../product/business-rules.md)
 
