@@ -80,6 +80,7 @@ Uma feature não importa outra, com estas exceções:
 | Feature                                           | Pode importar              | Por quê                                                        |
 | ------------------------------------------------- | -------------------------- | -------------------------------------------------------------- |
 | todas, menos `legal`, `design-system` e `history` | `auth`                     | Conta e sessão atuais                                          |
+| `admin`                                           | —                          | Painel de suporte, com sessão própria fora do app              |
 | `auth`                                            | `legal`, `tracking`        | Versão dos termos no cadastro; limpeza da fila ao sair         |
 | `design-system`                                   | `auth`, `driver`, `wallet` | Galeria dev-only `/driver-gallery` com dados fictícios         |
 | `driver`                                          | `tracking`                 | As telas do motorista ligam o rastreio e enviam o canhoto      |

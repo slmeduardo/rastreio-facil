@@ -90,6 +90,42 @@ describe("createApiClient", () => {
     ]);
   });
 
+  it("sends x-admin-session without Authorization and reports a 401 to the admin expiry callback", async () => {
+    const calls: { url: string; init: FetchInit }[] = [];
+    const onSessionExpired = jest.fn<undefined, [string]>();
+    const onAdminSessionExpired = jest.fn<undefined, [string]>();
+    const client = createApiClient({
+      baseUrl: "http://localhost:3000",
+      fetch: (_url, init) => {
+        calls.push({ url: _url, init });
+        return Promise.resolve(respond(401, errorBody("unauthorized")));
+      },
+      getToken: () => TOKEN,
+      onSessionExpired,
+      onAdminSessionExpired,
+    });
+    const result = await client.request({
+      method: "GET",
+      path: "/admin/users",
+      response: null,
+      auth: false,
+      adminToken: OTHER_TOKEN,
+    });
+
+    expect(calls[0]?.init.headers).toEqual({ "x-admin-session": OTHER_TOKEN });
+    expect(onAdminSessionExpired).toHaveBeenCalledWith(OTHER_TOKEN);
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        kind: "api",
+        status: 401,
+        error: { code: "unauthorized" },
+        retryAfterSeconds: null,
+      },
+    });
+  });
+
   it("validates a success with the schema", async () => {
     const { client } = setup(respond(200, JSON.stringify({ user: USER })));
     const result = await client.request({

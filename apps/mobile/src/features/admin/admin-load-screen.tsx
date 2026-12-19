@@ -1,0 +1,301 @@
+import {
+  type AdminLoadDetailResponse,
+  type AdminLoadPointsResponse,
+  type AdminReceiptResponse,
+  formatCents,
+} from "@rastreio/shared";
+import { useCanGoBack, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
+import { Image, Text, View } from "react-native";
+import * as adminApi from "@/api/admin-api";
+import type { ApiClient } from "@/api/client";
+import { messageForError } from "@/api/error-messages";
+import { Card } from "@/components/card";
+import { FormAlert } from "@/components/form-alert";
+import { Loading } from "@/components/loading";
+import { SubmitButton } from "@/components/submit-button";
+import { Button } from "@/components/ui/button";
+import { ListRow } from "@/components/ui/list-row";
+import { colors, spacing, type } from "@/theme";
+import {
+  adminLoadStatusLabel,
+  adminLoadTitle,
+  formatDateTime,
+  TIMELINE_LABEL,
+} from "./admin-format";
+import { useAdmin } from "./admin-session";
+import { AdminSectionHeading, AdminShell } from "./admin-shell";
+import { FraudFlagsList } from "./fraud-flags-list";
+import { ReasonDialog } from "./reason-dialog";
+import { useAdminQuery } from "./use-admin-query";
+
+type LoadAction = "points" | "receipt";
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={{ gap: spacing.xxs }}>
+      <Text style={[type.footnote, { color: colors.secondaryLabel, fontWeight: "600" }]}>
+        {label}
+      </Text>
+      <Text selectable style={[type.body, { color: colors.label }]}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+/** `/admin/loads/[id]`: load, timeline, coverage, edits, flags, points and receipt. */
+export function AdminLoadScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <AdminLoadDetail id={id} />;
+}
+
+function AdminLoadDetail({ id }: { id: string }) {
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const request = useCallback(
+    (api: ApiClient, token: string) => adminApi.getLoad(api, token, id),
+    [id],
+  );
+  const { data, error, reload } = useAdminQuery(request);
+  const back = canGoBack ? () => router.back() : () => router.replace("/admin");
+  return (
+    <AdminShell heading="Carga" onBack={back}>
+      {data === null && error === null ? <Loading /> : null}
+      {error === null ? null : (
+        <View style={{ gap: spacing.sm }}>
+          <FormAlert message={messageForError(error)} />
+          <SubmitButton label="Tentar de novo" busyLabel="Carregando…" onPress={reload} />
+        </View>
+      )}
+      {data === null ? null : <LoadedLoad id={id} data={data} />}
+    </AdminShell>
+  );
+}
+
+function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse }) {
+  const { api, session } = useAdmin();
+  const [action, setAction] = useState<LoadAction | null>(null);
+  const [points, setPoints] = useState<AdminLoadPointsResponse | null>(null);
+  const [receipt, setReceipt] = useState<AdminReceiptResponse | null>(null);
+
+  if (session === null) {
+    return null;
+  }
+  const load = data.load;
+  const coverage = data.coverage;
+  const sourceLabel =
+    coverage.source === null ? "—" : coverage.source === "points" ? "Pontos" : "Resumo";
+
+  return (
+    <>
+      <View style={{ gap: spacing.sm }}>
+        <Text
+          accessibilityRole="header"
+          aria-level={2}
+          style={[type.headline, { color: colors.label }]}
+        >
+          {adminLoadTitle(load)}
+        </Text>
+        <Text style={[type.callout, { color: colors.secondaryLabel }]}>
+          {adminLoadStatusLabel(load)}
+        </Text>
+      </View>
+
+      <Card>
+        <InfoRow label="Situação" value={adminLoadStatusLabel(load)} />
+        <InfoRow label="Coleta" value={load.pickup.address} />
+        <InfoRow label="Entrega" value={load.dropoff.address} />
+        <InfoRow label="Criada em" value={formatDateTime(load.createdAt)} />
+        {load.paidAt === null ? null : (
+          <InfoRow label="Paga em" value={formatDateTime(load.paidAt)} />
+        )}
+        {load.trackingStartedAt === null ? null : (
+          <InfoRow label="Rastreio iniciado em" value={formatDateTime(load.trackingStartedAt)} />
+        )}
+        {load.closedAt === null ? null : (
+          <InfoRow label="Encerrada em" value={formatDateTime(load.closedAt)} />
+        )}
+        <InfoRow label="Preço da carga" value={formatCents(load.priceCents)} />
+        <InfoRow label="Prêmio do motorista" value={formatCents(load.driverRewardCents)} />
+        <InfoRow label="Parte da plataforma" value={formatCents(load.platformShareCents)} />
+        <InfoRow label="Crédito usado" value={formatCents(load.creditAppliedCents)} />
+        <InfoRow label="Embarcador" value={data.shipper.email} />
+        <InfoRow label="Motorista" value={data.driver?.email ?? "Sem motorista"} />
+      </Card>
+
+      <View style={{ gap: spacing.md }}>
+        <AdminSectionHeading title="Linha do tempo" />
+        {data.timeline.length === 0 ? (
+          <Text style={[type.body, { color: colors.secondaryLabel }]}>Nenhum evento.</Text>
+        ) : (
+          <Card padded={false}>
+            {data.timeline.map((event, index) => (
+              <ListRow
+                key={`${event.kind}-${event.at}`}
+                title={
+                  event.kind === "closed" ? adminLoadStatusLabel(load) : TIMELINE_LABEL[event.kind]
+                }
+                detail={formatDateTime(event.at)}
+                divided={index > 0}
+              />
+            ))}
+          </Card>
+        )}
+      </View>
+
+      <View style={{ gap: spacing.md }}>
+        <AdminSectionHeading title="Cobertura" />
+        <Card>
+          <InfoRow
+            label="Cobertura"
+            value={coverage.coveragePercent === null ? "—" : `${coverage.coveragePercent}%`}
+          />
+          <InfoRow label="Pontos guardados" value={String(coverage.pointCount)} />
+          <InfoRow label="Pontos simulados" value={String(coverage.mockedCount)} />
+          <InfoRow
+            label="Primeiro ponto"
+            value={
+              coverage.firstRecordedAt === null ? "—" : formatDateTime(coverage.firstRecordedAt)
+            }
+          />
+          <InfoRow
+            label="Último ponto"
+            value={coverage.lastRecordedAt === null ? "—" : formatDateTime(coverage.lastRecordedAt)}
+          />
+          <InfoRow
+            label="Distância"
+            value={coverage.distanceMeters === null ? "—" : `${coverage.distanceMeters} m`}
+          />
+          <InfoRow label="Origem" value={sourceLabel} />
+        </Card>
+      </View>
+
+      <View style={{ gap: spacing.md }}>
+        <AdminSectionHeading title="Correções de endereço" />
+        {data.addressEdits.length === 0 ? (
+          <Text style={[type.body, { color: colors.secondaryLabel }]}>
+            Nenhuma correção de endereço.
+          </Text>
+        ) : (
+          <Card padded={false}>
+            {data.addressEdits.map((edit, index) => (
+              <ListRow
+                key={`${edit.field}-${edit.at}`}
+                title={edit.field === "pickup" ? "Coleta" : "Entrega"}
+                detail={`${edit.from.address} → ${edit.to.address} · ${formatDateTime(edit.at)}`}
+                divided={index > 0}
+              />
+            ))}
+          </Card>
+        )}
+      </View>
+
+      <View style={{ gap: spacing.md }}>
+        <AdminSectionHeading title="Canhoto" />
+        {data.receipt === null ? (
+          <Text style={[type.body, { color: colors.secondaryLabel }]}>Carga sem canhoto.</Text>
+        ) : (
+          <Card>
+            <InfoRow label="Fotografado em" value={formatDateTime(data.receipt.takenAt)} />
+            <InfoRow label="Tamanho" value={`${Math.round(data.receipt.sizeBytes / 1024)} KB`} />
+            <InfoRow label="Localização simulada" value={data.receipt.isMocked ? "Sim" : "Não"} />
+            {data.receipt.photoDeletedAt === null ? null : (
+              <InfoRow
+                label="Foto apagada em"
+                value={formatDateTime(data.receipt.photoDeletedAt)}
+              />
+            )}
+          </Card>
+        )}
+      </View>
+
+      <View style={{ gap: spacing.sm }}>
+        <Button label="Ver pontos" variant="secondary" onPress={() => setAction("points")} />
+        {data.receipt === null ? null : (
+          <Button label="Ver canhoto" variant="secondary" onPress={() => setAction("receipt")} />
+        )}
+      </View>
+
+      {points === null ? null : (
+        <View style={{ gap: spacing.md }}>
+          <AdminSectionHeading title="Pontos de GPS" />
+          {points.points.length > 0 ? (
+            <Card padded={false}>
+              {points.points.map((point, index) => (
+                <ListRow
+                  key={`${point.recordedAt}-${point.lat}-${point.lng}`}
+                  title={formatDateTime(point.recordedAt)}
+                  detail={`${point.lat}, ${point.lng}${point.isMocked ? " · simulada" : ""}${
+                    point.accuracyMeters === null ? "" : ` · ±${point.accuracyMeters} m`
+                  }`}
+                  divided={index > 0}
+                />
+              ))}
+            </Card>
+          ) : points.summary === null ? (
+            <Text style={[type.body, { color: colors.secondaryLabel }]}>
+              Nenhum ponto guardado.
+            </Text>
+          ) : (
+            <Card>
+              <InfoRow label="Resumo da rota" value={`${points.summary.pointCount} pontos`} />
+              <InfoRow label="Distância" value={`${points.summary.distanceMeters} m`} />
+              <InfoRow label="Pontos simulados" value={String(points.summary.mockedCount)} />
+            </Card>
+          )}
+        </View>
+      )}
+
+      {receipt === null ? null : (
+        <View style={{ gap: spacing.sm }}>
+          <AdminSectionHeading title="Foto do canhoto" />
+          <Text style={[type.callout, { color: colors.secondaryLabel }]}>
+            Canhoto fotografado em {formatDateTime(receipt.takenAt)}
+          </Text>
+          <Image
+            accessibilityLabel="Foto do canhoto"
+            source={{ uri: `data:image/jpeg;base64,${receipt.photoBase64}` }}
+            resizeMode="contain"
+            style={{ width: "100%", aspectRatio: 3 / 4 }}
+          />
+        </View>
+      )}
+
+      <View style={{ gap: spacing.md }}>
+        <AdminSectionHeading title="Alertas de fraude" />
+        <FraudFlagsList flags={data.fraudFlags} />
+      </View>
+
+      {action === "points" ? (
+        <ReasonDialog
+          title="Ver pontos"
+          message="Os pontos de GPS ficam registrados no histórico do painel."
+          confirmLabel="Ver pontos"
+          busyLabel="Carregando…"
+          onCancel={() => setAction(null)}
+          onSubmit={(reason) => adminApi.loadPoints(api, session.token, id, { reason })}
+          onDone={(result) => {
+            setPoints(result);
+            setAction(null);
+          }}
+        />
+      ) : null}
+
+      {action === "receipt" ? (
+        <ReasonDialog
+          title="Ver canhoto"
+          message="A foto do canhoto fica registrada no histórico do painel."
+          confirmLabel="Ver canhoto"
+          busyLabel="Baixando…"
+          onCancel={() => setAction(null)}
+          onSubmit={(reason) => adminApi.loadReceipt(api, session.token, id, { reason })}
+          onDone={(result) => {
+            setReceipt(result);
+            setAction(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

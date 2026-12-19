@@ -1,0 +1,305 @@
+import type { AdminRole, AdminUserDetailResponse, AdminVerifyResponse } from "@rastreio/shared";
+import { ExpoRoot } from "expo-router/build/ExpoRoot";
+import { getMockContext } from "expo-router/build/testing-library/mock-config";
+import { act } from "react";
+import * as adminApi from "@/api/admin-api";
+import { AppRoot } from "@/navigation/app-root";
+import { click, mount } from "@/test/render-dom";
+import { createTestStore } from "@/test/render-with-auth";
+import { ADMIN_SESSION_KEY } from "./admin-session-format";
+
+// Project `web` (jsdom): renders the real admin routes with react-native-web and reads the DOM.
+
+jest.mock("@/api/admin-api", () => ({
+  login: jest.fn(),
+  verifyLogin: jest.fn(),
+  logout: jest.fn(),
+  searchUsers: jest.fn(),
+  getUser: jest.fn(),
+  getLoad: jest.fn(),
+  loadPoints: jest.fn(),
+  loadReceipt: jest.fn(),
+  revealField: jest.fn(),
+  banUser: jest.fn(),
+  passwordReset: jest.fn(),
+  fraudFlags: jest.fn(),
+  cashReconciliations: jest.fn(),
+  actions: jest.fn(),
+}));
+
+// expo-constants reads app.config.ts (which needs EXPO_PUBLIC_API_URL) when transformed; the
+// router only reads its defaults.
+jest.mock("expo-constants", () => ({
+  __esModule: true,
+  default: { expoConfig: { extra: {} } },
+}));
+
+class ResizeObserverStub {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+const ADMIN_TOKEN = "A".repeat(43);
+const CHALLENGE_ID = "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d";
+const USER_ID = "2b3c4d5e-6f7a-4b8c-9d0e-2f3a4b5c6d7e";
+const ADMIN_EMAIL = "suporte@example.com";
+const CREATED_AT = "2026-12-18T12:00:00.000Z";
+
+function adminSession(role: AdminRole): AdminVerifyResponse {
+  return { token: ADMIN_TOKEN, admin: { email: ADMIN_EMAIL, role } };
+}
+
+function userDetail(): AdminUserDetailResponse {
+  return {
+    user: {
+      id: USER_ID,
+      role: "driver",
+      name: "Eduardo",
+      email: "ed***@gm***.com",
+      createdAt: CREATED_AT,
+      deletedAt: null,
+      bannedAt: null,
+      banReason: null,
+    },
+    payout: {
+      cpf: "***.456.789-**",
+      pixKeyType: "email",
+      pixKey: "ed***@gm***.com",
+    },
+    loads: [],
+    wallet: null,
+    credit: null,
+    fraudFlags: [],
+  };
+}
+
+async function openAdmin(initialUrl: string): Promise<void> {
+  process.env.EXPO_ROUTER_IMPORT_MODE = "sync";
+  window.history.replaceState(null, "", initialUrl);
+  const { store } = createTestStore();
+  await store.hydrate();
+  const context = getMockContext({
+    appDir: "src/app",
+    overrides: { _layout: () => <AppRoot store={store} /> },
+  });
+  await mount(<ExpoRoot context={context} location={initialUrl} />);
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  });
+}
+
+async function waitFor<T>(probe: () => T | null, description: string): Promise<T> {
+  const deadline = Date.now() + 1000;
+  for (;;) {
+    const immediate = probe();
+    if (immediate !== null) {
+      return immediate;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for ${description}`);
+    }
+    await settle();
+  }
+}
+
+const text = (): string => document.body.textContent ?? "";
+
+function fieldByLabel(label: string): HTMLInputElement | HTMLTextAreaElement {
+  const match = Array.from(
+    document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
+  ).find((element) => element.getAttribute("aria-label") === label);
+  if (match === undefined) {
+    throw new Error(`No field labelled ${label}`);
+  }
+  return match;
+}
+
+async function typeInto(
+  element: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): Promise<void> {
+  await act(async () => {
+    const prototype =
+      element instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+    setter?.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+function buttonByText(root: ParentNode, label: string): HTMLElement {
+  const match = Array.from(root.querySelectorAll<HTMLElement>('[role="button"]')).find(
+    (element) => (element.textContent ?? "").trim() === label,
+  );
+  if (match === undefined) {
+    throw new Error(`No button ${label}`);
+  }
+  return match;
+}
+
+describe("AC-12.8 — Site do painel de suporte", () => {
+  beforeAll(() => {
+    (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver =
+      ResizeObserverStub;
+  });
+
+  beforeEach(() => {
+    jest.useRealTimers();
+    window.sessionStorage.clear();
+    window.localStorage.clear();
+    jest.resetAllMocks();
+    jest.mocked(adminApi.fraudFlags).mockResolvedValue({ ok: true, data: { flags: [] } });
+    jest
+      .mocked(adminApi.cashReconciliations)
+      .mockResolvedValue({ ok: true, data: { reconciliations: [] } });
+    jest.mocked(adminApi.actions).mockResolvedValue({ ok: true, data: { actions: [] } });
+    jest.mocked(adminApi.logout).mockResolvedValue({ ok: true, data: undefined });
+    jest.mocked(adminApi.getUser).mockResolvedValue({ ok: true, data: userDetail() });
+  });
+
+  it("AC-12.8 login em duas etapas chama a API e guarda o token no sessionStorage", async () => {
+    jest.mocked(adminApi.login).mockResolvedValue({
+      ok: true,
+      data: { challengeId: CHALLENGE_ID },
+    });
+    jest.mocked(adminApi.verifyLogin).mockResolvedValue({
+      ok: true,
+      data: adminSession("superadmin"),
+    });
+    await openAdmin("/admin/login");
+
+    await waitFor(() => (text().includes("Painel do suporte") ? true : null), "the login");
+    await typeInto(fieldByLabel("E-mail"), ADMIN_EMAIL);
+    await typeInto(fieldByLabel("Senha"), "senha-segura-123");
+    await click(buttonByText(document, "Entrar"));
+
+    await waitFor(
+      () => (text().includes("Enviamos um código para o seu e-mail.") ? true : null),
+      "the code step",
+    );
+    expect(adminApi.login).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(adminApi.login).mock.calls[0]?.[1]).toEqual({
+      email: ADMIN_EMAIL,
+      password: "senha-segura-123",
+    });
+
+    await typeInto(fieldByLabel("Código"), "123456");
+    await click(buttonByText(document, "Entrar"));
+    await waitFor(() => (window.location.pathname === "/admin" ? true : null), "the panel home");
+
+    expect(adminApi.verifyLogin).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(adminApi.verifyLogin).mock.calls[0]?.[1]).toEqual({
+      challengeId: CHALLENGE_ID,
+      code: "123456",
+    });
+    const stored = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
+    expect(stored).not.toBeNull();
+    expect(JSON.parse(stored ?? "")).toEqual(adminSession("superadmin"));
+    expect(window.localStorage.getItem(ADMIN_SESSION_KEY)).toBeNull();
+  });
+
+  it("AC-12.8 detalhe da conta mostra os dados mascarados e revelar pede motivo", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.revealField).mockResolvedValue({
+      ok: true,
+      data: { field: "email", value: "eduardo@example.com" },
+    });
+    await openAdmin(`/admin/users/${USER_ID}`);
+
+    await waitFor(
+      () => (text().includes("ed***@gm***.com") ? true : null),
+      "the masked user detail",
+    );
+    expect(text()).toContain("***.456.789-**");
+    expect(text()).toContain("Eduardo");
+
+    await click(buttonByText(document, "Revelar"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the reveal reason dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No reveal dialog");
+    }
+    expect(dialog.textContent).toContain("Motivo (fica registrado)");
+    expect(adminApi.revealField).not.toHaveBeenCalled();
+
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Cliente pediu por telefone");
+    await click(buttonByText(dialog, "Revelar"));
+    await waitFor(
+      () => (text().includes("eduardo@example.com") ? true : null),
+      "the revealed email",
+    );
+    expect(adminApi.revealField).toHaveBeenCalledWith(expect.anything(), ADMIN_TOKEN, USER_ID, {
+      field: "email",
+      reason: "Cliente pediu por telefone",
+    });
+  });
+
+  it("AC-12.8 superadmin vê o botão Bloquear conta", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("ed***@gm***.com") ? true : null), "the user detail");
+    expect(buttonByText(document, "Bloquear conta")).not.toBeNull();
+  });
+
+  it("AC-12.8 support não vê o botão Bloquear conta", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("ed***@gm***.com") ? true : null), "the user detail");
+    const banButton = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (element) => (element.textContent ?? "").trim() === "Bloquear conta",
+    );
+    expect(banButton).toBeUndefined();
+  });
+
+  it("AC-12.8 bloquear conta exige motivo e chama a API", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.banUser).mockResolvedValue({
+      ok: true,
+      data: { bannedAt: CREATED_AT, banReason: "Fraude confirmada" },
+    });
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("ed***@gm***.com") ? true : null), "the user detail");
+
+    await click(buttonByText(document, "Bloquear conta"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the ban dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No ban dialog");
+    }
+    expect(dialog.getAttribute("aria-label")).toBe("Bloquear conta");
+    expect(dialog.textContent).toContain(
+      "A pessoa sai na hora e não entra mais. Não dá para desfazer pelo painel.",
+    );
+
+    await click(buttonByText(dialog, "Bloquear conta"));
+    await waitFor(() => (text().includes("Digite o motivo.") ? true : null), "the reason error");
+    expect(adminApi.banUser).not.toHaveBeenCalled();
+
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Fraude confirmada");
+    await click(buttonByText(dialog, "Bloquear conta"));
+    await waitFor(
+      () => (jest.mocked(adminApi.banUser).mock.calls.length > 0 ? true : null),
+      "the ban request",
+    );
+    expect(adminApi.banUser).toHaveBeenCalledWith(expect.anything(), ADMIN_TOKEN, USER_ID, {
+      reason: "Fraude confirmada",
+    });
+    await waitFor(() => (text().includes("Conta bloqueada") ? true : null), "the ban confirmation");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});

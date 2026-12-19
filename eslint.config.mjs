@@ -43,6 +43,7 @@ const MOBILE_IMPORTS = {
   // Every feature may use these folders; another feature only when listed below.
   "features/*": ["api", "components", "config", "hooks", "links", "navigation", "theme"],
   "features/account": ["features/auth"],
+  "features/admin": [],
   "features/auth": ["features/legal", "features/tracking"],
   "features/credits": ["features/load"],
   // dev-only gallery

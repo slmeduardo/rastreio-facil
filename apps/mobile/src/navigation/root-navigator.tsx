@@ -33,6 +33,8 @@ export function RootNavigator() {
         name={VERIFY_EMAIL_ROUTE}
         options={{ headerShown: true, header: stackHeader }}
       />
+      {/* The support panel has its own layout, session and guards (part 12). */}
+      <Stack.Screen name="admin" options={{ headerShown: false }} />
     </Stack>
   );
 }
