@@ -25,7 +25,7 @@ import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { deliveryReceipts, loads, trackingPoints, users } from "../db/schema.js";
 import { coveragePercent } from "./coverage.js";
 import { DriverLoadsService } from "./driver-loads.service.js";
-import { ReceiptStorage } from "./receipt-storage.js";
+import { ObjectExistsError, ReceiptStorage } from "./receipt-storage.js";
 import { TRACKING_CLOCK_SKEW_MS } from "./tracking-limits.js";
 
 const ROUTINE_EVERY_MS = 5 * 60_000;
@@ -129,7 +129,12 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
         }
 
         const key = `${randomUUID()}.jpg`;
-        await this.storage.put(key, photo);
+        try {
+          await this.storage.put(key, photo);
+        } catch (error) {
+          if (!(error instanceof ObjectExistsError)) await this.discardStored(key);
+          throw error;
+        }
         stored = key;
         await tx.insert(deliveryReceipts).values({
           loadId,
@@ -145,10 +150,19 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
         await this.close(tx, tracked, "receipt", endedAt, () => receipt);
       });
     } catch (error) {
-      if (stored !== null) await this.storage.delete(stored);
+      if (stored !== null) await this.discardStored(stored);
       throw error;
     }
     return this.driverLoads.current(driverId);
+  }
+
+  /** Best effort: deleting a photo whose request failed must not hide the original error. */
+  private async discardStored(key: string): Promise<void> {
+    try {
+      await this.storage.delete(key);
+    } catch {
+      // The original failure is the one that matters; a retry or retention cleans up later.
+    }
   }
 
   /**

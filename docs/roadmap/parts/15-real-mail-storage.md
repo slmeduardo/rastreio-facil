@@ -27,11 +27,11 @@ endereço não têm padrão aberto e continuam na parte 11.
 | Tempo do e-mail           | Conexão em até 10 s e resposta em até 20 s; uma conexão reaproveitada, no máximo 2 ao mesmo tempo                                                                                                                                             |
 | O que vai no log          | Nada do destinatário nem do texto: falha só por `describeError`, como hoje. Um destinatário recusado pelo servidor não aparece no log                                                                                                         |
 | Fotos                     | `RECEIPT_STORAGE=s3` com `aws4fetch` (assinatura SigV4 sobre `fetch`, sem SDK pesado). Serve para Amazon S3, Cloudflare R2, Backblaze B2, MinIO e outros: `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
-| Endereço do armazenamento | Estilo caminho: `{S3_ENDPOINT}/{S3_BUCKET}/{chave}`. Em produção `S3_ENDPOINT` precisa ser `https://`                                                                                                                                         |
+| Endereço do armazenamento | Estilo caminho: `{S3_ENDPOINT}/{S3_BUCKET}/{chave}`. Em produção `S3_ENDPOINT` precisa ser `https://`; sem userinfo, query nem fragmento; `S3_BUCKET` sem `/` nem `..`                                                                        |
 | Privacidade da foto       | O objeto nunca é público: a API lê e devolve a foto como hoje, sem URL assinada para o celular. O balde privado é responsabilidade do dono e está no checklist                                                                                |
 | Sobrescrever              | `PUT` com `If-None-Match: *`: uma chave que já existe não é trocada (igual ao `wx` da pasta local). `412` vira erro                                                                                                                           |
-| Ler e apagar              | `GET` com `404` devolve `null`; `DELETE` com `404` não é erro (a retenção repete sem medo)                                                                                                                                                    |
-| Tempo das fotos           | Cada chamada em até 20 s (`AbortSignal.timeout`)                                                                                                                                                                                              |
+| Ler e apagar              | `GET` com `404` devolve `null` e `DELETE` com `404` não é erro só quando o XML traz `<Code>NoSuchKey</Code>` (o corpo do erro é lido até 8 KiB); outro `404`, como `NoSuchBucket`, é erro                                                     |
+| Tempo das fotos           | Cada chamada em até 20 s (`AbortSignal.timeout`), inclusive lendo a resposta; `redirect: "manual"` (qualquer 3xx é erro)                                                                                                                      |
 | Dependências novas        | `nodemailer` e `aws4fetch` na API; `smtp-server` e os tipos só nos testes. Ficam em "Perguntas abertas" do ROADMAP para o dono aprovar                                                                                                        |
 
 Escolha que vale além desta parte vira ADR: a [0044](../../decisions/0044-real-providers.md) ganha a parte do
@@ -119,6 +119,7 @@ As mensagens nunca repetem o valor de uma variável.
 1. **E-mail por SMTP.** Fecha AC-15.1, AC-15.2 e AC-15.5.
 2. **Fotos por S3.** Fecha AC-15.3, AC-15.4 e AC-15.5.
 3. **Documentos, revisão e PR.**
+4. **Revisão de segurança:** endurece o `404` e os redirecionamentos do S3, limpa a foto quando o `PUT` falha, sobe e desliga a fila de e-mail sem prender o boot nem um lote, aumenta o limite de envio para 45 s e valida `S3_ENDPOINT` e `S3_BUCKET`. Fecha os mesmos critérios.
 
 ## Critérios de aceite
 
@@ -173,4 +174,13 @@ As mensagens nunca repetem o valor de uma variável.
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+| Decisão                                                                                             | Por quê                                                                                                                            |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `404` do S3 só é chave ausente quando o corpo XML traz `<Code>NoSuchKey</Code>`                     | Um `404` sem essa marca costuma ser `NoSuchBucket` ou endpoint errado                                                              |
+| O corpo do erro é lido até 8 KiB; redirecionamentos usam `redirect: "manual"`                       | Não há leitura sem teto nem seguimento de 3xx para outro endereço                                                                  |
+| Um `PUT` que falha (exceto `ObjectExistsError`) apaga a chave em seguida, ignorando erro da limpeza | Um timeout depois de gravar não deixa foto órfã nem esconde o erro original                                                        |
+| A fila de e-mail sobe sem aguardar a primeira varredura e para no primeiro erro de transporte       | O boot não prende num SMTP lento; um lote com falha não prende o desligamento nem repete tudo                                      |
+| O limite de envio da fila é 45 s                                                                    | Cobre o pior caso do SMTP (conexão de até 10 s + resposta de até 20 s) sem desistir de uma mensagem que o pool ainda pode entregar |
+| O pool SMTP fecha em `onApplicationShutdown`                                                        | O HTTP ainda pode aceitar e-mail depois do `beforeApplicationShutdown`                                                             |

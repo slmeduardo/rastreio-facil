@@ -1,4 +1,4 @@
-import type { BeforeApplicationShutdown } from "@nestjs/common";
+import type { OnApplicationShutdown } from "@nestjs/common";
 import nodemailer, { type Transporter } from "nodemailer";
 import { Mailer, type MailMessage } from "./mailer.js";
 
@@ -27,11 +27,13 @@ export interface SmtpMailerOptions {
  * - Port 465 uses direct TLS; any other port requires STARTTLS (`requireTLS`).
  * - The server certificate is always verified, unless tests opt into `allowSelfSigned`.
  * - Connection in up to 10 s, response in up to 20 s, plain-text only (no HTML).
- * - Pooled with at most two connections, reused between sends; `close` shuts the pool down.
+ * - Pooled with at most two connections, reused between sends; `close` shuts the pool down and
+ *   `onApplicationShutdown` closes it after HTTP stops accepting requests, so a late mail still
+ *   finds the pool open.
  * - Never logs: the caller logs failures only through `describeError`, and the thrown error
  *   carries no recipient, subject or text in its message.
  */
-export class SmtpMailer extends Mailer implements BeforeApplicationShutdown {
+export class SmtpMailer extends Mailer implements OnApplicationShutdown {
   private readonly transporter: Transporter;
   private readonly from: string;
 
@@ -77,7 +79,7 @@ export class SmtpMailer extends Mailer implements BeforeApplicationShutdown {
     return Promise.resolve();
   }
 
-  async beforeApplicationShutdown(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
     await this.close();
   }
 }

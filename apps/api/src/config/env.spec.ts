@@ -608,6 +608,38 @@ describe("real providers (AC-15.5)", () => {
     expect(messages.join("\n")).not.toContain(endpoint);
   });
 
+  it("AC-15.5 accepts an S3_BUCKET with a single dot", () => {
+    const result = envSchema.safeParse({
+      ...REQUIRED,
+      ...S3,
+      S3_BUCKET: "receipts.prod",
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it.each([
+    ["userinfo", "https://user:super-secret@storage.example.com"],
+    ["query", "https://storage.example.com?bucket=private"],
+    ["fragment", "https://storage.example.com#private"],
+  ])("AC-15.5 refuses S3_ENDPOINT with %s without echoing the value", (_label, endpoint) => {
+    const messages = issuesOf({ ...PRODUCTION, ...SMTP, ...S3, S3_ENDPOINT: endpoint });
+
+    expect(messages).toContain("S3_ENDPOINT must not have userinfo, query or fragment");
+    expect(messages.join("\n")).not.toContain(endpoint);
+  });
+
+  it.each([
+    ["a slash", "private/receipts"],
+    ["two dots", "private..receipts"],
+    ["a parent path", "../receipts"],
+  ])("AC-15.5 refuses S3_BUCKET with %s without echoing the value", (_label, bucket) => {
+    const messages = issuesOf({ ...REQUIRED, ...S3, S3_BUCKET: bucket });
+
+    expect(messages).toContain("S3_BUCKET must not contain / or ..");
+    expect(messages.join("\n")).not.toContain(bucket);
+  });
+
   it("AC-15.5 accepts http:// S3_ENDPOINT outside production", () => {
     const result = envSchema.safeParse({
       ...REQUIRED,

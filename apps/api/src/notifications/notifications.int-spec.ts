@@ -1,10 +1,13 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { Logger } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
 import { CODE_ALPHABET, CURRENT_TRACKING_CONSENT_VERSION, RULES } from "@rastreio/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { BanService } from "../auth/ban.service.js";
 import { PASSWORD_RESET_SUBJECT } from "../auth/password-reset.mail.js";
+import { DEFAULT_APP_URL, type Env } from "../config/env.js";
+import { DatabaseService } from "../db/database.service.js";
 import {
   driverWalletEntries,
   loadAddressEdits,
@@ -119,6 +122,17 @@ async function makeDue(rowId: string): Promise<void> {
   });
 }
 
+/** Test-only: moves the pending rows of a load far into the future so other tests do not drain them. */
+async function deferPending(loadId: string): Promise<void> {
+  await testApp.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx
+      .update(notificationOutbox)
+      .set({ nextAttemptAt: sql`now() + interval '1 hour'` })
+      .where(and(eq(notificationOutbox.loadId, loadId), eq(notificationOutbox.status, "pending")));
+  });
+}
+
 async function ageReward(loadId: string, availableAt: ReturnType<typeof sql>): Promise<void> {
   await testApp.db.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
@@ -146,6 +160,19 @@ async function enqueue(
     .returning({ id: notificationOutbox.id });
   if (!row) throw new Error("insert returned no row");
   return row.id;
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+function newOutbox(mailer: Mailer): NotificationOutboxService {
+  const config = { get: () => DEFAULT_APP_URL } as unknown as ConfigService<Env, true>;
+  return new NotificationOutboxService(testApp.app.get(DatabaseService), mailer, config);
 }
 
 describe("notifications: events (AC-08.1)", () => {
@@ -480,6 +507,94 @@ describe("notifications: reliable delivery (AC-08.2)", () => {
       .where(eq(notificationOutbox.id, rowId));
     expect(wait?.seconds).toBeGreaterThanOrEqual(60);
     expect(wait?.seconds).toBeLessThanOrEqual(125);
+  });
+
+  it("AC-08.2 resolves bootstrap while the first outbox send hangs", async () => {
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const rowId = await enqueue(shipper.user.id, loadId);
+    const mailer = new MemoryMailer();
+    const sendStarted = deferred();
+    const sendFinished = deferred();
+    vi.spyOn(mailer, "send").mockImplementation(() => {
+      sendStarted.resolve();
+      return sendFinished.promise;
+    });
+    const outbox = newOutbox(mailer);
+    outbox.sendTimeoutMs = 60_000;
+
+    try {
+      const booted = outbox.onApplicationBootstrap().then(() => "booted" as const);
+      const blocked = new Promise<"blocked">((resolve) =>
+        setTimeout(() => resolve("blocked"), 500),
+      );
+      await sendStarted.promise;
+      await expect(Promise.race([booted, blocked])).resolves.toBe("booted");
+      expect(await outboxRow(rowId)).toMatchObject({ status: "pending", attempts: 0 });
+    } finally {
+      sendFinished.resolve();
+      await outbox.beforeApplicationShutdown();
+    }
+    expect(await outboxRow(rowId)).toMatchObject({ status: "sent", attempts: 0 });
+  });
+
+  it("AC-08.2 stops a drain after the first transport failure and leaves the rest for the next cycle", async () => {
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const rowIds = [await enqueue(shipper.user.id, loadId), await enqueue(shipper.user.id, loadId)];
+    const mailer = memoryMailer();
+    const send = vi.spyOn(mailer, "send").mockRejectedValue(new Error("smtp down"));
+
+    await service().drain();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const rows = await testApp.db
+      .select()
+      .from(notificationOutbox)
+      .where(inArray(notificationOutbox.id, rowIds));
+    expect(rows.filter((row) => row.status === "pending" && row.attempts === 1)).toHaveLength(1);
+    expect(rows.filter((row) => row.status === "pending" && row.attempts === 0)).toHaveLength(1);
+    expect(rows.filter((row) => row.status === "sent")).toHaveLength(0);
+    await deferPending(loadId);
+  });
+
+  it("AC-08.2 stops draining once shutdown is requested without touching the rest of the queue", async () => {
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const rowIds = [await enqueue(shipper.user.id, loadId), await enqueue(shipper.user.id, loadId)];
+    const mailer = new MemoryMailer();
+    const sendStarted = deferred();
+    const sendFinished = deferred();
+    const send = vi.spyOn(mailer, "send").mockImplementation(() => {
+      sendStarted.resolve();
+      return sendFinished.promise;
+    });
+    const outbox = newOutbox(mailer);
+    outbox.sendTimeoutMs = 60_000;
+
+    const draining = outbox.drain();
+    await sendStarted.promise;
+    await outbox.beforeApplicationShutdown();
+    sendFinished.resolve();
+    await draining;
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const rows = await testApp.db
+      .select()
+      .from(notificationOutbox)
+      .where(inArray(notificationOutbox.id, rowIds));
+    expect(rows.filter((row) => row.status === "sent")).toHaveLength(1);
+    expect(rows.filter((row) => row.status === "pending" && row.attempts === 0)).toHaveLength(1);
+    await deferPending(loadId);
   });
 
   it("AC-08.2 fails after 5 attempts and logs only describeError, never the recipient or message", async () => {

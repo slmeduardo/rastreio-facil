@@ -14,6 +14,14 @@ export abstract class ReceiptStorage {
   abstract delete(key: string): Promise<void>;
 }
 
+/** The key already exists; `put` never overwrites it. */
+export class ObjectExistsError extends Error {
+  constructor(message = "object already exists") {
+    super(message);
+    this.name = "ObjectExistsError";
+  }
+}
+
 /** A folder of the local machine, for development and tests only. */
 export class LocalReceiptStorage extends ReceiptStorage {
   private readonly root: string;
@@ -28,7 +36,14 @@ export class LocalReceiptStorage extends ReceiptStorage {
 
   async put(key: string, photo: Buffer): Promise<void> {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
-    await writeFile(join(this.root, key), photo, { flag: "wx", mode: 0o600 });
+    try {
+      await writeFile(join(this.root, key), photo, { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new ObjectExistsError("object already exists (EEXIST)");
+      }
+      throw error;
+    }
   }
 
   async get(key: string): Promise<Buffer | null> {

@@ -39,6 +39,8 @@ export const FAKE_GEOCODER_REQUIRES_LOCAL_DEV =
 const RECEIPT_STORAGE_REQUIRED = "required: use `local` on a local machine (see .env.example)";
 const RECEIPT_STORAGE_UNKNOWN = "must be local or s3 (see .env.example)";
 const S3_ENDPOINT_INVALID = "S3_ENDPOINT must be an http:// or https:// URL";
+const S3_ENDPOINT_DISALLOWED_PARTS = "S3_ENDPOINT must not have userinfo, query or fragment";
+const S3_BUCKET_INVALID = "S3_BUCKET must not contain / or ..";
 const S3_ENDPOINT_HTTPS_PRODUCTION = "S3_ENDPOINT must use https in production";
 const REAL_RECEIPT_STORAGE_REQUIRED =
   "a real photo storage is required in production (RECEIPT_STORAGE)";
@@ -325,9 +327,29 @@ export const envSchema = z
         },
         { message: S3_ENDPOINT_INVALID },
       )
+      .refine(
+        (value) => {
+          const url = URL.parse(value);
+          if (url === null) return false;
+          const authority = value.slice(url.protocol.length + 2).split(/[/?#]/, 1)[0] ?? "";
+          return (
+            url.username === "" &&
+            url.password === "" &&
+            !authority.includes("@") &&
+            !value.includes("?") &&
+            !value.includes("#")
+          );
+        },
+        { message: S3_ENDPOINT_DISALLOWED_PARTS },
+      )
       .optional(),
     S3_REGION: z.string().trim().min(1, { message: "S3_REGION must not be empty" }).default("auto"),
-    S3_BUCKET: z.string().optional(),
+    S3_BUCKET: z
+      .string()
+      .refine((value) => !value.includes("/") && !value.includes(".."), {
+        message: S3_BUCKET_INVALID,
+      })
+      .optional(),
     S3_ACCESS_KEY_ID: z.string().optional(),
     S3_SECRET_ACCESS_KEY: z.string().optional(),
     /**

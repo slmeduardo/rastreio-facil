@@ -6,12 +6,15 @@ import {
   type ServerResponse,
 } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ObjectExistsError } from "./receipt-storage.js";
 import { S3ReceiptStorage } from "./s3-receipt-storage.js";
 
 const BUCKET = "photos";
 const ACCESS_KEY_ID = "AKIATESTACCESSKEY";
 const SECRET_ACCESS_KEY = "test-secret-access-key-never-echoed";
 const REGION = "auto";
+const NOT_FOUND_CODES = ["NoSuchKey", "NoSuchBucket"] as const;
+type NotFoundCode = (typeof NOT_FOUND_CODES)[number];
 
 interface StoredObject {
   body: Buffer;
@@ -28,6 +31,8 @@ const objects = new Map<string, StoredObject>();
 const requests: RecordedRequest[] = [];
 let failWithStatus: number | undefined;
 let delayMs = 0;
+let stallBody = false;
+let notFoundCode: NotFoundCode = "NoSuchKey";
 let server: Server;
 let endpoint: string;
 
@@ -49,6 +54,10 @@ function status(response: ServerResponse, code: number, body: Buffer | string = 
   response.end(body);
 }
 
+function xmlError(code: NotFoundCode): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${code}</Message></Error>`;
+}
+
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const method = request.method ?? "GET";
   const url = request.url ?? "/";
@@ -64,14 +73,22 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   }
   if (delayMs > 0) await sleep(delayMs);
   if (response.destroyed) return;
+  if (stallBody) {
+    response.writeHead(200, { "Content-Type": "application/octet-stream" });
+    response.write(Buffer.from([0xff, 0xd8, 0xff]));
+    return;
+  }
   if (failWithStatus !== undefined) {
+    if (failWithStatus >= 300 && failWithStatus < 400) {
+      response.setHeader("Location", `/redirected/${failWithStatus}`);
+    }
     status(response, failWithStatus);
     return;
   }
   const pathname = new URL(url, "http://fake-s3").pathname;
   const prefix = `/${BUCKET}/`;
   if (!pathname.startsWith(prefix)) {
-    status(response, 404);
+    status(response, 404, xmlError("NoSuchBucket"));
     return;
   }
   const key = pathname.slice(prefix.length);
@@ -91,7 +108,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   if (method === "GET") {
     const object = objects.get(key);
     if (!object) {
-      status(response, 404);
+      status(response, 404, xmlError(notFoundCode));
       return;
     }
     response.setHeader("Content-Type", object.contentType ?? "application/octet-stream");
@@ -100,7 +117,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   }
   if (method === "DELETE") {
     if (!objects.has(key)) {
-      status(response, 404);
+      status(response, 404, xmlError(notFoundCode));
       return;
     }
     objects.delete(key);
@@ -136,6 +153,8 @@ beforeEach(() => {
   requests.length = 0;
   failWithStatus = undefined;
   delayMs = 0;
+  stallBody = false;
+  notFoundCode = "NoSuchKey";
 });
 
 function storage(options: { timeoutMs?: number; endpoint?: string } = {}): S3ReceiptStorage {
@@ -200,7 +219,7 @@ describe("S3ReceiptStorage", () => {
     await store.put("same-key.jpg", original);
     const error = await store.put("same-key.jpg", replacement).catch((caught: unknown) => caught);
 
-    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(ObjectExistsError);
     expect((error as Error).message).toContain("412");
     expect((error as Error).message).not.toContain(SECRET_ACCESS_KEY);
     expect(objects.get("same-key.jpg")?.body).toEqual(original);
@@ -212,14 +231,47 @@ describe("S3ReceiptStorage", () => {
     expect(requests.filter((request) => request.method === "DELETE")).toHaveLength(2);
   });
 
-  it("AC-15.4 returns null for a key without a photo", async () => {
+  it("AC-15.4 returns null for a key whose 404 body is NoSuchKey and rejects NoSuchBucket", async () => {
     const store = storage();
 
     await expect(store.get("missing.jpg")).resolves.toBeNull();
-
+    await expect(store.delete("missing.jpg")).resolves.toBeUndefined();
     expect(requests[0]).toMatchObject({ method: "GET", url: `/${BUCKET}/missing.jpg` });
     expectSigned(requests[0]);
+
+    notFoundCode = "NoSuchBucket";
+    const readError = await store.get("missing.jpg").catch((caught: unknown) => caught);
+    const deleteError = await store.delete("missing.jpg").catch((caught: unknown) => caught);
+
+    for (const [error, operation, request] of [
+      [readError, "GET", requests[2]],
+      [deleteError, "DELETE", requests[3]],
+    ] as const) {
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).name).toBe("S3Error");
+      expect((error as Error).message).toContain(`S3 ${operation} failed`);
+      expect((error as Error).message).toContain("404");
+      expect((error as Error).message).not.toContain(SECRET_ACCESS_KEY);
+      expect((error as Error).message).not.toContain(signatureOf(request));
+    }
   });
+
+  it.each([307, 303])(
+    "AC-15.4 treats a %i redirect as an error without following it",
+    async (code) => {
+      failWithStatus = code;
+      const store = storage();
+
+      const error = await store.get("photo.jpg").catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).name).toBe("S3Error");
+      expect((error as Error).message).toContain(`status ${code}`);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({ method: "GET", url: `/${BUCKET}/photo.jpg` });
+      expect((error as Error).message).not.toContain(SECRET_ACCESS_KEY);
+    },
+  );
 
   it("AC-15.4 turns a 500 into an error without the secret key or the signature", async () => {
     failWithStatus = 500;
@@ -253,5 +305,21 @@ describe("S3ReceiptStorage", () => {
     expect(message).not.toContain(SECRET_ACCESS_KEY);
     expect(requests).toHaveLength(1);
     expect(message).not.toContain(signatureOf(requests[0]));
+  });
+
+  it("AC-15.4 maps a timeout while reading the response body to S3Error", async () => {
+    stallBody = true;
+    const store = storage({ timeoutMs: 100 });
+    const startedAt = Date.now();
+
+    const error = await store.get("slow-body.jpg").catch((caught: unknown) => caught);
+    const elapsed = Date.now() - startedAt;
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).name).toBe("S3Error");
+    expect((error as Error).message).toContain("S3 GET failed");
+    expect((error as Error).message).not.toContain(SECRET_ACCESS_KEY);
+    expect((error as Error).message).not.toContain(signatureOf(requests[0]));
+    expect(elapsed).toBeLessThan(2_000);
   });
 });

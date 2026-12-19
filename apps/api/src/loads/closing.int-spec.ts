@@ -10,7 +10,7 @@ import {
   RULES,
 } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   deliveryReceipts,
   driverWalletEntries,
@@ -26,11 +26,16 @@ import {
 } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
 import { LoadClosingService } from "./load-closing.service.js";
+import { ObjectExistsError, ReceiptStorage } from "./receipt-storage.js";
 
 let testApp: TestApp;
 
 beforeAll(async () => {
   testApp = await createTestApp();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -143,6 +148,36 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
     expectApiError(await deliver(driver.token, id, early), 400, "invalid_receipt");
     expect(await receipts(id)).toHaveLength(0);
     expect((await row(id))?.status).toBe("tracking");
+  });
+
+  it("AC-15.3 cleans up a failed photo put unless the key already exists", async () => {
+    const { driver, id } = await trackedLoad();
+    const storage = testApp.app.get(ReceiptStorage);
+    const closing = testApp.app.get(LoadClosingService);
+    const put = vi.spyOn(storage, "put");
+    const remove = vi.spyOn(storage, "delete");
+
+    put.mockRejectedValueOnce(new Error("storage timeout"));
+    remove.mockRejectedValueOnce(new Error("cleanup also failed"));
+
+    await expect(closing.byReceipt(driver.user.id, id, receipt())).rejects.toThrow(
+      "storage timeout",
+    );
+    expect(put).toHaveBeenCalledOnce();
+    const key = put.mock.calls[0]?.[0];
+    expect(key).toMatch(/^[0-9a-f-]+\.jpg$/);
+    expect(remove).toHaveBeenCalledWith(key);
+    expect(await receipts(id)).toHaveLength(0);
+    expect((await row(id))?.status).toBe("tracking");
+
+    put.mockRejectedValueOnce(new ObjectExistsError("object already exists (412)"));
+    remove.mockClear();
+
+    await expect(closing.byReceipt(driver.user.id, id, receipt())).rejects.toBeInstanceOf(
+      ObjectExistsError,
+    );
+    expect(remove).not.toHaveBeenCalled();
+    expect(await receipts(id)).toHaveLength(0);
   });
 
   it("closes once at the photo time, stores the photo privately and pays only the driver", async () => {

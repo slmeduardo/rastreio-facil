@@ -40,8 +40,10 @@ completa do deploy está em [Pré-requisitos do primeiro deploy](#6-pré-requisi
       retenção das mensagens no provedor (regra 13) e preencher `MAIL_TRANSPORT=smtp`, `SMTP_HOST`,
       `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` e `MAIL_FROM`.
 - [ ] Fotos reais: escolher o armazenamento compatível com S3, criar um balde privado com acesso
-      público bloqueado e preencher `RECEIPT_STORAGE=s3`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`,
-      `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`.
+      público bloqueado, dar à chave de acesso leitura, escrita, exclusão e `ListBucket` nesse balde
+      (sem `ListBucket`, a AWS responde `403` para objeto ausente), confirmar com um `PUT` real que
+      o provedor honra `If-None-Match` e preencher `RECEIPT_STORAGE=s3`, `S3_ENDPOINT`, `S3_REGION`,
+      `S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`.
 - [ ] Publicar os termos e trocar `CURRENT_TERMS_VERSION` (a API não sobe em produção com `"draft"`).
 - [ ] Publicar a política de privacidade numa URL `https://` pública (as lojas pedem o link).
 
@@ -87,9 +89,12 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` e `MAIL_FROM` (a API usa TLS e recusa
       `console` e `memory` em produção).
 - [ ] **Armazenamento real das fotos** configurado (dono): provedor compatível com S3 escolhido,
-      balde privado com acesso público bloqueado e `RECEIPT_STORAGE=s3` com `S3_ENDPOINT`
-      (`https://`), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY` (a API
-      recusa `local` em produção).
+      balde privado com acesso público bloqueado; a chave de acesso precisa de leitura, escrita,
+      exclusão e `ListBucket` nesse balde (sem `ListBucket`, a AWS responde `403` para objeto
+      ausente); conferir com um `PUT` real que o provedor honra `If-None-Match` (uma segunda gravação
+      na mesma chave responde `412`); e `RECEIPT_STORAGE=s3` com `S3_ENDPOINT` (`https://`, sem
+      userinfo, query nem fragmento), `S3_REGION`, `S3_BUCKET` (sem `/` nem `..`),
+      `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY` (a API recusa `local` em produção).
 - [ ] `APP_URL` com a origem `https://` do site (a API recusa outra coisa em produção); o link de nova
       senha aberto por um celular real chega à tela certa.
 - [ ] **HTTPS com HSTS** (regra 12: dados "criptografados em trânsito"). Os headers de segurança

@@ -18,12 +18,17 @@ export const NOTIFICATION_DRAIN_EVERY_MS = 30_000;
 export const NOTIFICATION_REWARD_SCAN_EVERY_MS = 60 * 60_000;
 export const NOTIFICATION_RETENTION_EVERY_MS = 24 * 60 * 60_000;
 export const NOTIFICATION_MAX_ROWS_PER_DRAIN = 200;
-export const NOTIFICATION_SEND_TIMEOUT_MS = 20_000;
+/**
+ * Above the SMTP worst case (connection up to 10 s + response up to 20 s, part 15), so the outbox
+ * never gives up on a message the connection pool may still deliver.
+ */
+export const NOTIFICATION_SEND_TIMEOUT_MS = 45_000;
 export const NOTIFICATION_MAX_ATTEMPTS = 5;
 export const NOTIFICATION_RETENTION_DAYS = 30;
 export const NOTIFICATION_REWARD_SCAN_DAYS = 8;
 
 type OutboxStatus = typeof notificationOutbox.$inferSelect.status;
+type DrainOutcome = "empty" | "handled" | "failed";
 
 const OUTBOX_SEND_STATUSES: readonly OutboxStatus[] = ["sent", "failed"];
 
@@ -71,6 +76,8 @@ export class NotificationOutboxService
   private readonly retentionTask: PeriodicTask;
   /** How long one `mailer.send` may take before it counts as a failed attempt. */
   sendTimeoutMs = NOTIFICATION_SEND_TIMEOUT_MS;
+  /** Once shutdown starts, the current drain stops after the row in progress. */
+  private stopping = false;
 
   constructor(
     private readonly database: DatabaseService,
@@ -96,31 +103,33 @@ export class NotificationOutboxService
   }
 
   async onApplicationBootstrap(): Promise<void> {
-    await this.outboxTask.start();
+    // A slow SMTP server must not hold the API up: the first drain starts without being awaited.
+    await this.outboxTask.start({ awaitFirstRun: false });
     await this.rewardsTask.start();
     await this.retentionTask.start();
   }
 
   async beforeApplicationShutdown(): Promise<void> {
+    this.stopping = true;
     await this.outboxTask.stop();
     await this.rewardsTask.stop();
     await this.retentionTask.stop();
   }
 
   /**
-   * Sends due pending notifications, one transaction per row, stopping when none is due or after
-   * 200 rows in this drain.
+   * Sends due pending notifications, one transaction per row, stopping when none is due, after 200
+   * rows in this drain, after the first transport failure (the rest wait for the next cycle) or
+   * once shutdown was requested.
    */
   async drain(): Promise<void> {
     for (let handled = 0; handled < NOTIFICATION_MAX_ROWS_PER_DRAIN; handled++) {
-      if (!(await this.drainOne())) {
-        return;
-      }
+      if (this.stopping) return;
+      if ((await this.drainOne()) !== "handled") return;
     }
   }
 
   /** Locks one due row, sends it and marks it in the same transaction. */
-  private async drainOne(): Promise<boolean> {
+  private async drainOne(): Promise<DrainOutcome> {
     return this.database.db.transaction(async (tx) => {
       const [row] = await tx
         .select({
@@ -152,7 +161,7 @@ export class NotificationOutboxService
         .for("update", { of: notificationOutbox, skipLocked: true });
 
       if (!row) {
-        return false;
+        return "empty";
       }
 
       if (
@@ -168,7 +177,7 @@ export class NotificationOutboxService
           .update(notificationOutbox)
           .set({ status: "failed" })
           .where(eq(notificationOutbox.id, row.id));
-        return true;
+        return "handled";
       }
 
       const message = notificationMail(
@@ -187,6 +196,7 @@ export class NotificationOutboxService
           .update(notificationOutbox)
           .set({ status: "sent", sentAt: sql`now()` })
           .where(eq(notificationOutbox.id, row.id));
+        return "handled";
       } catch (error: unknown) {
         const attempts = row.attempts + 1;
         if (attempts >= NOTIFICATION_MAX_ATTEMPTS) {
@@ -207,7 +217,7 @@ export class NotificationOutboxService
         }
       }
 
-      return true;
+      return "failed";
     });
   }
 

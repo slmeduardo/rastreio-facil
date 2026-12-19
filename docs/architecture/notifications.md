@@ -36,10 +36,13 @@ O `schema.int-spec.ts` cobre essas travas.
 
 - **Envio (30 s):** busca uma linha `pending` vencida por transação, com `FOR UPDATE SKIP LOCKED`,
   a mais antiga primeiro (`created_at`, `id`), e envia aguardando o `Mailer` (não usa
-  `sendInBackground`, porque precisa saber se deu certo). O laço para quando não há linha vencida ou
-  depois de 200 linhas numa execução, para um atraso grande não prender o ciclo. O envio tem limite de
-  20 s (`NOTIFICATION_SEND_TIMEOUT_MS`); um envio que não termina conta como tentativa falha, no mesmo
-  caminho de espera. Sucesso marca `sent` com `sent_at`; erro grava `attempts + 1` e
+  `sendInBackground`, porque precisa saber se deu certo). O laço para quando não há linha vencida,
+  depois de 200 linhas numa execução (para um atraso grande não prender o ciclo), no primeiro erro de
+  transporte da rodada (o resto fica para o próximo ciclo) ou quando o desligamento foi pedido. O
+  envio tem limite de 45 s (`NOTIFICATION_SEND_TIMEOUT_MS`), acima do pior caso do SMTP (conexão de
+  até 10 s + resposta de até 20 s), para a fila nunca desistir de uma mensagem que o pool ainda pode
+  entregar; um envio que não termina conta como tentativa falha, no mesmo caminho de espera.
+  Sucesso marca `sent` com `sent_at`; erro grava `attempts + 1` e
   `next_attempt_at = now() + 2^attempts minutos` (2, 4, 8, 16 min); na 5ª falha marca `failed` e loga
   `logger.error` só com `describeError` (nunca destinatário, assunto, texto ou mensagem do erro).
   Conta excluída, bloqueada ou com `notify_by_email = false` não recebe: a linha vira `failed` com
@@ -55,9 +58,14 @@ O `schema.int-spec.ts` cobre essas travas.
 
 O `Mailer` usado pela fila é o de `MAIL_TRANSPORT`. Em produção, `smtp` (parte 15): o `SmtpMailer`
 fala TLS (porta 465 direto ou STARTTLS nas demais), verifica o certificado, tem conexão de até
-10 s, resposta de até 20 s e pool de até 2 conexões reaproveitadas. O limite de 20 s da fila
-continua valendo por cima; falha de SMTP vira tentativa falha e log só com `describeError`, nunca
-destinatário, assunto ou texto.
+10 s, resposta de até 20 s e pool de até 2 conexões reaproveitadas. O pool fecha em
+`onApplicationShutdown`, depois que o HTTP para de aceitar pedidos, para um e-mail tardio não falhar.
+O limite de 45 s da fila continua valendo por cima; falha de SMTP vira tentativa falha e log só com
+`describeError`, nunca destinatário, assunto ou texto.
+
+No boot, a tarefa de envio começa sem ser aguardada (`awaitFirstRun: false` no `PeriodicTask` do
+outbox): um SMTP lento não impede a API de aceitar conexões. No desligamento, `drain()` para depois
+do envio em curso, sem percorrer o resto da fila.
 
 ## Textos e preferência
 

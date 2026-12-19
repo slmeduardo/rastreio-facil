@@ -117,6 +117,19 @@ describe("createMailer", () => {
     await expect(mailer.close()).resolves.toBeUndefined();
   });
 
+  it("AC-15.1 closes the SMTP pool on application shutdown, not before", async () => {
+    const mailer = new SmtpMailer({
+      host: "smtp.example.com",
+      port: 587,
+      user: "user",
+      password: "password",
+      from: "Rastreio Fácil <no-reply@example.com>",
+    });
+
+    expect("beforeApplicationShutdown" in mailer).toBe(false);
+    await expect(mailer.onApplicationShutdown()).resolves.toBeUndefined();
+  });
+
   it("refuses smtp without one of its required variables", () => {
     expect(() =>
       createMailer({

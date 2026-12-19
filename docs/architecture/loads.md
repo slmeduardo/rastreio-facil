@@ -72,11 +72,16 @@ atrás da porta `ReceiptStorage`, sem URL nem rota de leitura: `RECEIPT_STORAGE=
 `RECEIPT_STORAGE_DIR`) só vale em máquina local e é recusado em produção; `RECEIPT_STORAGE=s3`
 (parte 15) guarda num balde privado compatível com S3 via `aws4fetch` (SigV4 sobre `fetch`), no
 estilo caminho `{S3_ENDPOINT}/{S3_BUCKET}/{chave}`, com `S3_ENDPOINT`, `S3_REGION` (padrão `auto`),
-`S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`; produção exige `S3_ENDPOINT` com
-`https://`. O `put` manda `Content-Type: image/jpeg` e `If-None-Match: *` (chave repetida responde
-`412` e vira erro, nunca sobrescreve); `get` com `404` devolve `null`; `delete` com `404` não é
-erro; cada chamada tem timeout de 20 s e os erros não trazem a chave secreta nem a assinatura. O
-balde privado, com acesso público bloqueado, é responsabilidade do dono
+`S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`; `S3_ENDPOINT` não leva userinfo, query
+nem fragmento, `S3_BUCKET` não leva `/` nem `..`, e produção exige `S3_ENDPOINT` com `https://`. O
+`put` manda `Content-Type: image/jpeg` e `If-None-Match: *` (chave repetida responde `412` e vira
+`ObjectExistsError`, nunca sobrescreve). Se o `put` falha por outro motivo, o encerramento apaga a
+chave em melhor esforço, sem esconder o erro original, para um `PUT` que gravou e estourou o tempo
+não deixar foto órfã. `get` com `404` devolve `null` e `delete` com `404` não é erro só quando o
+corpo XML traz `<Code>NoSuchKey</Code>` (lido até 8 KiB); outro `404`, como `NoSuchBucket`, é erro.
+Redirecionamentos não são seguidos (`redirect: "manual"`): qualquer 3xx é erro. Cada chamada tem
+timeout de 20 s, inclusive lendo a resposta, e os erros não trazem a chave secreta nem a assinatura.
+O balde privado, com acesso público bloqueado, é responsabilidade do dono
 ([launch-checklist.md](../product/launch-checklist.md)). No app, a foto
 espera em `tracking.db` e sai depois dos pontos. A foto é apagada 90 dias depois do fim da carga
 (`RECEIPT_PHOTO_RETENTION_DAYS`, regra 13): `GET /loads/:id/receipt` passa a responder
