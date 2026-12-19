@@ -276,6 +276,55 @@ describe("rastreio_app (AC-16.2)", () => {
     expect(row?.count).toBeGreaterThanOrEqual(1);
   });
 
+  // Launch checklist: the money guards are triggers, so they bind rastreio_app only
+  // because it does not own the tables. These prove the API cannot write money around them.
+  const MONEY_TABLES = [
+    "shipper_credit_entries",
+    "shipper_credit_balances",
+    "pix_charges",
+    "driver_wallet_entries",
+    "withdrawals",
+    "reserve_fund_entries",
+    "cash_reconciliations",
+    "loads",
+  ] as const;
+
+  it.each(MONEY_TABLES)("cannot disable the triggers or truncate %s (AC-16.2)", async (table) => {
+    await permissionDenied(app.unsafe(`ALTER TABLE ${table} DISABLE TRIGGER ALL`));
+    await permissionDenied(app.unsafe(`TRUNCATE ${table}`));
+  });
+
+  async function checkViolation(query: Promise<unknown>, trigger: string): Promise<void> {
+    let caught: unknown;
+    try {
+      await query;
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ code: "23514" });
+    expect(String((caught as { message?: unknown }).message)).toContain(trigger);
+  }
+
+  it("cannot write a shipper credit balance except through a ledger entry (AC-16.2)", async () => {
+    await checkViolation(
+      app`
+        insert into shipper_credit_balances (shipper_id, balance_cents)
+        values (${randomUUID()}, 1500)
+      `,
+      "shipper_credit_balances_via_entries",
+    );
+  });
+
+  it("cannot credit a driver wallet without a completed load (AC-16.2)", async () => {
+    await checkViolation(
+      app`
+        insert into driver_wallet_entries (driver_id, kind, amount_cents, load_id)
+        values (${randomUUID()}, 'reward', 700, ${randomUUID()})
+      `,
+      "driver_wallet_entries_guard",
+    );
+  });
+
   it("pins search_path on every plpgsql function in schema public (AC-16.2)", async () => {
     const rows = await owner<{ name: string; proconfig: string[] | null }[]>`
       select p.proname as name, p.proconfig

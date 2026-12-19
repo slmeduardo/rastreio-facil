@@ -27,8 +27,7 @@ completa do deploy está em [Pré-requisitos do primeiro deploy](#6-pré-requisi
       termos e resumo de rota (pede um plano de implementação).
 - [ ] Revisar o texto de consentimento do rastreio (`tracking-panel.tsx`).
 - [ ] Diferenças entre as regras e o código, para implementar ou tirar das regras: início automático na
-      coleta (6.1), sinal de vida parado (6.2), desconto de queda do servidor (7), prêmio quando o
-      embarcador encerra com menos de 10 min (6.4), aparelho e versão do app (13).
+      coleta (6.1) e sinal de vida parado (6.2), as duas na parte 07.
 
 ## 3. Deploy
 
@@ -148,9 +147,11 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       `CREATE` no schema `public` (revogados do `PUBLIC` e conferidos), e as tabelas, sequências e
       funções futuras do dono entram por `ALTER DEFAULT PRIVILEGES`; `apps/api/src/db/db-roles.int-spec.ts`
       prova leitura, escrita, as três recusas e as novas recusas de objeto temporário/`public`.
-- [ ] **Travas de dinheiro para o papel da API** (plano 0019, Em aberto 11): `REVOKE` de escrita direta
-      nas tabelas de dinheiro (`shipper_credit_balances`) e funções de lançamento `SECURITY DEFINER`;
-      as travas do banco não valem para o dono das tabelas.
+- [x] **Travas de dinheiro para o papel da API** (plano 0019, Em aberto 11): as travas de dinheiro
+      são gatilhos e valem para `rastreio_app` porque ele não é dono das tabelas (parte 16). Ele não
+      desliga gatilhos nem esvazia as tabelas de dinheiro, não grava saldo do embarcador fora de um
+      lançamento e não credita a carteira do motorista sem carga concluída; provado em
+      `apps/api/src/db/db-roles.int-spec.ts`. Funções `SECURITY DEFINER` ficaram desnecessárias.
 - [ ] Consulta jurídica e contábil (seção 2). Inclui as bases legais e os
       prazos do inventário da exclusão de conta ([auth.md](../architecture/auth.md#exclusão-de-conta)).
 - [x] **Site do embarcador em arquivos estáticos** (parte 16, AC-16.4):
