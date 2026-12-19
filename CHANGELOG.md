@@ -14,7 +14,8 @@ Três falhas achadas na auditoria de dinheiro de 2026-12-19.
   vai ao suporte como atrasado na hora. Provedor fora do ar segura a cobrança por até 24 h e depois avisa o
   suporte.
 - Um Pix devolvido (MED ou estorno) antes do vínculo não deixa mais o motorista pegar a carga: a prévia e o
-  vínculo respondem "código inválido" e o código é revogado. O aviso de devolução também revoga o código.
+  vínculo respondem "código inválido" e o código é revogado. O aviso de devolução também revoga o código. Devolver só um pagamento
+  duplicado não conta como Pix devolvido.
 - A prévia do código mostra o nome da carga.
 
 ## Parte 19 — Página pública para excluir a conta (2026-12-19)

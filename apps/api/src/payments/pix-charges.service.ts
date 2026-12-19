@@ -10,16 +10,25 @@ import { pixTxid } from "./pix-txid.js";
 /** [A CONFIRMAR] How long after its deadline an unpaid charge is expired (late confirmations). */
 export const PIX_EXPIRY_GRACE_MINUTES = 5;
 
-/** Charges past their deadline and grace, oldest first, for one expiry run. */
+/** Charges the provider knows of: `pending` with its id there, asked before they expire. */
+const atProvider = sql`(${pixCharges.status} = 'pending' and ${pixCharges.providerChargeId} is not null)`;
+
+/**
+ * Open charges past their deadline and grace, oldest first, for one expiry run. `atProvider` picks
+ * the charges to ask the provider about (true) or the ones that expire with no network call (false).
+ */
 export function dueChargesQuery(
   executor: DbExecutor,
   limit: number,
-  excludeIds: readonly string[] = [],
+  options: { atProvider?: boolean; excludeIds?: readonly string[] } = {},
 ) {
   const conditions = [
     isOpenPixCharge(pixCharges.status),
     sql`${pixCharges.expiresAt} < now() - make_interval(mins => ${PIX_EXPIRY_GRACE_MINUTES})`,
   ];
+  if (options.atProvider === true) conditions.push(atProvider);
+  if (options.atProvider === false) conditions.push(sql`not ${atProvider}`);
+  const excludeIds = options.excludeIds ?? [];
   if (excludeIds.length > 0) conditions.push(notInArray(pixCharges.id, [...excludeIds]));
   return executor
     .select({
@@ -148,6 +157,7 @@ export class PixChargesService {
         loadId: pixCharges.loadId,
         status: pixCharges.status,
         totalCents: pixCharges.totalCents,
+        expiresAt: pixCharges.expiresAt,
       })
       .from(pixCharges)
       .where(eq(pixCharges.id, chargeId))
@@ -167,8 +177,11 @@ export class PixChargesService {
   }
 
   /** Due open charges past the deadline and grace, oldest first. */
-  async dueCharges(limit: number, excludeIds: readonly string[] = []) {
-    return dueChargesQuery(this.database.db, limit, excludeIds);
+  async dueCharges(
+    limit: number,
+    options: { atProvider: boolean; excludeIds?: readonly string[] },
+  ) {
+    return dueChargesQuery(this.database.db, limit, options);
   }
 
   /** `creating`/`pending → expired`, one charge at a time. Null when it already left an open state. */

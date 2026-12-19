@@ -12,6 +12,7 @@ import {
   pixWebhookEvents,
   shipperCreditEntries,
 } from "../db/schema.js";
+import { PixChargesService } from "../payments/pix-charges.service.js";
 import type { PixProvider, PixWebhookRequest } from "../payments/pix-provider.js";
 import { PixRecordsService } from "../payments/pix-records.service.js";
 import { pixTxid } from "../payments/pix-txid.js";
@@ -294,6 +295,44 @@ describe("POST /webhooks/pix", () => {
   });
 });
 
+async function codeStatusesOf(loadId: string) {
+  const rows = await testApp.db
+    .select({ status: loadCodes.status })
+    .from(loadCodes)
+    .where(eq(loadCodes.loadId, loadId));
+  return rows.map((row) => row.status);
+}
+
+describe("returned Pix and the load code", () => {
+  it("keeps the code when support gives back a duplicate payment (AC-20.4)", async () => {
+    const { load, charge } = await newCharge();
+    fake().pay(charge.providerChargeId);
+    expect((await deliver(paymentNotice(charge.providerChargeId))).statusCode).toBe(204);
+    expect(await dispositionsOf(charge.id)).toEqual(["applied", "duplicate"]);
+    const notice = fake().reverse(charge.providerChargeId, {
+      amountCents: charge.totalCents,
+      reason: "refund",
+    });
+    if (!notice) throw new Error("unknown charge");
+
+    expect((await deliver(notice)).statusCode).toBe(204);
+
+    expect(await codeStatusesOf(load.id)).toEqual(["active"]);
+    expect(await statusOf(load.id)).toEqual({ load: "paid", charge: "paid" });
+  });
+
+  it("revokes the code when a refund goes beyond the duplicate payments (AC-20.4)", async () => {
+    const { load, charge } = await newCharge();
+    expect((await deliver(paymentNotice(charge.providerChargeId))).statusCode).toBe(204);
+    const notice = fake().reverse(charge.providerChargeId, { amountCents: 1, reason: "refund" });
+    if (!notice) throw new Error("unknown charge");
+
+    expect((await deliver(notice)).statusCode).toBe(204);
+
+    expect(await codeStatusesOf(load.id)).toEqual(["revoked"]);
+  });
+});
+
 describe("Pix expiry asks the provider first", () => {
   it("applies a Pix paid within the deadline when the notice never arrived (AC-20.1)", async () => {
     const { load, charge } = await newCharge();
@@ -344,11 +383,62 @@ describe("Pix expiry asks the provider first", () => {
     }
   });
 
+  it("applies a Pix paid within the 5 min grace after the deadline (AC-20.1)", async () => {
+    const { load, charge } = await newCharge();
+    // Paid 8 minutes ago, 2 minutes after the deadline (10 minutes ago).
+    fake().pay(charge.providerChargeId, new Date(Date.now() - 8 * 60_000));
+    await moveChargeDeadline(charge.id, 10);
+
+    await runExpiry();
+
+    expect(await statusOf(load.id)).toEqual({ load: "paid", charge: "paid" });
+    expect(await dispositionsOf(charge.id)).toEqual(["applied"]);
+  });
+
+  it("records a late payment notice on a pending charge as late, without paying the load (AC-20.1)", async () => {
+    const { load, charge } = await newCharge();
+    // The run that would expire it has not come yet; the Pix came well after the deadline.
+    await moveChargeDeadline(charge.id, 30);
+
+    expect((await deliver(paymentNotice(charge.providerChargeId))).statusCode).toBe(204);
+
+    expect(await statusOf(load.id)).toEqual({ load: "payment_expired", charge: "expired" });
+    expect(await dispositionsOf(charge.id)).toEqual(["late"]);
+  });
+
+  it("goes on with the other charges when one fails (AC-20.2)", async () => {
+    const first = await newCharge();
+    const second = await newCharge();
+    await moveChargeDeadline(first.charge.id, 20);
+    await moveChargeDeadline(second.charge.id, 10);
+    const charges = testApp.app.get(PixChargesService);
+    const original = charges.expire.bind(charges);
+    const expire = vi
+      .spyOn(charges, "expire")
+      .mockImplementation((tx, chargeId) =>
+        chargeId === first.charge.id ? Promise.reject(new Error("boom")) : original(tx, chargeId),
+      );
+    const error = vi.spyOn(Logger.prototype, "error");
+
+    try {
+      await runExpiry();
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining(`Pix expiry failed: txid=${pixTxid(first.charge.id)}`),
+      );
+    } finally {
+      expire.mockRestore();
+      error.mockRestore();
+    }
+
+    expect(await statusOf(first.load.id)).toEqual({ load: "awaiting_payment", charge: "pending" });
+    expect(await statusOf(second.load.id)).toEqual({ load: "payment_expired", charge: "expired" });
+  });
+
   it("expires a Pix paid after the deadline and records it as late for support (AC-20.1)", async () => {
     const { load, charge } = await newCharge();
-    // Paid 5 minutes ago, after the deadline moved to 10 minutes ago; no notice delivered.
+    // Paid 5 minutes ago, past the deadline (30 minutes ago) and its 5 min grace; no notice.
     fake().pay(charge.providerChargeId, new Date(Date.now() - 5 * 60_000));
-    await moveChargeDeadline(charge.id, 10);
+    await moveChargeDeadline(charge.id, 30);
     const warn = vi.spyOn(Logger.prototype, "warn");
 
     try {

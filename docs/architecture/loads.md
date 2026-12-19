@@ -34,7 +34,7 @@ para log). `GET`/`POST /driver/load` (só motorista, sem id na rota); código er
 `link_code_email` (10 em 60 min, por conta `[A CONFIRMAR]`). O primeiro vence pelas travas de linha, e
 `loads_one_active_per_driver` garante 1 carga ativa. `POST /loads/:id/cancel` devolve o preço como
 crédito (Pix devolvido por MED ou estorno: `409`, vai ao suporte). Pix devolvido antes do vínculo
-(`wasReturned`): a prévia e o vínculo respondem `invalid_code`, contam como tentativa errada e revogam
+(`wasReturned`: qualquer MED, ou estornos acima dos pagamentos a mais): a prévia e o vínculo respondem `invalid_code`, contam como tentativa errada e revogam
 o código ativo na mesma transação; o webhook que registra uma devolução também revoga o código ativo
 da carga na mesma transação. Excluir conta com crédito exige `acknowledgeBalanceLoss`
 (`409 balance_not_acknowledged`). Travas em `drizzle/0015` e `0016`.
