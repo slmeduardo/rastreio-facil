@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte      | Entrega                                                                        | Spec                                     |
+| ---------- | ------------------------------------------------------------------------------ | ---------------------------------------- |
+| 12 Suporte | Painel do suporte com login forte, registro imutável, bloqueio e link de senha | [em execução](parts/12-support-admin.md) |
 
 ## Próximo
 
