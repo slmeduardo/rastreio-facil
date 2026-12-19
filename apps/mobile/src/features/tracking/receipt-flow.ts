@@ -2,6 +2,7 @@ import { type DriverLoad, distanceMeters, RECEIPT_MAX_BYTES, RULES } from "@rast
 import { type CameraView, useCameraPermissions } from "expo-camera";
 import { File } from "expo-file-system";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { correctedNow } from "@/api/server-clock";
 import { useAuth } from "@/features/auth/auth-context";
 import { currentPosition } from "./location-updates";
 import { trackingStore } from "./tracking-store";
@@ -118,7 +119,7 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
     setProblem(null);
     try {
       const picture = await cameraRef.current?.takePictureAsync({ base64: true, quality: 0.4 });
-      const takenAt = new Date().toISOString();
+      const takenAt = new Date(correctedNow()).toISOString();
       const photoBase64 = picture?.base64;
       deleteCachedPhoto(picture?.uri);
       if (!photoBase64 || photoBase64.length > Math.ceil(RECEIPT_MAX_BYTES / 3) * 4) {
