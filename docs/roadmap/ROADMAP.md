@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                                                                      | Entrega                                                                                             | Regras |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------ |
+| [19 Página pública para excluir a conta](parts/19-web-account-deletion.md) | `/account-deletion` sem login, que leva à exclusão depois de entrar (link exigido pelo Google Play) | 3, 13  |
 
 ## Próximo
 
