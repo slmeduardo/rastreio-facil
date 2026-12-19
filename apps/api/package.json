@@ -12,7 +12,8 @@
     "test:db": "vitest run --config vitest.integration.config.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "admin:create": "pnpm --filter @rastreio/shared build && nest build && node dist/admin/admin-create.js"
+    "admin:create": "pnpm --filter @rastreio/shared build && nest build && node dist/admin/admin-create.js",
+    "deletions:replay": "pnpm --filter @rastreio/shared build && nest build && node dist/admin/replay-deletions.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.0",
