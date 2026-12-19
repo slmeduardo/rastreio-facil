@@ -17,6 +17,7 @@ import {
   loadCodes,
   loads,
   shipperCreditEntries,
+  trackingPoints,
 } from "../db/schema.js";
 import {
   createUserWithSession,
@@ -231,6 +232,30 @@ describe("closing a load (rules 6.4, 7 and 8)", () => {
     await expect(
       testApp.db.update(deliveryReceipts).set({ lat: 0 }).where(eq(deliveryReceipts.loadId, id)),
     ).rejects.toMatchObject({ cause: { constraint_name: "delivery_receipts_immutable" } });
+  });
+
+  it("keeps the points taken before the photo when the phone clock is ahead of the server", async () => {
+    const { driver, id } = await trackedLoad();
+    // The phone runs 2 minutes ahead (inside the accepted skew): its point and photo are "future".
+    const ahead = (ms: number) => new Date(Date.now() + 120_000 + ms).toISOString();
+    const sent = await call(driver.token, "POST", `/driver/loads/${id}/points`, {
+      points: [{ recordedAt: ahead(0), lat: -22.9, lng: -43.2 }],
+    });
+    expect(sent.json<{ accepted: number }>().accepted).toBe(1);
+
+    expect((await deliver(driver.token, id, receipt({ takenAt: ahead(1_000) }))).statusCode).toBe(
+      200,
+    );
+
+    const closed = await row(id);
+    // The official end stays on the server clock...
+    expect(closed?.closedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+    // ...and the point recorded before the photo is kept.
+    const kept = await testApp.db
+      .select()
+      .from(trackingPoints)
+      .where(eq(trackingPoints.loadId, id));
+    expect(kept).toHaveLength(1);
   });
 
   it("lets only the owning shipper close, and only during tracking", async () => {

@@ -147,7 +147,11 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
           sizeBytes: photo.length,
         });
         const endedAt = Math.min(Math.max(takenAt, startedAt), Math.trunc(tracked.now));
-        await this.close(tx, tracked, "receipt", endedAt, () => receipt);
+        // The official end is capped by the server clock, but the points and the photo share the
+        // phone's clock: discard only what was recorded after the photo, so a phone clock ahead of
+        // the server (within the skew already accepted) keeps the points taken before it (rule 6.4).
+        const discardAfter = Math.max(takenAt, endedAt);
+        await this.close(tx, tracked, "receipt", endedAt, () => receipt, discardAfter);
       });
     } catch (error) {
       if (stored !== null) await this.discardStored(stored);
@@ -321,6 +325,7 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
     closedBy: "receipt" | "shipper",
     endedAt: number,
     endPosition: (last: Position | undefined) => Position,
+    discardAfter: number = endedAt,
   ): Promise<void> {
     const rows = await tx
       .select({ at: trackingPoints.recordedAt, lat: trackingPoints.lat, lng: trackingPoints.lng })
@@ -336,7 +341,7 @@ export class LoadClosingService implements OnApplicationBootstrap, BeforeApplica
       points,
       endPosition: endPosition(points.at(-1)),
     });
-    await this.discardPointsAfter(tx, load.id, new Date(endedAt));
+    await this.discardPointsAfter(tx, load.id, new Date(discardAfter));
     await tx
       .update(loads)
       .set({
