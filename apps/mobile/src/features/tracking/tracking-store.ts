@@ -1,4 +1,10 @@
-import { type ReceiptRequest, receiptRequestSchema, type TrackingPoint } from "@rastreio/shared";
+import {
+  type DriverLoad,
+  driverLoadSchema,
+  type ReceiptRequest,
+  receiptRequestSchema,
+  type TrackingPoint,
+} from "@rastreio/shared";
 import * as SQLite from "expo-sqlite";
 import type { ActiveTracking, TrackingStore } from "./tracking-types";
 
@@ -19,6 +25,8 @@ const SCHEMA = `
     recorded_at TEXT PRIMARY KEY, lat REAL NOT NULL, lng REAL NOT NULL,
     accuracy REAL, mocked INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS load_snapshot (
+    id INTEGER PRIMARY KEY CHECK (id = 1), user_id TEXT NOT NULL, body TEXT NOT NULL);
   -- Unused since part 14: kept so existing databases do not need a migration.
   CREATE TABLE IF NOT EXISTS closing (load_id TEXT PRIMARY KEY, closed_at TEXT NOT NULL);
 `;
@@ -62,6 +70,33 @@ export const trackingStore: TrackingStore = {
       loadId,
       userId,
     );
+  },
+  async setLoadSnapshot(userId, load) {
+    const db = await open();
+    await db.runAsync(
+      "INSERT OR REPLACE INTO load_snapshot (id, user_id, body) VALUES (1, ?, ?)",
+      userId,
+      JSON.stringify(load),
+    );
+  },
+  async getLoadSnapshot(userId): Promise<DriverLoad | null> {
+    const db = await open();
+    const row = await db.getFirstAsync<{ user_id: string; body: string }>(
+      "SELECT user_id, body FROM load_snapshot WHERE id = 1",
+    );
+    if (row === null || row.user_id !== userId) {
+      return null;
+    }
+    try {
+      const parsed = driverLoadSchema.safeParse(JSON.parse(row.body));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  },
+  async removeLoadSnapshot() {
+    const db = await open();
+    await db.execAsync("DELETE FROM load_snapshot;");
   },
   async add(loadId, points) {
     const db = await open();
@@ -123,6 +158,8 @@ export const trackingStore: TrackingStore = {
   },
   async clear() {
     const db = await open();
-    await db.execAsync("DELETE FROM active; DELETE FROM points; DELETE FROM receipt;");
+    await db.execAsync(
+      "DELETE FROM active; DELETE FROM points; DELETE FROM receipt; DELETE FROM load_snapshot;",
+    );
   },
 };

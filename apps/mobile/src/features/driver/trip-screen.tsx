@@ -17,7 +17,7 @@ import { useReceipt } from "@/features/tracking/receipt-flow";
 import type { TrackingState } from "@/features/tracking/tracking-control";
 import { TrackingClockNotice } from "@/features/tracking/tracking-panel";
 import { trackingStore } from "@/features/tracking/tracking-store";
-import { PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
+import { OFFLINE_TRIP_TEXT, PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
 import { endTracking } from "@/features/tracking/upload-queue";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
@@ -35,6 +35,8 @@ export type TripScreenProps = {
   trackingState: TrackingState;
   onRecheck(): void;
   reload(): void;
+  /** Shown from the device snapshot because the API could not be reached. */
+  offline?: boolean;
 };
 
 type Position = { lat: number; lng: number; at: string };
@@ -56,6 +58,8 @@ export type TripScreenViewProps = {
   onRecheck(): void;
   /** "Já permiti" was pressed and the location permission is still denied. */
   recheckMessage?: string | null;
+  /** The device snapshot is on screen because the API could not be reached. */
+  offline?: boolean;
   /** Dev gallery frames only: draws the interrupt dialog inside the parent instead of a modal. */
   embeddedDialog?: boolean;
 };
@@ -77,6 +81,7 @@ export function TripScreenView({
   onStartTracking,
   onRecheck,
   recheckMessage = null,
+  offline = false,
   embeddedDialog = false,
 }: TripScreenViewProps) {
   const showTotem = trackingState === "checking" || trackingState === "on";
@@ -120,6 +125,7 @@ export function TripScreenView({
             ) : undefined
           }
         >
+          {offline ? <Notice message={OFFLINE_TRIP_TEXT} /> : null}
           {showTotem ? <TrackingClockNotice /> : null}
           {trackingState === "off" ? (
             <View style={{ gap: spacing.sm }}>
@@ -185,7 +191,13 @@ export function TripScreenView({
 }
 
 /** The tracked trip, full screen: live numbers, map, receipt and interrupting the trip. */
-export function TripScreen({ load, trackingState, onRecheck, reload }: TripScreenProps) {
+export function TripScreen({
+  load,
+  trackingState,
+  onRecheck,
+  reload,
+  offline = false,
+}: TripScreenProps) {
   useHideTabs(true);
   const { api, accountScope } = useAuth();
   const [position, setPosition] = useState<Position | null>(null);
@@ -346,6 +358,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
       onStartTracking={() => setConsenting(true)}
       onRecheck={() => void recheckPermission()}
       recheckMessage={recheckMessage}
+      offline={offline}
     />
   );
 }

@@ -4,6 +4,9 @@ import type { TrackingStore } from "./tracking-types";
 export const trackingStore: TrackingStore = {
   getActive: async () => null,
   setActive: async () => {},
+  setLoadSnapshot: async () => {},
+  getLoadSnapshot: async () => null,
+  removeLoadSnapshot: async () => {},
   add: async () => {},
   oldest: async () => [],
   count: async () => 0,

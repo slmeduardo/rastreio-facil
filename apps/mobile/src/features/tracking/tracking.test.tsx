@@ -56,12 +56,21 @@ jest.mock("./tracking-store", () => {
   let active: unknown = null;
   let points: { recordedAt: string }[] = [];
   let receipt: unknown = null;
+  let snapshot: { userId: string; load: unknown } | null = null;
   return {
     trackingStore: {
       getActive: async () => active,
       setActive: async (next: unknown) => {
         active = next;
         points = [];
+      },
+      setLoadSnapshot: async (userId: string, load: unknown) => {
+        snapshot = { userId, load };
+      },
+      getLoadSnapshot: async (userId: string) =>
+        snapshot !== null && snapshot.userId === userId ? snapshot.load : null,
+      removeLoadSnapshot: async () => {
+        snapshot = null;
       },
       add: async (_loadId: string, added: { recordedAt: string }[]) => {
         points.push(...added);
@@ -77,10 +86,12 @@ jest.mock("./tracking-store", () => {
       removeReceipt: async () => {
         receipt = null;
       },
+      count: async () => points.length,
       clear: async () => {
         receipt = null;
         active = null;
         points = [];
+        snapshot = null;
       },
     },
   };

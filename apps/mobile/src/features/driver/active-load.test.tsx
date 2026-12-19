@@ -8,6 +8,9 @@ jest.mock("@/features/tracking/tracking-store", () => ({
   trackingStore: {
     getActive: () => mockGetActive(),
     setActive: jest.fn(async () => {}),
+    setLoadSnapshot: jest.fn(async () => {}),
+    getLoadSnapshot: jest.fn(async () => null),
+    removeLoadSnapshot: jest.fn(async () => {}),
     add: jest.fn(async () => {}),
     oldest: jest.fn(async () => []),
     remove: jest.fn(async () => {}),
