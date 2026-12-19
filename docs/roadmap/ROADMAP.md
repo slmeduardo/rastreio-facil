@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                                                                            | Entrega                                                                                   | Regras |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------ |
+| [18 Restaurar backup sem trazer contas excluídas](parts/18-restore-deletions.md) | Comando que reaplica as exclusões de conta posteriores ao backup, com ensaio e sem e-mail | 12, 13 |
 
 ## Próximo
 
