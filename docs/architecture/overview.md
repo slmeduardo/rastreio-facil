@@ -13,19 +13,19 @@
  packages/shared: regras (RULES), contratos Zod e formatação, usados pelos dois lados
 ```
 
-| Camada                                | Escolha                                             | Por quê                                                                                                 |
-| ------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| App do motorista e site do embarcador | React Native, Expo SDK 58, Expo Router              | [0001](../decisions/0001-expo-for-driver-app.md), [0011](../decisions/0011-shipper-on-expo-web.md)      |
-| Rastreio e fila offline               | `expo-location`, `expo-task-manager`, `expo-sqlite` | [0020](../decisions/0020-expo-location-tracking.md), [0022](../decisions/0022-offline-first-closing.md) |
-| Canhoto                               | `expo-camera`                                       | Foto com horário e posição                                                                              |
-| API                                   | NestJS 12 com Fastify                               | [0003](../decisions/0003-nestjs-fastify-api.md)                                                         |
-| Banco                                 | PostgreSQL 17, Drizzle                              | [0004](../decisions/0004-postgres-drizzle.md), [0008](../decisions/0008-invariants-in-the-database.md)  |
-| Contratos                             | Zod 4 em `packages/shared`                          | [0005](../decisions/0005-zod-contracts-in-shared.md)                                                    |
-| Provedores externos                   | Portas com versão simulada                          | [0019](../decisions/0019-simulated-providers-behind-ports.md)                                           |
-| Testes                                | Vitest e jest-expo                                  | [testing.md](../quality/testing.md)                                                                     |
-| Monorepo                              | pnpm e Turborepo                                    | [0002](../decisions/0002-pnpm-turborepo-monorepo.md)                                                    |
-| Lint                                  | Biome, ESLint e knip                                | [0033](../decisions/0033-biome-plus-eslint.md)                                                          |
-| Builds do app                         | EAS                                                 | [0006](../decisions/0006-eas-cloud-builds.md)                                                           |
+| Camada                                | Escolha                                                             | Por quê                                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| App do motorista e site do embarcador | React Native, Expo SDK 58, Expo Router                              | [0001](../decisions/0001-expo-for-driver-app.md), [0011](../decisions/0011-shipper-on-expo-web.md)         |
+| Rastreio e fila offline               | `expo-location`, `expo-task-manager`, `expo-sqlite`                 | [0020](../decisions/0020-expo-location-tracking.md), [0022](../decisions/0022-offline-first-closing.md)    |
+| Canhoto                               | `expo-camera`                                                       | Foto com horário e posição                                                                                 |
+| API                                   | NestJS 12 com Fastify                                               | [0003](../decisions/0003-nestjs-fastify-api.md)                                                            |
+| Banco                                 | PostgreSQL 17, Drizzle                                              | [0004](../decisions/0004-postgres-drizzle.md), [0008](../decisions/0008-invariants-in-the-database.md)     |
+| Contratos                             | Zod 4 em `packages/shared`                                          | [0005](../decisions/0005-zod-contracts-in-shared.md)                                                       |
+| Provedores externos                   | Pix e endereço simulados; e-mail por SMTP e fotos por S3-compatível | [0019](../decisions/0019-simulated-providers-behind-ports.md), [0044](../decisions/0044-real-providers.md) |
+| Testes                                | Vitest e jest-expo                                                  | [testing.md](../quality/testing.md)                                                                        |
+| Monorepo                              | pnpm e Turborepo                                                    | [0002](../decisions/0002-pnpm-turborepo-monorepo.md)                                                       |
+| Lint                                  | Biome, ESLint e knip                                                | [0033](../decisions/0033-biome-plus-eslint.md)                                                             |
+| Builds do app                         | EAS                                                                 | [0006](../decisions/0006-eas-cloud-builds.md)                                                              |
 
 ## O caminho de um pedido
 
@@ -48,14 +48,14 @@ sempre permitida, e testes podem importar tudo. Mudou aqui, mude lá.
 | `common/`        | Filtro de erros, pipe do Zod, erros do banco, tarefas periódicas, semáforo                                  | nada                                                                    |
 | `config/`        | Validação do ambiente                                                                                       | nada                                                                    |
 | `db/`            | Conexão, schema e testes das invariantes                                                                    | `config`                                                                |
-| `mail/`          | Porta `Mailer`, transportes de dev e teste, link do app                                                     | `common`, `config`                                                      |
+| `mail/`          | Porta `Mailer`, transportes console, memory e SMTP, link do app                                             | `common`, `config`                                                      |
 | `payments/`      | Pix, crédito, carteira e as portas `PixProvider` e `PayoutProvider`                                         | `common`, `config`, `db`, `mail`                                        |
 | `notifications/` | Caixa de saída de e-mail, envio, prêmio liberado e limpeza ([notifications.md](notifications.md))           | `common`, `config`, `db`, `mail`                                        |
 | `auth/`          | Contas, sessões, guarda global, links de e-mail, limite de tentativas                                       | `common`, `config`, `db`, `mail`, `payments`                            |
 | `admin/`         | Painel de suporte: login com código, sessões, IP, papéis, registro e rotas do painel ([admin.md](admin.md)) | `auth`, `common`, `config`, `db`, `mail`, `loads`, `payments`, `wallet` |
 | `health/`        | Rota de saúde                                                                                               | `auth`, `db`                                                            |
 | `places/`        | Busca de endereço, porta `Geocoder`                                                                         | `auth`, `common`, `config`                                              |
-| `loads/`         | Estado da carga, rastreio, canhoto, encerramento, rotinas, porta `ReceiptStorage`                           | `auth`, `common`, `config`, `db`, `payments`                            |
+| `loads/`         | Estado da carga, rastreio, canhoto, encerramento, rotinas, porta `ReceiptStorage` (local e S3-compatível)   | `auth`, `common`, `config`, `db`, `payments`                            |
 | `wallet/`        | Rotas da carteira e do saque                                                                                | `auth`, `common`, `db`, `payments`                                      |
 | `test/`          | App de teste e fixtures                                                                                     | só testes a importam                                                    |
 

@@ -17,17 +17,16 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 ## Depois
 
-| Parte                | Entrega                                                                                                                               | Regras      | Espera você                                         |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------- | --------------------------------------------------- |
-| 08 Notificações      | Push e e-mail: motorista vinculado, rastreio iniciado, endereço alterado, carga encerrada, prêmio liberado                            | 5, 6        | —                                                   |
-| 11 Integrações reais | Pix, busca de endereço, e-mail e armazenamento do canhoto, atrás das portas que já existem                                            | 4, 5.1, 6.4 | [0044](../decisions/0044-real-providers.md)         |
-| 12 Suporte           | Painel SUPERADMIN com registro imutável de ações, e chat                                                                              | 12          | [0043](../decisions/0043-support-admin-approval.md) |
-| 13 Deploy e lojas    | [Pré-requisitos do deploy](../product/launch-checklist.md#6-pré-requisitos-do-primeiro-deploy), hospedagem, domínio, EAS e publicação | 13          | contas, domínio e revisão legal                     |
+| Parte                | Entrega                                                                                                                               | Regras      | Espera você                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------- |
+| 11 Integrações reais | Pix e busca de endereço, atrás das portas que já existem (e-mail e fotos na parte 15)                                                 | 4, 5.1, 6.4 | [0044](../decisions/0044-real-providers.md) |
+| 13 Deploy e lojas    | [Pré-requisitos do deploy](../product/launch-checklist.md#6-pré-requisitos-do-primeiro-deploy), hospedagem, domínio, EAS e publicação | 13          | contas, domínio e revisão legal             |
 
 ## Feito
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [15 E-mail e fotos reais](parts/15-real-mail-storage.md)                                                      | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [08 Notificações](parts/08-notifications.md)                                                                  | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [12 Painel de suporte](parts/12-support-admin.md)                                                             | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [09 Dinheiro e antifraude](parts/09-money-antifraud.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
@@ -46,4 +45,5 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 - **Dependências da parte 01 sem aprovação:** `react-native-reanimated`, `react-native-worklets`,
   `react-native-gesture-handler`, `expo-haptics`, um pacote de ícones e a biblioteca do MapLibre.
+- **Dependências da parte 15 sem aprovação:** `nodemailer`, `aws4fetch` e, só nos testes, `smtp-server`.
 - **Tema escuro na web:** fora do MVP pela [0030](../decisions/0030-luz-de-posto-identity.md).

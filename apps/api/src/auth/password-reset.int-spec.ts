@@ -240,9 +240,13 @@ describe("POST /auth/password-reset/request", () => {
 
   it("answers 202 when the send fails, and logs the error without the email", async () => {
     const { email } = await account();
-    vi.spyOn(testApp.app.get(Mailer), "send").mockRejectedValueOnce(
-      new Error(`smtp refused for ${email}`),
-    );
+    // Only this recipient fails: the outbox worker (part 08) may send other mail meanwhile.
+    const mailer = testApp.app.get(Mailer);
+    const send = mailer.send.bind(mailer);
+    vi.spyOn(mailer, "send").mockImplementation(async (message) => {
+      if (message.to === email) throw new Error(`smtp refused for ${email}`);
+      await send(message);
+    });
     const errorSpy = vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
 
     const res = await requestReset(email);

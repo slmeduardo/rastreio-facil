@@ -13,4 +13,9 @@ export interface MailMessage {
  */
 export abstract class Mailer {
   abstract send(message: MailMessage): Promise<void>;
+
+  /** Releases transport resources (the SMTP pool, for example); nothing to do by default. */
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
 }

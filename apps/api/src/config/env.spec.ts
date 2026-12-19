@@ -29,10 +29,12 @@ function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "c
     ADMIN_ALLOWED_IPS: ["127.0.0.1"],
     APP_URL: "https://app.test",
     MAIL_TRANSPORT: mailTransport,
+    SMTP_PORT: 465,
     PIX_PROVIDER: "fake",
     GEOCODER: "fake",
     RECEIPT_STORAGE: "local",
     RECEIPT_STORAGE_DIR: ".data/receipts",
+    S3_REGION: "auto",
     SUPPORT_EMAIL,
   };
 }
@@ -316,8 +318,8 @@ describe("MAIL_TRANSPORT", () => {
   });
 
   it("refuses an unknown transport", () => {
-    expect(() => validateEnv({ ...REQUIRED, MAIL_TRANSPORT: "smtp" })).toThrow(
-      "must be console or memory",
+    expect(() => validateEnv({ ...REQUIRED, MAIL_TRANSPORT: "sendmail" })).toThrow(
+      "must be console, memory or smtp",
     );
   });
 
@@ -508,6 +510,178 @@ describe("CPF_HASH_SECRET", () => {
   });
 });
 
+describe("real providers (AC-15.5)", () => {
+  const PRODUCTION = {
+    ...REQUIRED,
+    NODE_ENV: "production",
+    THROTTLE_KEY_SECRET: SECRET_32,
+    CPF_HASH_SECRET: SECRET_32,
+    ADMIN_ALLOWED_IPS: "203.0.113.10",
+    APP_URL: "https://app.test",
+    SUPPORT_EMAIL,
+  };
+  const SMTP = {
+    MAIL_TRANSPORT: "smtp",
+    SMTP_HOST: "smtp.example.com",
+    SMTP_PORT: "587",
+    SMTP_USER: "smtp-user",
+    SMTP_PASSWORD: "smtp-password-secret",
+    MAIL_FROM: "Rastreio Fácil <no-reply@example.com>",
+  };
+  const S3 = {
+    RECEIPT_STORAGE: "s3",
+    S3_ENDPOINT: "https://storage.example.com",
+    S3_BUCKET: "private-receipts",
+    S3_ACCESS_KEY_ID: "access-key-id",
+    S3_SECRET_ACCESS_KEY: "super-secret-access-key",
+  };
+
+  function issuesOf(raw: Record<string, string | undefined>): string[] {
+    const result = envSchema.safeParse(raw);
+    if (result.success) return [];
+    return result.error.issues.map((issue) => issue.message);
+  }
+
+  it("AC-15.5 accepts complete smtp and s3 in production, defaulting SMTP_PORT and S3_REGION", () => {
+    const result = envSchema.safeParse({ ...PRODUCTION, ...SMTP, ...S3, SMTP_PORT: undefined });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.MAIL_TRANSPORT).toBe("smtp");
+    expect(result.data?.SMTP_PORT).toBe(465);
+    expect(result.data?.RECEIPT_STORAGE).toBe("s3");
+    expect(result.data?.S3_REGION).toBe("auto");
+  });
+
+  it("AC-15.5 accepts smtp and s3 as real providers in production (only Pix and geocoder locks remain)", () => {
+    const result = envSchema.safeParse({ ...PRODUCTION, ...SMTP, ...S3 });
+    if (!result.success) throw new Error(result.error.message);
+
+    let message = "";
+    try {
+      assertDeployable(result.data, TERMS_PUBLISHED);
+    } catch (error: unknown) {
+      if (error instanceof Error) message = error.message;
+    }
+
+    expect(message).toContain("a real Pix provider is required in production");
+    expect(message).not.toContain(MAIL_PROVIDER_REQUIRED);
+    expect(message).not.toContain("a real photo storage is required in production");
+  });
+
+  it.each([
+    ["SMTP_HOST", "SMTP_HOST is required when MAIL_TRANSPORT=smtp"],
+    ["SMTP_USER", "SMTP_USER is required when MAIL_TRANSPORT=smtp"],
+    ["SMTP_PASSWORD", "SMTP_PASSWORD is required when MAIL_TRANSPORT=smtp"],
+    ["MAIL_FROM", "MAIL_FROM is required when MAIL_TRANSPORT=smtp"],
+  ])("AC-15.5 refuses smtp without %s, with the exact message and no values", (name, message) => {
+    const messages = issuesOf({ ...REQUIRED, ...SMTP, [name]: undefined });
+
+    expect(messages).toContain(message);
+    const joined = messages.join("\n");
+    expect(joined).not.toContain(SMTP.SMTP_PASSWORD);
+    expect(joined).not.toContain(SMTP.SMTP_HOST);
+    expect(joined).not.toContain(SMTP.SMTP_USER);
+    expect(joined).not.toContain(SMTP.MAIL_FROM);
+  });
+
+  it.each([
+    ["S3_ENDPOINT", "S3_ENDPOINT is required when RECEIPT_STORAGE=s3"],
+    ["S3_BUCKET", "S3_BUCKET is required when RECEIPT_STORAGE=s3"],
+    ["S3_ACCESS_KEY_ID", "S3_ACCESS_KEY_ID is required when RECEIPT_STORAGE=s3"],
+    ["S3_SECRET_ACCESS_KEY", "S3_SECRET_ACCESS_KEY is required when RECEIPT_STORAGE=s3"],
+  ])("AC-15.5 refuses s3 without %s, with the exact message and no values", (name, message) => {
+    const messages = issuesOf({ ...REQUIRED, ...S3, [name]: undefined });
+
+    expect(messages).toContain(message);
+    const joined = messages.join("\n");
+    expect(joined).not.toContain(S3.S3_ENDPOINT);
+    expect(joined).not.toContain(S3.S3_BUCKET);
+    expect(joined).not.toContain(S3.S3_ACCESS_KEY_ID);
+    expect(joined).not.toContain(S3.S3_SECRET_ACCESS_KEY);
+  });
+
+  it("AC-15.5 refuses http:// S3_ENDPOINT in production without echoing the value", () => {
+    const endpoint = "http://storage.example.com";
+    const messages = issuesOf({ ...PRODUCTION, ...SMTP, ...S3, S3_ENDPOINT: endpoint });
+
+    expect(messages).toContain("S3_ENDPOINT must use https in production");
+    expect(messages.join("\n")).not.toContain(endpoint);
+  });
+
+  it("AC-15.5 accepts an S3_BUCKET with a single dot", () => {
+    const result = envSchema.safeParse({
+      ...REQUIRED,
+      ...S3,
+      S3_BUCKET: "receipts.prod",
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it.each([
+    ["userinfo", "https://user:super-secret@storage.example.com"],
+    ["query", "https://storage.example.com?bucket=private"],
+    ["fragment", "https://storage.example.com#private"],
+  ])("AC-15.5 refuses S3_ENDPOINT with %s without echoing the value", (_label, endpoint) => {
+    const messages = issuesOf({ ...PRODUCTION, ...SMTP, ...S3, S3_ENDPOINT: endpoint });
+
+    expect(messages).toContain("S3_ENDPOINT must not have userinfo, query or fragment");
+    expect(messages.join("\n")).not.toContain(endpoint);
+  });
+
+  it.each([
+    ["a slash", "private/receipts"],
+    ["two dots", "private..receipts"],
+    ["a parent path", "../receipts"],
+  ])("AC-15.5 refuses S3_BUCKET with %s without echoing the value", (_label, bucket) => {
+    const messages = issuesOf({ ...REQUIRED, ...S3, S3_BUCKET: bucket });
+
+    expect(messages).toContain("S3_BUCKET must not contain / or ..");
+    expect(messages.join("\n")).not.toContain(bucket);
+  });
+
+  it("AC-15.5 accepts http:// S3_ENDPOINT outside production", () => {
+    const result = envSchema.safeParse({
+      ...REQUIRED,
+      ...S3,
+      S3_ENDPOINT: "http://127.0.0.1:9000",
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it.each([
+    "not-an-email",
+    "Rastreio <>",
+    "<no-reply@example.com>",
+    "Rastreio <not-an-email>",
+    "bad@exemplo.com.bré",
+    "Rastreio Fácil <no-reply@example.com>\r\nBcc: other@example.com",
+  ])("AC-15.5 refuses an invalid MAIL_FROM (%s) without echoing it", (value) => {
+    const messages = issuesOf({ ...REQUIRED, ...SMTP, MAIL_FROM: value });
+
+    expect(messages.join("\n")).toContain("MAIL_FROM must be an email address");
+    expect(messages.join("\n")).not.toContain("other@example.com");
+    if (!value.includes("\n")) expect(messages.join("\n")).not.toContain(value);
+  });
+
+  it.each(["no-reply@example.com", "Rastreio Fácil <no-reply@example.com>"])(
+    "AC-15.5 accepts MAIL_FROM %s",
+    (value) => {
+      const result = envSchema.safeParse({ ...REQUIRED, ...SMTP, MAIL_FROM: value });
+
+      expect(result.success).toBe(true);
+    },
+  );
+
+  it("AC-15.5 refuses an invalid SMTP_PORT without echoing the value", () => {
+    const messages = issuesOf({ ...REQUIRED, ...SMTP, SMTP_PORT: "70000" });
+
+    expect(messages.join("\n")).toContain("SMTP_PORT must be a port number");
+    expect(messages.join("\n")).not.toContain("70000");
+  });
+});
+
 describe("readBootEnv", () => {
   it("validates the raw strings: defaults included, CORS_ORIGINS split into an array", () => {
     const booted = readBootEnv({
@@ -525,10 +699,12 @@ describe("readBootEnv", () => {
       ADMIN_ALLOWED_IPS: [],
       APP_URL: "http://localhost:8081",
       MAIL_TRANSPORT: "console",
+      SMTP_PORT: 465,
       PIX_PROVIDER: "fake",
       GEOCODER: "fake",
       RECEIPT_STORAGE: "local",
       RECEIPT_STORAGE_DIR: ".data/receipts",
+      S3_REGION: "auto",
     });
   });
 

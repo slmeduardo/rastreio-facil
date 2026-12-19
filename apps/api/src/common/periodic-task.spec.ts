@@ -46,6 +46,24 @@ describe("PeriodicTask", () => {
     expect(task).toHaveBeenCalledTimes(1);
   });
 
+  it("AC-08.2 start without awaitFirstRun resolves while the first run is still pending", async () => {
+    let finish: () => void = () => {};
+    const task = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { periodic } = setup(task);
+
+    await expect(periodic.start({ awaitFirstRun: false })).resolves.toBeUndefined();
+    expect(task).toHaveBeenCalledTimes(1);
+
+    const stop = periodic.stop();
+    finish();
+    await stop;
+  });
+
   it("logs a failing run without its message and runs the next cycle", async () => {
     const task = vi
       .fn(() => Promise.resolve())

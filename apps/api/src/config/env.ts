@@ -26,7 +26,9 @@ const ADMIN_ALLOWED_IPS_FORMAT = "must be a comma-separated list of IPs and CIDR
 const ADMIN_ALLOWED_IPS_REQUIRED =
   "required and non-empty in production (comma-separated IPs or CIDRs)";
 const MAIL_TRANSPORT_REQUIRED = "required: use `console` on a local machine (see .env.example)";
-const MAIL_TRANSPORT_UNKNOWN = "must be console or memory (see .env.example)";
+const MAIL_TRANSPORT_UNKNOWN = "must be console, memory or smtp (see .env.example)";
+const MAIL_FROM_INVALID = 'MAIL_FROM must be an email address or "Name <email>"';
+const SMTP_PORT_INVALID = "SMTP_PORT must be a port number between 1 and 65535";
 const PIX_PROVIDER_REQUIRED = "required: use `fake` on a local machine (see .env.example)";
 const PIX_PROVIDER_UNKNOWN = "must be fake (see .env.example)";
 const GEOCODER_REQUIRED = "required: use `fake` on a local machine (see .env.example)";
@@ -35,7 +37,11 @@ const REAL_GEOCODER_REQUIRED = "a real address search is required in production 
 export const FAKE_GEOCODER_REQUIRES_LOCAL_DEV =
   "GEOCODER=fake requires NODE_ENV=development or test, set explicitly, and a local DATABASE_URL";
 const RECEIPT_STORAGE_REQUIRED = "required: use `local` on a local machine (see .env.example)";
-const RECEIPT_STORAGE_UNKNOWN = "must be local (see .env.example)";
+const RECEIPT_STORAGE_UNKNOWN = "must be local or s3 (see .env.example)";
+const S3_ENDPOINT_INVALID = "S3_ENDPOINT must be an http:// or https:// URL";
+const S3_ENDPOINT_DISALLOWED_PARTS = "S3_ENDPOINT must not have userinfo, query or fragment";
+const S3_BUCKET_INVALID = "S3_BUCKET must not contain / or ..";
+const S3_ENDPOINT_HTTPS_PRODUCTION = "S3_ENDPOINT must use https in production";
 const REAL_RECEIPT_STORAGE_REQUIRED =
   "a real photo storage is required in production (RECEIPT_STORAGE)";
 export const LOCAL_STORAGE_REQUIRES_LOCAL_DEV =
@@ -52,9 +58,29 @@ export const DEFAULT_APP_URL = "http://localhost:8081";
 
 /**
  * Mail transports for a local machine and the tests only: `assertDeployable` refuses them in
- * production. The plan of the real provider adds its value to `MAIL_TRANSPORT`.
+ * production. `smtp` (part 15) is the real transport.
  */
 export const DEV_MAIL_TRANSPORTS = ["console", "memory"] as const;
+
+export const MAIL_TRANSPORT_NAMES = ["console", "memory", "smtp"] as const;
+export const RECEIPT_STORAGE_NAMES = ["local", "s3"] as const;
+
+/** `Name <addr@domain>` or a bare address, validated as an email; never echoes the value. */
+function isValidMailFrom(value: string): boolean {
+  const trimmed = value.trim();
+  const angled = /^(.*?)\s*<([^<>]+)>$/.exec(trimmed);
+  if (angled !== null) {
+    const name = (angled[1] ?? "").trim();
+    const address = angled[2] ?? "";
+    if (name.length === 0 || /[\r\n<>]/.test(name)) return false;
+    return emailSchema.safeParse(address).success;
+  }
+  return emailSchema.safeParse(trimmed).success;
+}
+
+function isMissing(value: string | undefined): boolean {
+  return value === undefined || value.trim() === "";
+}
 
 /** Every accepted `PIX_PROVIDER`; the database check `pix_charges_provider_valid` lists the same. */
 export const PIX_PROVIDER_NAMES = ["fake"] as const;
@@ -259,10 +285,23 @@ export const envSchema = z
      * No default (decision 10 of plan 0005): `console` writes valid password reset links to the log,
      * so only whoever chose it explicitly gets it.
      */
-    MAIL_TRANSPORT: z.enum(DEV_MAIL_TRANSPORTS, {
+    MAIL_TRANSPORT: z.enum(MAIL_TRANSPORT_NAMES, {
       error: (issue) =>
         issue.input === undefined ? MAIL_TRANSPORT_REQUIRED : MAIL_TRANSPORT_UNKNOWN,
     }),
+    /** Required with `MAIL_TRANSPORT=smtp`; never echoed in error messages. */
+    SMTP_HOST: z.string().optional(),
+    /** 465 uses direct TLS; any other port requires STARTTLS. */
+    SMTP_PORT: z.coerce
+      .number({ error: SMTP_PORT_INVALID })
+      .int({ error: SMTP_PORT_INVALID })
+      .min(1, { error: SMTP_PORT_INVALID })
+      .max(65535, { error: SMTP_PORT_INVALID })
+      .default(465),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASSWORD: z.string().optional(),
+    /** `Name <address@domain>` or only the address, validated as an email. */
+    MAIL_FROM: z.string().optional(),
     /** No default: whoever gets the simulated provider chose it explicitly. */
     PIX_PROVIDER: z.enum(PIX_PROVIDER_NAMES, {
       error: (issue) => (issue.input === undefined ? PIX_PROVIDER_REQUIRED : PIX_PROVIDER_UNKNOWN),
@@ -271,13 +310,48 @@ export const envSchema = z
     GEOCODER: z.enum(["fake"], {
       error: (issue) => (issue.input === undefined ? GEOCODER_REQUIRED : GEOCODER_UNKNOWN),
     }),
-    /** No default; `local` writes the receipt photos to this machine's disk. */
-    RECEIPT_STORAGE: z.enum(["local"], {
+    /** No default; `local` writes the receipt photos to this machine's disk, `s3` to a bucket. */
+    RECEIPT_STORAGE: z.enum(RECEIPT_STORAGE_NAMES, {
       error: (issue) =>
         issue.input === undefined ? RECEIPT_STORAGE_REQUIRED : RECEIPT_STORAGE_UNKNOWN,
     }),
     /** Folder of the `local` storage, relative to where the API runs. */
     RECEIPT_STORAGE_DIR: z.string().min(1).default(".data/receipts"),
+    /** Path-style S3-compatible endpoint; required with `RECEIPT_STORAGE=s3`, https in production. */
+    S3_ENDPOINT: z
+      .url({ message: S3_ENDPOINT_INVALID })
+      .refine(
+        (value) => {
+          const protocol = URL.parse(value)?.protocol;
+          return protocol === "http:" || protocol === "https:";
+        },
+        { message: S3_ENDPOINT_INVALID },
+      )
+      .refine(
+        (value) => {
+          const url = URL.parse(value);
+          if (url === null) return false;
+          const authority = value.slice(url.protocol.length + 2).split(/[/?#]/, 1)[0] ?? "";
+          return (
+            url.username === "" &&
+            url.password === "" &&
+            !authority.includes("@") &&
+            !value.includes("?") &&
+            !value.includes("#")
+          );
+        },
+        { message: S3_ENDPOINT_DISALLOWED_PARTS },
+      )
+      .optional(),
+    S3_REGION: z.string().trim().min(1, { message: "S3_REGION must not be empty" }).default("auto"),
+    S3_BUCKET: z
+      .string()
+      .refine((value) => !value.includes("/") && !value.includes(".."), {
+        message: S3_BUCKET_INVALID,
+      })
+      .optional(),
+    S3_ACCESS_KEY_ID: z.string().optional(),
+    S3_SECRET_ACCESS_KEY: z.string().optional(),
     /**
      * Monitored support address, quoted in the account deletion email (decision 6 of plan 0008).
      * Same rules as a signup email (ASCII, lowercase). Optional outside production; required by
@@ -311,6 +385,59 @@ export const envSchema = z
         code: "custom",
         path: ["ADMIN_ALLOWED_IPS"],
         message: ADMIN_ALLOWED_IPS_REQUIRED,
+      });
+    }
+    if (env.MAIL_TRANSPORT === "smtp") {
+      const required = [
+        ["SMTP_HOST", env.SMTP_HOST],
+        ["SMTP_USER", env.SMTP_USER],
+        ["SMTP_PASSWORD", env.SMTP_PASSWORD],
+        ["MAIL_FROM", env.MAIL_FROM],
+      ] as const;
+      for (const [name, value] of required) {
+        if (isMissing(value)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [name],
+            message: `${name} is required when MAIL_TRANSPORT=smtp`,
+          });
+        }
+      }
+      if (
+        !isMissing(env.MAIL_FROM) &&
+        env.MAIL_FROM !== undefined &&
+        !isValidMailFrom(env.MAIL_FROM)
+      ) {
+        ctx.addIssue({ code: "custom", path: ["MAIL_FROM"], message: MAIL_FROM_INVALID });
+      }
+    }
+    if (env.RECEIPT_STORAGE === "s3") {
+      const required = [
+        ["S3_ENDPOINT", env.S3_ENDPOINT],
+        ["S3_BUCKET", env.S3_BUCKET],
+        ["S3_ACCESS_KEY_ID", env.S3_ACCESS_KEY_ID],
+        ["S3_SECRET_ACCESS_KEY", env.S3_SECRET_ACCESS_KEY],
+      ] as const;
+      for (const [name, value] of required) {
+        if (isMissing(value)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [name],
+            message: `${name} is required when RECEIPT_STORAGE=s3`,
+          });
+        }
+      }
+    }
+    if (
+      env.NODE_ENV === "production" &&
+      env.RECEIPT_STORAGE === "s3" &&
+      !isMissing(env.S3_ENDPOINT) &&
+      URL.parse(env.S3_ENDPOINT ?? "")?.protocol !== "https:"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["S3_ENDPOINT"],
+        message: S3_ENDPOINT_HTTPS_PRODUCTION,
       });
     }
     if (env.NODE_ENV === "production") {
@@ -361,10 +488,11 @@ export function validateEnv(config: Record<string, unknown>): Env {
  * - production needs a monitored support address (`SUPPORT_EMAIL`): whoever had the account deleted
  *   by someone else writes to it (decision 6 of plan 0008);
  * - production needs a real mail provider: `console` writes tokens to the log and `memory` sends
- *   nothing (decision 10 of plan 0005);
+ *   nothing (decision 10 of plan 0005); `smtp` sends over TLS;
  * - production needs a real Pix provider: a simulated one marks loads as paid without money;
  * - production needs a real address search: the fake one is a fixed catalog;
- * - production needs a real photo storage: the local one is a folder of this machine.
+ * - production needs a real photo storage: the local one is a folder of this machine; `s3` is
+ *   accepted (https `S3_ENDPOINT` is checked by the schema).
  * Every violated lock goes into the same message.
  * `termsVersion` is a parameter only so tests can cover each lock on its own.
  */
