@@ -93,6 +93,8 @@ function defaultMessage(code: ApiErrorCode): string {
       return "Sua sessão terminou. Entre de novo.";
     case "forbidden":
       return "Esta ação não está disponível para o seu tipo de conta.";
+    case "admin_forbidden":
+      return "Seu papel não permite esta ação.";
     case "too_many_attempts":
       return "Muitas tentativas. Tente de novo {wait}.";
     case "invalid_token":

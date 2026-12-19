@@ -84,6 +84,8 @@ export async function assertDefaultInjectIpUnused(db: Database): Promise<void> {
     "reset_request_ip",
     "reset_confirm_ip",
     "verify_confirm_ip",
+    "admin_login_ip",
+    "admin_verify_ip",
   ] as const;
   const keyHashes = scopes.map((scope) =>
     throttleKeyHash(TEST_THROTTLE_KEY_SECRET, scope, { email: "", ip: DEFAULT_INJECT_IP }),

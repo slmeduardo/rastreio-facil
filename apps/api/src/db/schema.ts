@@ -37,7 +37,8 @@ import {
  * in drizzle/0031_pay_on_arrival.sql; the receipt photo retention guard in
  * drizzle/0033_receipt_retention.sql; the reserve fund and cash reconciliation guards in
  * drizzle/0034_money_antifraud.sql; the ban and fraud flag guards in
- * drizzle/0035_bans_and_fraud_flags.sql.
+ * drizzle/0035_bans_and_fraud_flags.sql; the support panel audit guard in
+ * drizzle/0037_support_admin.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -192,6 +193,9 @@ const THROTTLE_SCOPES = [
   "tracking_points_email",
   "wallet_password_email",
   "export_account_email",
+  "admin_login_ip",
+  "admin_login_email",
+  "admin_verify_ip",
 ] as const;
 
 /**
@@ -253,6 +257,119 @@ export const emailTokens = pgTable(
     uniqueIndex("email_tokens_token_hash_unique").on(t.tokenHash),
     index("email_tokens_user_purpose_idx").on(t.userId, t.purpose),
     index("email_tokens_expires_idx").on(t.expiresAt),
+  ],
+);
+
+/** Support panel roles (part 12). Same list as ADMIN_ROLES in @rastreio/shared. */
+const ADMIN_ROLES = ["superadmin", "support"] as const;
+
+/**
+ * Support panel accounts (part 12; rule 12). Separate from `users`; created only by the server
+ * command `admin:create`, never through the site.
+ */
+export const admins = pgTable(
+  "admins",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** Always lowercase (`admins_email_lowercase`), so the plain unique index is case-insensitive. */
+    email: text().notNull(),
+    passwordHash: text().notNull(),
+    role: text({ enum: ADMIN_ROLES }).notNull(),
+    createdAt: createdAt(),
+    /** Disabled admins cannot sign in or keep a session; the row stays for the audit FK. */
+    disabledAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    check("admins_role_valid", sql`${t.role} in ${ADMIN_ROLES}`.inlineParams()),
+    check("admins_email_lowercase", sql`${t.email} = lower(${t.email})`),
+    uniqueIndex("admins_email_unique").on(t.email),
+  ],
+);
+
+/**
+ * One-time sign-in challenges (part 12): the first step (`POST /admin/login`) always creates a row,
+ * with `admin_id` null when the email is unknown, the password is wrong or the admin is disabled,
+ * so the response shape and timing do not reveal which admins exist. Only `sha256(code)` is stored;
+ * the 6-digit code is emailed only for a valid password. 10 min TTL, at most 5 attempts, one use.
+ */
+export const adminLoginCodes = pgTable(
+  "admin_login_codes",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    adminId: uuid().references(() => admins.id),
+    /** Lowercase hex `sha256(code)`. */
+    codeHash: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+    attempts: integer().notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("admin_login_codes_code_hash_format", sql`${t.codeHash} ~ '^[0-9a-f]{64}$'`),
+    check("admin_login_codes_expires_after_created", sql`${t.expiresAt} > ${t.createdAt}`),
+    check("admin_login_codes_attempts_valid", sql`${t.attempts} between 0 and 5`),
+    index("admin_login_codes_admin_idx").on(t.adminId),
+    index("admin_login_codes_expires_idx").on(t.expiresAt),
+  ],
+);
+
+/**
+ * Support panel sessions (part 12; ADR 0012): opaque token in the `x-admin-session` header, stored
+ * only as `sha256(token)`. Deadlines use the database clock: 30 min idle (`last_seen_at`) and 8 h
+ * absolute (`expires_at = created_at + 8 h`).
+ */
+export const adminSessions = pgTable(
+  "admin_sessions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    adminId: uuid()
+      .notNull()
+      .references(() => admins.id),
+    /** Lowercase hex `sha256(token)`. */
+    tokenHash: text().notNull(),
+    createdAt: createdAt(),
+    lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    ip: text().notNull(),
+  },
+  (t) => [
+    check("admin_sessions_token_hash_format", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check("admin_sessions_expires_after_created", sql`${t.expiresAt} > ${t.createdAt}`),
+    uniqueIndex("admin_sessions_token_hash_unique").on(t.tokenHash),
+    index("admin_sessions_admin_idx").on(t.adminId),
+  ],
+);
+
+/**
+ * Append-only audit log of the support panel (part 12; rule 12): who, when, from which IP, what was
+ * done, to which target, the reason (required on mutating actions) and the before/after snapshots.
+ * Triggers (`admin_actions_append_only`, `admin_actions_no_truncate` in
+ * drizzle/0037_support_admin.sql) refuse UPDATE, DELETE and TRUNCATE.
+ */
+export const adminActions = pgTable(
+  "admin_actions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    adminId: uuid()
+      .notNull()
+      .references(() => admins.id),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    ip: text().notNull(),
+    action: text().notNull(),
+    targetType: text(),
+    targetId: text(),
+    reason: text(),
+    before: jsonb(),
+    after: jsonb(),
+  },
+  (t) => [
+    check("admin_actions_action_length", sql`char_length(${t.action}) between 1 and 100`),
+    check(
+      "admin_actions_reason_length",
+      sql`${t.reason} is null or char_length(${t.reason}) between 1 and 500`,
+    ),
+    index("admin_actions_at_idx").on(t.at.desc()),
+    index("admin_actions_admin_idx").on(t.adminId),
   ],
 );
 

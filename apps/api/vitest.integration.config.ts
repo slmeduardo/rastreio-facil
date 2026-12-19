@@ -33,6 +33,8 @@ export default defineConfig({
       CORS_ORIGINS: "http://localhost:8081",
       // Quoted in the account deletion email (plan 0008); synthetic, like every test value.
       SUPPORT_EMAIL: "suporte@example.com",
+      // Support panel allowlist (part 12): loopback and the 2001:db8::/32 range of `uniqueIp`.
+      ADMIN_ALLOWED_IPS: "127.0.0.1, ::1, 2001:db8::/32",
     },
   },
 });

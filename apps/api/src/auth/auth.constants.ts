@@ -72,6 +72,10 @@ export const THROTTLE_RULES = {
   wallet_password_email: { kind: "email", limit: 5, windowMinutes: 60 },
   // Account data export (rule 13): 5 downloads per hour per account.
   export_account_email: { kind: "email", limit: 5, windowMinutes: 60 },
+  // Support panel sign-in (part 12; rule 12): password and code attempts by IP and by email.
+  admin_login_ip: { kind: "ip", limit: 30, windowMinutes: 15 },
+  admin_login_email: { kind: "email", limit: 10, windowMinutes: 15 },
+  admin_verify_ip: { kind: "ip", limit: 30, windowMinutes: 15 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;

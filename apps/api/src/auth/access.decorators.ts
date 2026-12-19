@@ -8,6 +8,11 @@ import type { UserRole } from "@rastreio/shared";
 export const PUBLIC_KEY = "access:public";
 export const ANY_ROLE_KEY = "access:any-role";
 export const ROLES_KEY = "access:roles";
+/** Marks a controller of the support panel: the user SessionGuard skips it (its own guards run). */
+export const ADMIN_ROUTE_KEY = "access:admin-route";
+
+/** Support panel controller: authenticated by the admin guards, never by the user session. */
+export const AdminRoute = () => SetMetadata(ADMIN_ROUTE_KEY, true);
 
 /** No session needed. */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);

@@ -90,6 +90,11 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
   público de quem testou>)`, e não com a do IP do proxy.
 - [ ] `THROTTLE_KEY_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -base64 32`), guardado
       como segredo do provedor, nunca no repositório.
+- [ ] `ADMIN_ALLOWED_IPS` com os IPs/CIDRs de onde o painel de suporte pode ser acessado (obrigatório e
+      não vazio em produção; fora da lista, toda rota `/admin` responde `404`; vazio fora de produção só
+      aceita loopback). O primeiro `superadmin` é criado no servidor com
+      `pnpm --filter @rastreio/api admin:create --email … --role superadmin`, digitando a senha pela
+      entrada padrão ([admin.md](../architecture/admin.md#criar-um-admin)).
 - [ ] `CPF_HASH_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -base64 32`), guardado como
       segredo do provedor, nunca no repositório; nunca girar sem recalcular os hashes de `banned_cpfs`.
 - [ ] **Log do Postgres sem dado pessoal:** `log_error_verbosity = terse` (tira o

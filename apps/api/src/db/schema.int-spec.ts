@@ -1474,6 +1474,9 @@ describe("auth_throttles", () => {
         "tracking_points_email",
         "wallet_password_email",
         "export_account_email",
+        "admin_login_ip",
+        "admin_login_email",
+        "admin_verify_ip",
         "login",
       ]) {
         const values = throttle({ scope });

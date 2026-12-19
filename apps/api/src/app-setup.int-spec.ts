@@ -63,7 +63,7 @@ describe("CORS with CORS_ORIGINS listed", () => {
     expect(res.headers["access-control-allow-origin"]).toBe(ALLOWED_ORIGIN);
     expect(headerText(res.headers.vary)).toContain("Origin");
     expect(headerText(res.headers["access-control-allow-headers"])).toBe(
-      "Authorization, Content-Type",
+      "Authorization, Content-Type, x-admin-session",
     );
     expect(res.headers["access-control-max-age"]).toBe("600");
     expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
