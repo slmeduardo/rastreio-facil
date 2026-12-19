@@ -55,14 +55,28 @@ pré-requisito do deploy ([checklist](../product/launch-checklist.md#6-pré-requ
 ## Expiração do Pix
 
 **Expiração:** a cada 60 s, 5 min de carência após o prazo `[A CONFIRMAR]`; devolve o crédito usado.
-O banco só deixa expirar carga ainda não paga (`drizzle/0011_loads_expiry_guard.sql`).
+O banco só deixa expirar carga ainda não paga (`drizzle/0011_loads_expiry_guard.sql`). Cada cobrança
+expira numa transação própria; o `UPDATE` só pega cobrança ainda aberta, então duas instâncias não
+expiram nem pagam duas vezes. Cobrança que nunca chegou ao provedor (`creating`) expira direto. Cada
+cobrança `pending` vencida é consultada antes (`getCharge`), fora de transação, no máximo 50 por
+rodada, das mais antigas. Pago com `paidAt` até o prazo mais a carência: o pagamento é aplicado como
+o webhook faria e a carga vira `paid` com código. Pago depois (ou sem `paidAt`): a cobrança expira e o
+pagamento fica como `late`, com aviso ao suporte, na mesma transação. Falha do provedor deixa a
+cobrança `pending` para a próxima rodada (log `Pix expiry waits for the provider`); passadas 24 h do
+prazo, ela expira e o suporte recebe `Pix for support: txid=<txid> expired_without_provider_answer`.
+Uma cobrança que dá erro é logada (`Pix expiry failed: txid=…`) e a rodada segue. A primeira rodada
+não segura a subida da API. Devoluções achadas na consulta também são registradas, como no webhook.
 
 ## Webhook
 
 **Webhook** (0022): `POST /webhooks/pix`, sem sessão, autenticado pela assinatura
 `X-Pix-Signature: t=<unix>,v1=<hex>` (HMAC-SHA256 de `<t>.<corpo cru>`, tolerância de 5 min). Só essa
 rota guarda o corpo cru, com limite de 64 KB. É só um aviso: estado e valor vêm de `getCharge`.
-Idempotente por `pix_webhook_events` (apagados após 30 dias `[A CONFIRMAR]`).
+Idempotente por `pix_webhook_events` (apagados após 30 dias `[A CONFIRMAR]`). Um pagamento com
+`paidAt` depois do prazo mais a carência numa cobrança ainda `pending` expira a cobrança e fica como
+`late`. Quando a devolução registrada tira o Pix da própria carga (`wasReturned`: qualquer MED, ou
+estornos acima dos pagamentos a mais, `duplicate`, `late` ou de valor errado), revoga na mesma
+transação o código ativo; devolver só uma duplicata não mexe no código. O aviso ao suporte continua.
 
 ## Registros do dinheiro
 

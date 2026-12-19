@@ -13,13 +13,15 @@ import { type ApiError, type CreateLoadRequest, type LoadQuote, RULES } from "@r
 import { and, count, eq, isNull, lte, sql } from "drizzle-orm";
 import { BATCH_SIZE, drainInBatches } from "../common/drain-in-batches.js";
 import { PeriodicTask } from "../common/periodic-task.js";
+import { describeError } from "../common/safe-exception.filter.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { loadCodes, loads, pixChargeReversals, pixCharges, users } from "../db/schema.js";
-import { PixChargesService } from "../payments/pix-charges.service.js";
+import { PIX_EXPIRY_GRACE_MINUTES, PixChargesService } from "../payments/pix-charges.service.js";
 import { PixProviderRejectedError, PixProviderUnavailableError } from "../payments/pix-errors.js";
 import {
   type PixChargeState,
   PixProvider,
+  type PixReversal,
   type PixWebhookRequest,
 } from "../payments/pix-provider.js";
 import { type PixPaymentDisposition, PixRecordsService } from "../payments/pix-records.service.js";
@@ -32,6 +34,17 @@ import { markLoadPaid, markLoadPaymentExpired } from "./load-state.js";
 export const MAX_LOADS_AWAITING_PAYMENT = 3;
 const EXPIRY_EVERY_MS = 60 * 1000;
 const EXPIRY_BATCH = 100;
+const MAX_PROVIDER_CHECKS = 50;
+
+/**
+ * Whether a payment counts as made in time: by the provider's time, up to the deadline plus the
+ * expiry grace (the provider may accept a Pix a few seconds after our deadline). With no provider
+ * time, `withoutPaidAt` decides (the webhook trusts it, the expiry run does not).
+ */
+function paidInTime(expiresAt: Date, paidAt: Date | null, withoutPaidAt: boolean): boolean {
+  if (paidAt === null) return withoutPaidAt;
+  return paidAt.getTime() <= expiresAt.getTime() + PIX_EXPIRY_GRACE_MINUTES * 60_000;
+}
 
 /** `503 pix_unavailable`: no Pix was issued, and the load of this submission was undone. */
 export class PixUnavailableException extends HttpException {
@@ -84,7 +97,8 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    await this.expiry.start();
+    // The first run may wait on the provider (up to 50 checks), so the API does not wait for it.
+    await this.expiry.start({ awaitFirstRun: false });
   }
 
   async beforeApplicationShutdown(): Promise<void> {
@@ -171,11 +185,7 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
       if (!(await this.records.claimEvent(tx, event.eventId))) return [];
       const charge = await this.charges.lock(tx, chargeId);
       const lines = state.status === "paid" ? await this.receive(tx, charge, state) : [];
-      for (const reversal of await this.records.addReversals(tx, chargeId, state.reversals)) {
-        lines.push(
-          `reversal_${reversal.reason} endToEndId=${reversal.endToEndId} cents=${reversal.amountCents}`,
-        );
-      }
+      lines.push(...(await this.recordReversals(tx, charge, state.reversals)));
       return lines;
     });
     // After the commit, with nothing from the payload but ids and amounts.
@@ -184,16 +194,129 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
     }
   }
 
-  /** Ends every charge past its deadline, one short transaction per batch. No network calls. */
+  /**
+   * Ends every due charge, one short transaction per charge and no network call inside one. Charges
+   * never sent to the provider expire at once. Each `pending` charge is asked about first, outside
+   * any transaction, at most 50 per run (oldest first): a payment within the deadline and grace is
+   * applied as the webhook would, a later one is recorded as late; a provider failure leaves the
+   * charge for the next run until 24 h after the deadline. A charge that fails is logged and the run
+   * goes on.
+   */
   async expireUnpaid(): Promise<void> {
-    let expired: number;
-    do {
-      expired = await this.database.db.transaction(async (tx) => {
-        const loadIds = await this.charges.expireDue(tx, EXPIRY_BATCH);
-        for (const loadId of loadIds) await this.expireLoad(tx, loadId);
-        return loadIds.length;
+    const failed = new Set<string>();
+    for (;;) {
+      const due = await this.charges.dueCharges(EXPIRY_BATCH, {
+        atProvider: false,
+        excludeIds: [...failed],
       });
-    } while (expired > 0);
+      if (due.length === 0) break;
+      for (const charge of due) {
+        if (!(await this.expiryStep(charge.id, () => this.expireCharge(charge.id)))) {
+          failed.add(charge.id);
+        }
+      }
+    }
+    const asked = await this.charges.dueCharges(MAX_PROVIDER_CHECKS, { atProvider: true });
+    for (const charge of asked) {
+      await this.expiryStep(charge.id, () => this.expirePendingCharge(charge));
+    }
+  }
+
+  /** Runs one charge's step; an error is logged with the txid only. False when it threw. */
+  private async expiryStep(chargeId: string, step: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await step();
+      return true;
+    } catch (error) {
+      this.logger.error(`Pix expiry failed: txid=${pixTxid(chargeId)} ${describeError(error)}`);
+      return false;
+    }
+  }
+
+  private async expirePendingCharge(charge: {
+    id: string;
+    providerChargeId: string | null;
+    overdue24h: boolean;
+  }): Promise<void> {
+    if (charge.providerChargeId === null) {
+      await this.expireCharge(charge.id);
+      return;
+    }
+    let state: PixChargeState | null;
+    try {
+      state = await this.provider.getCharge(charge.providerChargeId);
+    } catch (error) {
+      if (!charge.overdue24h) {
+        this.logger.warn(
+          `Pix expiry waits for the provider: txid=${pixTxid(charge.id)} ${describeError(error)}`,
+        );
+        return;
+      }
+      if (await this.expireCharge(charge.id)) {
+        this.logger.warn(
+          `Pix for support: txid=${pixTxid(charge.id)} expired_without_provider_answer`,
+        );
+      }
+      return;
+    }
+    if (state?.status === "paid") {
+      await this.applyProviderPayment(charge.id, state);
+      return;
+    }
+    await this.expireCharge(charge.id);
+  }
+
+  /**
+   * Applies a provider-confirmed payment under the charge lock, as the webhook does: within the
+   * deadline it pays the load, later (or with no provider time) it is recorded as late. A charge
+   * another run already expired still gets the payment recorded.
+   */
+  private async applyProviderPayment(chargeId: string, state: PixChargeState): Promise<void> {
+    const forSupport = await this.database.db.transaction(async (tx) => {
+      const charge = await this.charges.lock(tx, chargeId);
+      const lines = await this.receive(tx, charge, state, false);
+      lines.push(...(await this.recordReversals(tx, charge, state.reversals)));
+      // An amount mismatch records the payment for support but does not pay the load.
+      const loadId = await this.charges.expire(tx, chargeId);
+      if (loadId) await this.expireLoad(tx, loadId);
+      return lines;
+    });
+    for (const line of forSupport) {
+      this.logger.warn(`Pix for support: txid=${pixTxid(chargeId)} ${line}`);
+    }
+  }
+
+  /** Expires one charge and its load in a single transaction. False if it was no longer open. */
+  private async expireCharge(chargeId: string): Promise<boolean> {
+    return this.database.db.transaction(async (tx) => {
+      const loadId = await this.charges.expire(tx, chargeId);
+      if (!loadId) return false;
+      await this.expireLoad(tx, loadId);
+      return true;
+    });
+  }
+
+  /** Records new reversals; when the load's Pix went back, revokes its active code in the same transaction. */
+  private async recordReversals(
+    tx: DbExecutor,
+    charge: { id: string; loadId: string },
+    reversals: PixReversal[],
+  ): Promise<string[]> {
+    if (reversals.length === 0) return [];
+    const lines: string[] = [];
+    for (const reversal of await this.records.addReversals(tx, charge.id, reversals)) {
+      lines.push(
+        `reversal_${reversal.reason} endToEndId=${reversal.endToEndId} cents=${reversal.amountCents}`,
+      );
+    }
+    // Giving back a duplicate or late payment leaves the load's own Pix in place.
+    if (await this.records.wasReturned(tx, charge.loadId)) {
+      await tx
+        .update(loadCodes)
+        .set({ status: "revoked" })
+        .where(and(eq(loadCodes.loadId, charge.loadId), eq(loadCodes.status, "active")));
+    }
+    return lines;
   }
 
   /**
@@ -224,6 +347,8 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
         .where(and(eq(loads.id, loadId), codeRanOut))
         .for("update");
       if (!load) return false;
+      // The charge lock comes before the code, in the webhook's order (no deadlock).
+      const returned = await this.records.wasReturned(tx, loadId);
       await tx
         .update(loadCodes)
         .set({ status: "expired" })
@@ -234,7 +359,7 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
             lte(loadCodes.expiresAt, sql`now()`),
           ),
         );
-      if (await this.records.wasReturned(tx, loadId)) return true;
+      if (returned) return true;
       await tx
         .update(loads)
         .set({ status: "closed", outcome: "code_expired", closedAt: sql`now()` })
@@ -349,10 +474,21 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
    */
   private async receive(
     tx: DbExecutor,
-    charge: Awaited<ReturnType<PixChargesService["lock"]>>,
+    locked: Awaited<ReturnType<PixChargesService["lock"]>>,
     state: PixChargeState,
+    inTimeWithoutPaidAt = true,
   ): Promise<string[]> {
     if (state.endToEndIds.length === 0) throw new Error("paid charge with no payment");
+    let charge = locked;
+    if (
+      charge.status === "pending" &&
+      !paidInTime(charge.expiresAt, state.paidAt, inTimeWithoutPaidAt)
+    ) {
+      // Paid after the deadline and grace: the charge expires first, so the payment is late.
+      const loadId = await this.charges.expire(tx, charge.id);
+      if (loadId) await this.expireLoad(tx, loadId);
+      charge = { ...charge, status: "expired" };
+    }
     const matches = state.totalCents === charge.totalCents;
     const applies = charge.status === "pending" && matches;
     if (applies) {

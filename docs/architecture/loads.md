@@ -33,15 +33,18 @@ do catálogo a até 1 km, senão "Ponto no mapa (lat, lng)". As duas seguem sem 
 para log). `GET`/`POST /driver/load` (só motorista, sem id na rota); código errado conta em
 `link_code_email` (10 em 60 min, por conta `[A CONFIRMAR]`). O primeiro vence pelas travas de linha, e
 `loads_one_active_per_driver` garante 1 carga ativa. `POST /loads/:id/cancel` devolve o preço como
-crédito (Pix devolvido por MED ou estorno: `409`, vai ao suporte). Excluir conta com crédito exige
-`acknowledgeBalanceLoss` (`409 balance_not_acknowledged`). Travas em `drizzle/0015` e `0016`.
+crédito (Pix devolvido por MED ou estorno: `409`, vai ao suporte). Pix devolvido antes do vínculo
+(`wasReturned`: qualquer MED, ou estornos acima dos pagamentos a mais): a prévia e o vínculo respondem `invalid_code`, contam como tentativa errada e revogam
+o código ativo na mesma transação; o webhook que registra uma devolução também revoga o código ativo
+da carga na mesma transação. Excluir conta com crédito exige `acknowledgeBalanceLoss`
+(`409 balance_not_acknowledged`). Travas em `drizzle/0015` e `0016`.
 
 ## Prévia, interrupção e resultado do motorista
 
 **Prévia, interrupção e resultado** (parte 05, [0053](../decisions/0053-driver-interrupts-trip.md)):
-`POST /driver/load/preview` mostra coleta, entrega, distância em linha reta e prêmio sem vincular; usa
-o mesmo limite `link_code_email` do vínculo e a mesma resposta para código inexistente ou usado. O
-código vai no corpo, nunca na URL. `POST /driver/loads/:id/interrupt` (só o motorista da carga, só em
+`POST /driver/load/preview` mostra coleta, entrega, distância em linha reta, prêmio e o nome da carga
+(`name`, ou `null`) sem vincular; usa o mesmo limite `link_code_email` do vínculo e a mesma resposta
+para código inexistente, usado ou devolvido. O código vai no corpo, nunca na URL. `POST /driver/loads/:id/interrupt` (só o motorista da carga, só em
 `tracking`, `409 not_tracking` fora disso, repetir não muda nada) encerra na hora como entrega não
 comprovada, com `loads.interrupted_at`. A troca de motorista grava `load_codes.revoked_at` e
 `revoked_by`. `lastResult` junta cargas encerradas e códigos revogados, e o fim mais novo vence:
@@ -105,7 +108,8 @@ rotina conclui na primeira volta a carga que a regra antiga deixou pendente, no 
 
 ## Rotinas
 
-**Rotinas** (0031, `PeriodicTask`, em lotes, com trava de linha para mais de uma instância): código
+**Rotinas** (0031, `PeriodicTask`, em lotes, com trava de linha para mais de uma instância): cobrança
+vencida consulta o provedor antes de expirar (ver [payments.md](payments.md#expiração-do-pix)); código
 sem uso vira `code_expired` + crédito (60 s; Pix devolvido: só o código expira e vai ao suporte);
 sem canhoto nem confirmação em 96 h de rastreio vira `unproven_delivery` só depois de mais 96 h de
 janela de envio `[A CONFIRMAR]` (5 min): canhoto fotografado

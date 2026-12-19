@@ -56,6 +56,8 @@ export class FakePixProvider extends PixProvider {
   private balanceOffsetsQueue: number[] = [];
   private balanceReadsCount = 0;
   private balanceFailurePending = false;
+  /** Tests only: how many upcoming `getCharge()` calls fail. */
+  private getChargeFailures = 0;
 
   constructor(options: {
     nodeEnv: Env["NODE_ENV"];
@@ -130,6 +132,10 @@ export class FakePixProvider extends PixProvider {
   }
 
   async getCharge(providerChargeId: string): Promise<PixChargeState | null> {
+    if (this.getChargeFailures > 0) {
+      this.getChargeFailures -= 1;
+      throw new PixProviderUnavailableError();
+    }
     const charge = this.byProviderId(providerChargeId);
     if (!charge) return null;
     const paid = charge.endToEndIds.length > 0;
@@ -146,10 +152,10 @@ export class FakePixProvider extends PixProvider {
    * Simulates money arriving, even on a cancelled or expired charge (a late payment) or a paid one
    * (a duplicate). Returns the signed notice, or undefined for an unknown charge.
    */
-  pay(providerChargeId: string): PixWebhookRequest | undefined {
+  pay(providerChargeId: string, paidAt?: Date): PixWebhookRequest | undefined {
     const charge = this.byProviderId(providerChargeId);
     if (!charge) return undefined;
-    charge.paidAt ??= new Date();
+    charge.paidAt ??= paidAt ?? new Date();
     charge.endToEndIds.push(fakeEndToEndId("E"));
     return this.notice(providerChargeId);
   }
@@ -240,6 +246,11 @@ export class FakePixProvider extends PixProvider {
   /** Tests only: makes the next `createCharge` fail. */
   failNextCreate(failure: "unavailable" | "rejected"): void {
     this.nextFailure = failure;
+  }
+
+  /** Tests only: the next `times` calls to `getCharge` fail as a provider outage (0 clears). */
+  failGetCharge(times = 1): void {
+    this.getChargeFailures = times;
   }
 
   /** Tests only. */
