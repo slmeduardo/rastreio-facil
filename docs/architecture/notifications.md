@@ -53,6 +53,12 @@ O `schema.int-spec.ts` cobre essas travas.
   NOTHING` pela chave única (uma vez por carga e motorista).
 - **Limpeza (24 h):** apaga linhas `sent` e `failed` com mais de 30 dias (`created_at`).
 
+O `Mailer` usado pela fila é o de `MAIL_TRANSPORT`. Em produção, `smtp` (parte 15): o `SmtpMailer`
+fala TLS (porta 465 direto ou STARTTLS nas demais), verifica o certificado, tem conexão de até
+10 s, resposta de até 20 s e pool de até 2 conexões reaproveitadas. O limite de 20 s da fila
+continua valendo por cima; falha de SMTP vira tentativa falha e log só com `describeError`, nunca
+destinatário, assunto ou texto.
+
 ## Textos e preferência
 
 `notification-texts.ts` concentra os assuntos exatos da spec e o corpo em texto simples, pt-BR, com o

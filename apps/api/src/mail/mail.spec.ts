@@ -6,6 +6,7 @@ import { createMailer } from "./mail.module.js";
 import { Mailer, type MailMessage } from "./mailer.js";
 import { MemoryMailer } from "./memory.mailer.js";
 import { sendInBackground } from "./send-in-background.js";
+import { SmtpMailer } from "./smtp.mailer.js";
 
 const TOKEN = "t".repeat(43);
 const LINK = `http://localhost:8081/reset-password#token=${TOKEN}`;
@@ -95,11 +96,36 @@ describe("createMailer", () => {
   it("creates a ConsoleMailer for console", () => {
     vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
 
-    expect(createMailer("console")).toBeInstanceOf(ConsoleMailer);
+    expect(createMailer({ MAIL_TRANSPORT: "console" })).toBeInstanceOf(ConsoleMailer);
   });
 
   it("creates a MemoryMailer for memory", () => {
-    expect(createMailer("memory")).toBeInstanceOf(MemoryMailer);
+    expect(createMailer({ MAIL_TRANSPORT: "memory" })).toBeInstanceOf(MemoryMailer);
+  });
+
+  it("creates an SmtpMailer for smtp with the configured values", async () => {
+    const mailer = createMailer({
+      MAIL_TRANSPORT: "smtp",
+      SMTP_HOST: "smtp.example.com",
+      SMTP_PORT: 587,
+      SMTP_USER: "user",
+      SMTP_PASSWORD: "password",
+      MAIL_FROM: "Rastreio Fácil <no-reply@example.com>",
+    });
+
+    expect(mailer).toBeInstanceOf(SmtpMailer);
+    await expect(mailer.close()).resolves.toBeUndefined();
+  });
+
+  it("refuses smtp without one of its required variables", () => {
+    expect(() =>
+      createMailer({
+        MAIL_TRANSPORT: "smtp",
+        SMTP_HOST: "smtp.example.com",
+        SMTP_USER: "user",
+        SMTP_PASSWORD: "password",
+      }),
+    ).toThrow("MAIL_FROM is required when MAIL_TRANSPORT=smtp");
   });
 });
 

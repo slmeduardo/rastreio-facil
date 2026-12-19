@@ -56,12 +56,19 @@ publicado nos termos de uso"); o `assertDeployable` recusa produção sem ele.
 **E-mail (`mail/`):** `Mailer` é uma classe abstrata (token de injeção do Nest), escolhida por
 `MAIL_TRANSPORT`, **sem valor padrão** (sem ele a API não sobe): `console` (`ConsoleMailer`, loga a
 mensagem com o destinatário mascarado e avisa no boot) só em máquina local; `memory`
-(`MemoryMailer`, grava de forma síncrona) nos testes. Produção recusa os dois no
-`assertDeployable`, até o plano do provedor real. Os e-mails de segurança (senha, verificação,
-exclusão e painel) passam por `sendInBackground` (`mail/send-in-background.ts`): não são aguardados,
-e uma rejeição ou um `throw` síncrono vira um `logger.error` com o contexto (`"password reset mail
-failed"`, `"email verification mail failed"`, `"account deletion mail failed"`) e só o
-`describeError`, nunca um `500`. Os avisos de carga (parte 08) saem pela caixa de saída
+(`MemoryMailer`, grava de forma síncrona) nos testes; `smtp` (`SmtpMailer`, nodemailer) é o
+transporte real da parte 15. `assertDeployable` recusa `console` e `memory` em produção, que só
+aceita `smtp`. Com `smtp`, são obrigatórios `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` e `MAIL_FROM`
+(`SMTP_PORT` padrão 465); `MAIL_FROM` aceita `Nome <endereco@dominio>` ou só o endereço, validado
+como e-mail. A porta 465 usa TLS direto e qualquer outra exige STARTTLS (`requireTLS`), com o
+certificado sempre conferido. A conexão tem até 10 s, a resposta até 20 s, o pool reúne no máximo
+2 conexões reaproveitadas (fechado no desligamento da API) e o texto é sempre puro, sem HTML. O
+`SmtpMailer` não loga nada: o erro não carrega destinatário, assunto nem texto na mensagem. Os
+e-mails de segurança (senha, verificação, exclusão e painel) passam por `sendInBackground`
+(`mail/send-in-background.ts`): não são aguardados, e uma rejeição ou um `throw` síncrono vira um
+`logger.error` com o contexto (`"password reset mail failed"`, `"email verification mail failed"`,
+`"account deletion mail failed"`) e só o `describeError`, nunca um `500` — um destinatário recusado
+pelo servidor SMTP não aparece no log. Os avisos de carga (parte 08) saem pela caixa de saída
 `notification_outbox`, cujo worker aguarda o `Mailer` para marcar envio ou retry
 ([notifications.md](notifications.md)).
 

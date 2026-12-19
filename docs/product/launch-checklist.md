@@ -11,7 +11,8 @@ completa do deploy está em [Pré-requisitos do primeiro deploy](#6-pré-requisi
 - [ ] Decisões com status `proposta` em [decisions/](../decisions/README.md) e itens `[A CONFIRMAR]` de
       `packages/shared/src/rules.ts`, como o bloqueio de saque por 24 h após trocar chave ou senha.
 - [ ] Provedor de busca de endereço (custo, qualidade no Brasil, permissão de guardar coordenadas).
-- [ ] Provedor de e-mail, armazenamento privado das fotos de canhoto e hospedagem.
+- [ ] Provedor de e-mail e armazenamento das fotos de canhoto (o código já fala SMTP e S3-compatível;
+      falta escolher o fornecedor e criar a conta) e hospedagem.
 - [ ] Uso dos mapas do OpenStreetMap em produção (política de uso dos tiles) ou outro provedor.
 - [ ] Citar o OpenFreeMap (blocos do mapa no app do motorista) no texto de privacidade: o serviço vê o IP e a região olhada.
 
@@ -31,10 +32,16 @@ completa do deploy está em [Pré-requisitos do primeiro deploy](#6-pré-requisi
 
 ## 3. Deploy
 
-- [ ] Todos os itens da [seção 6](#6-pré-requisitos-do-primeiro-deploy): provedores reais de Pix,
-      endereço e e-mail; HTTPS com HSTS; variáveis e segredos; log do Postgres sem dado pessoal; papel
-      do banco separado; CSP do site; `SUPPORT_EMAIL`; backups com restauração testada.
-- [ ] Armazenamento real das fotos (hoje só a pasta local, recusada em produção).
+- [ ] Todos os itens da [seção 6](#6-pré-requisitos-do-primeiro-deploy): provedores reais de Pix e
+      endereço; e-mail e fotos configurados pelo dono; HTTPS com HSTS; variáveis e segredos; log do
+      Postgres sem dado pessoal; papel do banco separado; CSP do site; `SUPPORT_EMAIL`; backups com
+      restauração testada.
+- [ ] E-mail real: escolher o provedor, criar o domínio de envio com SPF, DKIM e DMARC, conferir a
+      retenção das mensagens no provedor (regra 13) e preencher `MAIL_TRANSPORT=smtp`, `SMTP_HOST`,
+      `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` e `MAIL_FROM`.
+- [ ] Fotos reais: escolher o armazenamento compatível com S3, criar um balde privado com acesso
+      público bloqueado e preencher `RECEIPT_STORAGE=s3`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`,
+      `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`.
 - [ ] Publicar os termos e trocar `CURRENT_TERMS_VERSION` (a API não sobe em produção com `"draft"`).
 - [ ] Publicar a política de privacidade numa URL `https://` pública (as lojas pedem o link).
 
@@ -75,9 +82,14 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       exclusão de conta.
 - [ ] **Busca de endereço real** escolhida e integrada (0023): `GEOCODER` com o valor real (a API recusa
       o simulado em produção) e a chave só no servidor.
-- [ ] **Provedor de e-mail real** escolhido e integrado (plano próprio): `MAIL_TRANSPORT` com o valor
-      real (a API recusa `console` e `memory` em produção), domínio de envio com SPF, DKIM e DMARC, e
-      retenção das mensagens no provedor conferida (regra 13).
+- [ ] **E-mail real** configurado (dono): provedor escolhido, domínio de envio com SPF, DKIM e
+      DMARC, retenção das mensagens no provedor conferida (regra 13) e `MAIL_TRANSPORT=smtp` com
+      `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` e `MAIL_FROM` (a API usa TLS e recusa
+      `console` e `memory` em produção).
+- [ ] **Armazenamento real das fotos** configurado (dono): provedor compatível com S3 escolhido,
+      balde privado com acesso público bloqueado e `RECEIPT_STORAGE=s3` com `S3_ENDPOINT`
+      (`https://`), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY` (a API
+      recusa `local` em produção).
 - [ ] `APP_URL` com a origem `https://` do site (a API recusa outra coisa em produção); o link de nova
       senha aberto por um celular real chega à tela certa.
 - [ ] **HTTPS com HSTS** (regra 12: dados "criptografados em trânsito"). Os headers de segurança

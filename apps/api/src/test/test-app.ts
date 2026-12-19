@@ -6,6 +6,7 @@ import { AppModule } from "../app.module.js";
 import { APP_OPTIONS, configureApp, createFastifyAdapter, readBootEnv } from "../app-setup.js";
 import type { Env } from "../config/env.js";
 import { type Database, DatabaseService } from "../db/database.service.js";
+import { Mailer } from "../mail/mailer.js";
 import { FakePixProvider } from "../payments/fake-pix-provider.js";
 import { PixProvider } from "../payments/pix-provider.js";
 
@@ -29,12 +30,18 @@ export interface TestAppOptions {
    * ConfigService is set in memory; process.env is restored right away and never leaks between files.
    */
   env?: Partial<Env>;
+  /** Overrides the `Mailer` provider (for example a `SmtpMailer` trusting a test certificate). */
+  mailer?: Mailer;
 }
 
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   // Same path as main.ts: readBootEnv + createFastifyAdapter + APP_OPTIONS + configureApp.
   const env = { ...readBootEnv(process.env), ...options.env };
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const moduleBuilder = Test.createTestingModule({ imports: [AppModule] });
+  const moduleRef = await (options.mailer
+    ? moduleBuilder.overrideProvider(Mailer).useValue(options.mailer)
+    : moduleBuilder
+  ).compile();
   if (options.env) {
     const config = moduleRef.get(ConfigService, { strict: false });
     const previous = new Map<string, string | undefined>();
