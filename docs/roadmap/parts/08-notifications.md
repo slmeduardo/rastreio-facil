@@ -1,6 +1,6 @@
 # 08 — Notificações por e-mail
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/notifications`
 - **Regras:** 5 e 6 de [business-rules.md](../../product/business-rules.md)
 
@@ -131,4 +131,15 @@ docs/architecture/overview.md, CHANGELOG.md alterar
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+| Decisão                                                                               | Por quê                                                                                              |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| A chave do aviso de motorista vinculado inclui o número de trocas                     | Sem isso, o segundo motorista depois de uma troca não avisava o embarcador                           |
+| Novo aviso `load_cancelled` ao motorista vinculado quando o embarcador cancela        | Revisão: o motorista podia ir até a coleta de uma carga cancelada                                    |
+| Uma transação por e-mail, com limite de 20 s por envio e até 200 por rodada           | Revisão: uma falha no meio de um lote reenviava o que já tinha saído; um envio travado parava a fila |
+| Aviso de endereço corrigido não sai se o motorista já foi liberado                    | Revisão: o aviso podia chegar a quem não tem mais a carga                                            |
+| Sem cidade legível, o e-mail diz "Sua carga"; o nome da carga vai limpo e entre aspas | Nunca mandar endereço completo ou coordenadas; o nome é texto livre do embarcador                    |
+| Destinatário pulado (desligou, excluído, bloqueado) vira `failed` sem tentativa       | Distingue de um envio que falhou depois das tentativas                                               |
+| "Baixar meus dados" inclui a opção de avisos                                          | É dado da própria conta                                                                              |
+| A API espera a primeira rodada de envios ao subir (risco aceito)                      | Só pesa com muitos e-mails acumulados; revisitar com o provedor real (parte 11)                      |
