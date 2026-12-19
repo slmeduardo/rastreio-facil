@@ -34,6 +34,7 @@ jest.mock("@/features/tracking/tracking-store", () => ({
 
 jest.mock("@/features/tracking/location-updates", () => ({
   requestLocationPermission: jest.fn(async () => true),
+  requestForegroundLocationPermission: jest.fn(async () => true),
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),

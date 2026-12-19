@@ -85,6 +85,7 @@ export function TripScreenView({
   embeddedDialog = false,
 }: TripScreenViewProps) {
   const showTotem = trackingState === "checking" || trackingState === "on";
+  const canSendReceipt = trackingState !== "checking";
   const distanceToDropoff = position === null ? null : distanceMeters(position, load.dropoff);
 
   return (
@@ -152,7 +153,7 @@ export function TripScreenView({
               </View>
             </>
           ) : null}
-          {trackingState === "on" ? (
+          {canSendReceipt ? (
             <ReceiptCamera flow={receipt} distanceToDropoff={distanceToDropoff} />
           ) : null}
           {hasReceipt || receipt.queuedAt !== null || receipt.busy ? null : (
@@ -317,7 +318,7 @@ export function TripScreen({
     }
   }
 
-  if (receipt.cameraOpen && trackingState === "on") {
+  if (receipt.cameraOpen && trackingState !== "checking") {
     return (
       <ReceiptCamera
         flow={receipt}

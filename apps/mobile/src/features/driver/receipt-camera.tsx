@@ -244,7 +244,7 @@ function CameraScreen({ flow }: { flow: ReceiptFlow }) {
           busy={busy}
           onPress={() => void takePhoto()}
         />
-        <Button label="Cancelar" variant="secondary" disabled={busy} onPress={closeCamera} />
+        <Button label="Cancelar" variant="secondary" onPress={closeCamera} />
       </View>
     </View>
   );

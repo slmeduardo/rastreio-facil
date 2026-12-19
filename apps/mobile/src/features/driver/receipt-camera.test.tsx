@@ -44,14 +44,19 @@ jest.mock("expo-camera", () => {
   };
 });
 
-const mockCurrentPosition = jest.fn(async () => ({ lat: -23.9, lng: -46.3, isMocked: false }));
+const mockCurrentPosition = jest.fn(async (_signal?: AbortSignal) => ({
+  lat: -23.9,
+  lng: -46.3,
+  isMocked: false,
+}));
 
 jest.mock("@/features/tracking/location-updates", () => ({
   requestLocationPermission: jest.fn(async () => true),
+  requestForegroundLocationPermission: jest.fn(async () => true),
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),
-  currentPosition: () => mockCurrentPosition(),
+  currentPosition: (signal?: AbortSignal) => mockCurrentPosition(signal),
 }));
 
 let mockStoredReceipt: ReceiptRequest | null = null;

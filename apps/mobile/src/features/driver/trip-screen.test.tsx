@@ -1,12 +1,38 @@
 import type { DriverActiveLoad, Wallet } from "@rastreio/shared";
 import { fireEvent, screen } from "expo-router/testing-library";
+import type { Ref } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
 import * as updates from "@/features/tracking/location-updates";
 import { syncTracking } from "@/features/tracking/tracking-control";
 import { trackingStore } from "@/features/tracking/tracking-store";
 import { createTestStore, DRIVER_SESSION, flush, renderWithAuth } from "@/test/render-with-auth";
 
+const mockTakePictureAsync = jest.fn(async (_options?: unknown) => ({
+  base64: "/9j/",
+  uri: "file:///cache/photo.jpg",
+}));
+
+jest.mock("expo-camera", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  const { View: NativeView } = jest.requireActual<typeof import("react-native")>("react-native");
+  const MockCameraView = React.forwardRef(function MockCameraView(
+    props: { style?: StyleProp<ViewStyle> },
+    ref: Ref<{ takePictureAsync(options: unknown): Promise<unknown> }>,
+  ) {
+    React.useImperativeHandle(ref, () => ({
+      takePictureAsync: (options: unknown) => mockTakePictureAsync(options),
+    }));
+    return React.createElement(NativeView, { testID: "camera-preview", style: props.style });
+  });
+  return {
+    CameraView: MockCameraView,
+    useCameraPermissions: () => [{ granted: true }, jest.fn(async () => ({ granted: true }))],
+  };
+});
+
 jest.mock("@/features/tracking/location-updates", () => ({
   requestLocationPermission: jest.fn(async () => true),
+  requestForegroundLocationPermission: jest.fn(async () => true),
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),
@@ -159,7 +185,7 @@ describe("AC-05.6 — Viagem em tela cheia", () => {
       screen.getByText("Para continuar esta carga, ligue o rastreio de novo."),
     ).toBeOnTheScreen();
     expect(screen.queryAllByText(/Rastreio ligado/)).toHaveLength(0);
-    expect(screen.queryByText("Fotografar canhoto")).toBeNull();
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole("button", { name: "Ligar rastreio" }));
     await flush();
@@ -186,6 +212,35 @@ describe("AC-05.6 — Viagem em tela cheia", () => {
     await flush();
 
     expect(screen.getByText("A localização ainda não está permitida.")).toBeOnTheScreen();
+  });
+});
+
+describe("AC-23.3 — Canhoto sem 'o tempo todo'", () => {
+  it.each(["blocked", "off"] as const)(
+    "AC-23.3 shows the receipt button when tracking is %s for lack of the background permission",
+    async (state) => {
+      jest.mocked(syncTracking).mockResolvedValueOnce(state);
+      await openTracking();
+      await flush();
+
+      expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+    },
+  );
+
+  it("AC-23.3 the receipt photo asks only the while-in-use location permission", async () => {
+    jest.mocked(syncTracking).mockResolvedValueOnce("blocked");
+    await openTracking();
+    await flush();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Fotografar canhoto" }));
+    await flush();
+    expect(screen.getByText("Enquadre o canhoto inteiro")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Tirar foto e enviar" }));
+    await flush();
+    await flush();
+
+    expect(updates.requestForegroundLocationPermission).toHaveBeenCalledTimes(1);
+    expect(updates.requestLocationPermission).not.toHaveBeenCalled();
   });
 });
 

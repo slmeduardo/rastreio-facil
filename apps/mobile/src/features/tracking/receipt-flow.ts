@@ -4,7 +4,7 @@ import { File } from "expo-file-system";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { correctedNow } from "@/api/server-clock";
 import { useAuth } from "@/features/auth/auth-context";
-import { currentPosition } from "./location-updates";
+import { currentPosition, requestForegroundLocationPermission } from "./location-updates";
 import { trackingStore } from "./tracking-store";
 import { uploadPending } from "./upload-queue";
 
@@ -48,6 +48,8 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
   const [opening, setOpening] = useState(false);
   const [problem, setProblem] = useState<ReceiptProblem | null>(null);
   const [stillQueued, setStillQueued] = useState(false);
+  const attemptRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -64,11 +66,14 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
     };
   }, []);
 
+  // Cancelar and the hardware back always work, even while the photo waits for the GPS.
   const closeCamera = useCallback(() => {
-    if (!busy) {
-      setCameraOpen(false);
-    }
-  }, [busy]);
+    attemptRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setCameraOpen(false);
+    setBusy(false);
+  }, []);
 
   async function send(): Promise<void> {
     const scope = accountScope();
@@ -115,10 +120,16 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
     if (busy) {
       return;
     }
+    const attempt = ++attemptRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setProblem(null);
     try {
       const picture = await cameraRef.current?.takePictureAsync({ base64: true, quality: 0.4 });
+      if (attemptRef.current !== attempt) {
+        return;
+      }
       const takenAt = new Date(correctedNow()).toISOString();
       const photoBase64 = picture?.base64;
       deleteCachedPhoto(picture?.uri);
@@ -129,10 +140,22 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
       }
       let position: { lat: number; lng: number; isMocked: boolean };
       try {
-        position = await currentPosition();
+        if (!(await requestForegroundLocationPermission())) {
+          if (attemptRef.current === attempt) {
+            setCameraOpen(false);
+            setProblem("gps");
+          }
+          return;
+        }
+        position = await currentPosition(controller.signal);
       } catch {
-        setCameraOpen(false);
-        setProblem("gps");
+        if (attemptRef.current === attempt) {
+          setCameraOpen(false);
+          setProblem("gps");
+        }
+        return;
+      }
+      if (attemptRef.current !== attempt) {
         return;
       }
       if (distanceMeters(position, load.dropoff) > RULES.RECEIPT_MAX_DISTANCE_METERS) {
@@ -141,15 +164,23 @@ export function useReceipt(load: DriverLoad, onSent: () => void): ReceiptFlow {
         return;
       }
       await trackingStore.setReceipt(load.id, { ...position, takenAt, photoBase64 });
+      if (attemptRef.current !== attempt) {
+        return;
+      }
       setQueuedAt(takenAt);
       setCameraOpen(false);
       await send();
     } catch {
-      // Never log: the error may carry a position or a file path.
-      setCameraOpen(false);
-      setProblem("failed");
+      if (attemptRef.current === attempt) {
+        // Never log: the error may carry a position or a file path.
+        setCameraOpen(false);
+        setProblem("failed");
+      }
     } finally {
-      setBusy(false);
+      if (attemptRef.current === attempt) {
+        abortRef.current = null;
+        setBusy(false);
+      }
     }
   }
 
