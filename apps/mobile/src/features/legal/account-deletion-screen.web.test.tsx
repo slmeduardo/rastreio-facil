@@ -169,8 +169,15 @@ describe("AccountDeletionScreen on the web (part 19)", () => {
     expect(text()).toContain('Use "Esqueci a senha"');
     expect(text()).not.toContain(SIGNED_IN_LABEL);
 
+    expect(headingWithText("O que é apagado")?.getAttribute("aria-level")).toBe("2");
+    expect(headingWithText("O que fica")?.getAttribute("aria-level")).toBe("2");
+
     const link = linkWithText(SIGNED_OUT_LABEL);
     expect(link.getAttribute("href")).toBe("/login?next=delete-account");
+    // LinkButton keeps the button look on the web (a style function was dropped by Link asChild).
+    expect(getComputedStyle(link).backgroundColor).not.toMatch(
+      /^(|transparent|rgba\(0, 0, 0, 0\))$/,
+    );
     await click(link);
     await waitForPath("/login");
     expect(window.location.search).toBe("?next=delete-account");

@@ -21,7 +21,7 @@ const KEPT_TITLE = "O que fica";
 function Section({ title, paragraphs }: { title: string; paragraphs: readonly string[] }) {
   return (
     <View style={{ gap: spacing.xs }}>
-      <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
+      <Text accessibilityRole="header" aria-level={2} style={[type.title, { color: colors.label }]}>
         {title}
       </Text>
       {paragraphs.map((text) => (
