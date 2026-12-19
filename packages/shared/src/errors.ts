@@ -49,6 +49,7 @@ export const API_ERROR_CODES = [
   "admin_forbidden",
   "already_banned",
   "account_unavailable",
+  "cpf_has_withdrawals",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

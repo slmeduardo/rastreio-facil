@@ -21,6 +21,7 @@ jest.mock("@/api/admin-api", () => ({
   loadReceipt: jest.fn(),
   revealField: jest.fn(),
   banUser: jest.fn(),
+  releaseCpf: jest.fn(),
   unbanDevice: jest.fn(),
   passwordReset: jest.fn(),
   fraudFlags: jest.fn(),
@@ -248,6 +249,28 @@ describe("AC-12.8 — Site do painel de suporte", () => {
     });
   });
 
+  it("AC-22.5 busca a conta pelo e-mail e chama a API no POST", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.searchUsers).mockResolvedValue({ ok: true, data: { users: [] } });
+    await openAdmin("/admin");
+    await waitFor(() => (text().includes("Buscar conta") ? true : null), "the account search");
+
+    await typeInto(fieldByLabel("Buscar conta"), "maria@example.com");
+    await click(buttonByText(document, "Buscar"));
+
+    await waitFor(
+      () => (jest.mocked(adminApi.searchUsers).mock.calls.length > 0 ? true : null),
+      "the search request",
+    );
+    expect(adminApi.searchUsers).toHaveBeenCalledWith(
+      expect.anything(),
+      ADMIN_TOKEN,
+      "maria@example.com",
+    );
+    expect(window.location.href).not.toContain("maria");
+    expect(window.location.href).not.toContain("example.com");
+  });
+
   it("AC-12.8 superadmin vê o botão Bloquear conta", async () => {
     window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
     await openAdmin(`/admin/users/${USER_ID}`);
@@ -318,6 +341,63 @@ describe("AC-12.8 — Site do painel de suporte", () => {
     });
     await waitFor(() => (text().includes("Conta bloqueada") ? true : null), "the ban confirmation");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe("AC-22.3 — Liberar CPF no painel", () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.mocked(adminApi.getUser).mockResolvedValue({ ok: true, data: userDetail() });
+  });
+
+  it("AC-22.3 superadmin vê o botão Liberar CPF e a ação pede motivo", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.releaseCpf).mockResolvedValue({ ok: true, data: undefined });
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("ed***@gm***.com") ? true : null), "the user detail");
+    expect(text()).toContain("***.456.789-**");
+
+    await click(buttonByText(document, "Liberar CPF"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the release CPF dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No release CPF dialog");
+    }
+    expect(dialog.getAttribute("aria-label")).toBe("Liberar CPF");
+
+    await click(buttonByText(dialog, "Liberar CPF"));
+    await waitFor(() => (text().includes("Digite o motivo.") ? true : null), "the reason error");
+    expect(adminApi.releaseCpf).not.toHaveBeenCalled();
+
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "CPF cadastrado por outra pessoa");
+    await click(buttonByText(dialog, "Liberar CPF"));
+    await waitFor(
+      () => (jest.mocked(adminApi.releaseCpf).mock.calls.length > 0 ? true : null),
+      "the release CPF request",
+    );
+    expect(adminApi.releaseCpf).toHaveBeenCalledWith(expect.anything(), ADMIN_TOKEN, USER_ID, {
+      reason: "CPF cadastrado por outra pessoa",
+    });
+    await waitFor(() => (text().includes("CPF liberado") ? true : null), "the confirmation");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(text()).not.toContain("***.456.789-**");
+    const button = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (element) => (element.textContent ?? "").trim() === "Liberar CPF",
+    );
+    expect(button).toBeUndefined();
+  });
+
+  it("AC-22.3 support não vê o botão Liberar CPF", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("ed***@gm***.com") ? true : null), "the user detail");
+    const button = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (element) => (element.textContent ?? "").trim() === "Liberar CPF",
+    );
+    expect(button).toBeUndefined();
   });
 });
 

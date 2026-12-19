@@ -26,14 +26,14 @@ import {
   type AdminRevealResponse,
   type AdminUnbanDeviceResponse,
   type AdminUserDetailResponse,
-  type AdminUserSearchQuery,
+  type AdminUserSearchRequest,
   type AdminUserSearchResponse,
   type ApiError,
   adminDeviceShortIdSchema,
   adminFraudFlagsQuerySchema,
   adminReasonRequestSchema,
   adminRevealRequestSchema,
-  adminUserSearchQuerySchema,
+  adminUserSearchRequestSchema,
 } from "@rastreio/shared";
 import { AdminRoute } from "../auth/access.decorators.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
@@ -63,15 +63,16 @@ const reasonPipe = new ZodValidationPipe(adminReasonRequestSchema);
 export class AdminPanelController {
   constructor(private readonly panel: AdminPanelService) {}
 
-  /** Search accounts by exact email or id; masked, newest first, logged, max 20. */
-  @Get("users")
+  /** Search accounts by exact email or id in the body (never the URL); masked, logged, max 20. */
+  @Post("users/search")
+  @HttpCode(200)
   @Header("Cache-Control", "no-store")
   searchUsers(
     @CurrentAdmin() admin: AdminContext,
     @Ip() ip: string,
-    @Query(new ZodValidationPipe(adminUserSearchQuerySchema)) query: AdminUserSearchQuery,
+    @Body(new ZodValidationPipe(adminUserSearchRequestSchema)) body: AdminUserSearchRequest,
   ): Promise<AdminUserSearchResponse> {
-    return this.panel.searchUsers(admin.admin.id, ip, query.query);
+    return this.panel.searchUsers(admin.admin.id, ip, body.query);
   }
 
   /** Account, loads, money, masked payout data, fraud flags and ban info; logs view_user. */
@@ -147,6 +148,20 @@ export class AdminPanelController {
     @Body(reasonPipe) body: AdminReasonRequest,
   ): Promise<AdminBanResponse> {
     return this.panel.ban(admin.admin.id, ip, id, body.reason);
+  }
+
+  /** Releases the CPF and Pix key of a driver with no withdrawals, superadmin only; logs release_cpf. */
+  @AdminRoles("superadmin")
+  @Post("users/:id/release-cpf")
+  @HttpCode(204)
+  @Header("Cache-Control", "no-store")
+  releaseCpf(
+    @CurrentAdmin() admin: AdminContext,
+    @Ip() ip: string,
+    @Param("id", adminUuidPipe) id: string,
+    @Body(reasonPipe) body: AdminReasonRequest,
+  ): Promise<void> {
+    return this.panel.releaseCpf(admin.admin.id, ip, id, body.reason);
   }
 
   /** Lifts one device ban of an account with a reason, superadmin only; logs unban_device. */

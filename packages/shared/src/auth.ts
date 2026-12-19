@@ -152,7 +152,14 @@ export type AuthResponse = z.infer<typeof authResponseSchema>;
 export const meResponseSchema = z.object({ user: authUserSchema });
 export type MeResponse = z.infer<typeof meResponseSchema>;
 
-const exportedLoadSchema = z.strictObject({
+const exportedAddressEditSchema = z.strictObject({
+  field: z.enum(["pickup", "dropoff"]),
+  from: loadPlaceSchema,
+  to: loadPlaceSchema,
+  at: z.string(),
+});
+
+const exportedFullLoadSchema = z.strictObject({
   id: z.uuid(),
   name: z.string().nullable(),
   status: z.string(),
@@ -164,14 +171,7 @@ const exportedLoadSchema = z.strictObject({
   trackingStartedAt: z.string().nullable(),
   closedAt: z.string().nullable(),
   closedBy: z.string().nullable(),
-  addressEdits: z.array(
-    z.strictObject({
-      field: z.enum(["pickup", "dropoff"]),
-      from: loadPlaceSchema,
-      to: loadPlaceSchema,
-      at: z.string(),
-    }),
-  ),
+  addressEdits: z.array(exportedAddressEditSchema),
   receipt: z
     .strictObject({
       takenAt: z.string(),
@@ -191,6 +191,15 @@ const exportedLoadSchema = z.strictObject({
     )
     .optional(),
 });
+
+/** A load the driver was released from: only the id and the link/release dates (part 22). */
+const exportedReleasedLoadSchema = z.strictObject({
+  id: z.uuid(),
+  linkedAt: z.string(),
+  releasedAt: z.string(),
+});
+
+export const exportedLoadSchema = z.union([exportedReleasedLoadSchema, exportedFullLoadSchema]);
 export type ExportedLoad = z.infer<typeof exportedLoadSchema>;
 
 const exportedDeviceSchema = z.strictObject({

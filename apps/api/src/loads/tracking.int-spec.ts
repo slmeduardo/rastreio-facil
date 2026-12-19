@@ -15,6 +15,7 @@ import {
   seedThrottle,
 } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
+import { TRACKING_POINT_STEP_MS } from "./tracking-limits.js";
 
 let testApp: TestApp;
 
@@ -44,7 +45,13 @@ const point = (offsetMs = 0) => ({
   lng: -46.63,
 });
 const stored = (loadId: string) =>
-  testApp.db.select().from(trackingPoints).where(eq(trackingPoints.loadId, loadId));
+  testApp.db
+    .select()
+    .from(trackingPoints)
+    .where(eq(trackingPoints.loadId, loadId))
+    .orderBy(trackingPoints.recordedAt);
+const roundedTime = (iso: string) =>
+  Math.floor(Date.parse(iso) / TRACKING_POINT_STEP_MS) * TRACKING_POINT_STEP_MS;
 
 async function linkedLoad() {
   const shipper = await newUser("shipper");
@@ -97,6 +104,40 @@ describe("tracking (rules 6.1 to 6.3)", () => {
     expect(await stored(id)).toHaveLength(2);
   });
 
+  it("AC-22.1 stores at most one point every 10 s, rounded down, and resending stores nothing", async () => {
+    const { driver, id } = await linkedLoad();
+    await start(driver.token, id);
+    // 30 points 1 s apart starting on a 10 s boundary: only the 3 rounded steps fit.
+    const base = Math.floor(Date.now() / TRACKING_POINT_STEP_MS) * TRACKING_POINT_STEP_MS - 30_000;
+    const batch = Array.from({ length: 30 }, (_, index) => ({
+      recordedAt: new Date(base + index * 1_000).toISOString(),
+      lat: -23.55 + index * 0.0001,
+      lng: -46.63,
+    }));
+
+    const first = await send(driver.token, id, batch);
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ accepted: 30, ignored: 0 });
+    const points = await stored(id);
+    expect(points).toHaveLength(3);
+    expect(points.map((point) => point.recordedAt.getTime())).toEqual([
+      base,
+      base + TRACKING_POINT_STEP_MS,
+      base + 2 * TRACKING_POINT_STEP_MS,
+    ]);
+    for (const point of points) {
+      expect(point.recordedAt.getTime() % TRACKING_POINT_STEP_MS).toBe(0);
+    }
+
+    const again = await send(driver.token, id, batch);
+    expect(again.json()).toEqual({ accepted: 30, ignored: 0 });
+    const after = await stored(id);
+    expect(after.map((point) => point.recordedAt.getTime())).toEqual(
+      points.map((point) => point.recordedAt.getTime()),
+    );
+    expect(after.map((point) => point.lat)).toEqual(points.map((point) => point.lat));
+  });
+
   it("shows the route to the owning shipper only, and only during tracking", async () => {
     const { shipper, driver, id } = await linkedLoad();
     const other = await newUser("shipper");
@@ -109,8 +150,13 @@ describe("tracking (rules 6.1 to 6.3)", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.json<LoadTracking>();
-    expect(body.lastSignalAt).toBe(batch[0]?.recordedAt);
-    expect(body.points).toEqual([batch[1], batch[0]]);
+    expect(body.lastSignalAt).toBe(new Date(roundedTime(batch[0]?.recordedAt ?? "")).toISOString());
+    expect(body.points).toEqual(
+      [batch[1], batch[0]].map((sent) => ({
+        ...sent,
+        recordedAt: new Date(roundedTime(sent?.recordedAt ?? "")).toISOString(),
+      })),
+    );
     expectApiError(await view(other.token, id), 404, "not_found");
     expectApiError(await view(driver.token, id), 403, "forbidden");
 

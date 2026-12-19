@@ -49,14 +49,19 @@ para código inexistente, usado ou devolvido. O código vai no corpo, nunca na U
 comprovada, com `loads.interrupted_at`. A troca de motorista grava `load_codes.revoked_at` e
 `revoked_by`. `lastResult` junta cargas encerradas e códigos revogados, e o fim mais novo vence:
 `completed`, `unproven_delivery`, `interrupted`, `released`, `cancelled` ou `low_coverage` (só cargas
-encerradas antes da parte 14). As colunas novas são imutáveis por gatilho (`drizzle/0028`).
+encerradas antes da parte 14). Num `released`, `dropoffAddress` é o endereço de entrega como estava na
+liberação: se houve correção de entrega depois, vale o `fromAddress` da primeira correção posterior
+(parte 22). As colunas novas são imutáveis por gatilho (`drizzle/0028`).
 
 ## Rastreio
 
 **Rastreio na API** (0026): `POST /driver/loads/:id/tracking` (consentimento: versão e hora em
 `loads`, imutáveis) e `POST /driver/loads/:id/points` (lotes de até 500, 128 KiB, 120 envios em
-10 min `[A CONFIRMAR]`; repetição não duplica; pontos de antes do início ou do futuro, com 5 min de
-folga, são descartados). `GET /loads/:id/tracking`: só o embarcador dono e só em `tracking` (`404`
+10 min `[A CONFIRMAR]`; `recordedAt` é arredondado para baixo num múltiplo de 10 s
+(`TRACKING_POINT_STEP_MS`) antes de gravar, então a chave primária `(load_id, recorded_at)` guarda no
+máximo um ponto a cada 10 s por carga — o primeiro que chegar — e repetição não duplica (parte 22). Efeito
+aceito: no fechamento pelo canhoto, um ponto até 10 s depois da foto pode ficar, arredondado para antes dela;
+pontos de antes do início ou do futuro, com 5 min de folga, são descartados). `GET /loads/:id/tracking`: só o embarcador dono e só em `tracking` (`404`
 fora disso), até os 5000 pontos mais novos. **Coordenada nunca vai para log nem para erro.**
 
 **Números ao vivo** (parte 04, `live-numbers.ts`): o rastreio e a lista trazem `remainingKm` (linha reta do último

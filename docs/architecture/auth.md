@@ -251,15 +251,20 @@ Subir o teto depende de `UV_THREADPOOL_SIZE` no ambiente do processo (deploy).
 **Exportação (`GET /auth/account/export`, regra 13; `auth/account-export.service.ts`):** `@AnyRole()`,
 `Cache-Control: no-store`, `200 AccountExport` (validado por `accountExportSchema` no `shared`) com
 os dados da própria conta: conta (sem hash de senha, sessões ou tokens, com a preferência
-`notifyByEmail`), aceites de termos e consentimentos de rastreio, cargas com endereços, correções,
+`notifyByEmail`), aceites de termos e consentimentos de rastreio (parte 22: o embarcador nunca leva o
+consentimento de rastreio do motorista; o motorista só leva os consentimentos das cargas que dirigiu
+até o fim, isto é, aquelas em que ele é o `loads.driver_id`), cargas com endereços, correções,
 canhoto só com hora/lugar/`photoDeletedAt`
 (nunca a foto) e, para o papel: o embarcador leva as próprias cargas, cobranças Pix e créditos; o
 motorista leva as cargas em que foi motorista (`loads.driver_id` ou `load_codes.used_by`, o que mantém
 cargas antigas depois de uma troca só para quem usou o código), carteira, saques e os pontos ainda
 guardados dessas cargas; os dois papéis levam os aparelhos da própria conta (`devices`, com o id de
-instalação completo). Nunca traz nome, e-mail ou id de outra conta além dos ids de carga. Limite:
-5 por hora por conta no `auth_throttles` (`export_account_email`, chave e-mail) → `429 too_many_attempts`
-com `Retry-After`; a exclusão de conta limpa esse contador junto com os demais de e-mail.
+instalação completo). Uma carga de que o motorista foi liberado (código `revoked` por `shipper` ou
+`idle`, sem ele ter voltado a dirigi-la até o fim) traz só `{ id, linkedAt, releasedAt }`, sem
+endereços, correções, status, horários, preço, canhoto ou pontos (parte 22). Nunca traz nome, e-mail ou
+id de outra conta além dos ids de carga. Limite: 5 por hora por conta no `auth_throttles`
+(`export_account_email`, chave e-mail) → `429 too_many_attempts` com `Retry-After`; a exclusão de
+conta limpa esse contador junto com os demais de e-mail.
 
 ## Bloqueio de conta e CPF
 
@@ -269,10 +274,13 @@ volta: o gatilho `users_ban_immutable` (`drizzle/0035_bans_and_fraud_flags.sql`)
 `banned_at`/`ban_reason` (um desbloqueio futuro pede fluxo próprio no suporte). O serviço interno
 `auth/ban.service.ts` (`ban(userId, reason)`, sem rota HTTP; o painel da parte 12 chama e registra a auditoria)
 não loga o motivo nem o CPF: numa transação, trava a linha de `users` (`FOR UPDATE`), grava `banned_at` pelo
-relógio do banco e o motivo, apaga **todas** as `sessions` do usuário e, se ele já tiver `driver_payout_profiles`,
-grava `HMAC-SHA256(CPF_HASH_SECRET, "cpf\0" + cpf)` em `banned_cpfs` (só o hash, nunca o CPF; segredo
+relógio do banco e o motivo, apaga **todas** as `sessions` do usuário e, se ele já tiver
+`driver_payout_profiles` e já tiver **saque pago** (parte 22), grava
+`HMAC-SHA256(CPF_HASH_SECRET, "cpf\0" + cpf)` em `banned_cpfs` (só o hash, nunca o CPF; segredo
 próprio, separado de `THROTTLE_KEY_SECRET` — girar `CPF_HASH_SECRET` sem recalcular os hashes invalida os
-hashes guardados). Na mesma transação, os aparelhos vistos na conta nos últimos 90 dias entram em
+hashes guardados). Sem saque pago o CPF não é banido: pode ter sido cadastrado por engano em outra
+conta, e o superadmin libera o perfil pelo painel (`release-cpf`, que apaga o perfil e responde
+`409 cpf_has_withdrawals` se houve saque pago ou em andamento; ver [admin.md](admin.md)). Na mesma transação, os aparelhos vistos na conta nos últimos 90 dias entram em
 `banned_installations` (id de instalação e `source_user_id`) num único `INSERT ... SELECT ... ON
 CONFLICT DO NOTHING`, sem parâmetros por linha; não há índice único em `installation_id`, então um
 bloqueio posterior a um desbloqueio insere uma nova linha. Repetir o bloqueio

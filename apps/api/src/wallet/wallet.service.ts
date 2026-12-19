@@ -320,10 +320,15 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
         holderCpf: row.cpf,
       });
       // `rejected` returns the whole amount to the balance (trigger).
-      await db
-        .update(withdrawals)
-        .set({ status: result === "paid" ? "paid" : "failed", settledAt: sql`now()` })
-        .where(and(eq(withdrawals.id, withdrawalId), eq(withdrawals.status, "processing")));
+      await db.transaction(async (tx) => {
+        const [settled] = await tx
+          .update(withdrawals)
+          .set({ status: result === "paid" ? "paid" : "failed", settledAt: sql`now()` })
+          .where(and(eq(withdrawals.id, withdrawalId), eq(withdrawals.status, "processing")))
+          .returning({ driverId: withdrawals.driverId });
+        // A driver banned while this payout was in flight: the CPF now received money (part 22).
+        if (settled && result === "paid") await this.bans.banCpfIfBanned(tx, settled.driverId);
+      });
     } catch (error: unknown) {
       this.logger.error(describeError(error));
     }

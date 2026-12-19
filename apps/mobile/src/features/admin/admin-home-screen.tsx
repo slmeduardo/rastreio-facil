@@ -1,7 +1,7 @@
 import {
   type AdminUserSearchResponse,
   type AdminUserSummary,
-  adminUserSearchQuerySchema,
+  adminUserSearchRequestSchema,
   formatCents,
 } from "@rastreio/shared";
 import { useRouter } from "expo-router";
@@ -83,7 +83,7 @@ function AccountSearch() {
     if (session === null) {
       return;
     }
-    const parsed = adminUserSearchQuerySchema.safeParse({ query });
+    const parsed = adminUserSearchRequestSchema.safeParse({ query });
     if (!parsed.success) {
       setFieldError(
         query.trim().length < 3

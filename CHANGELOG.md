@@ -3,6 +3,20 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 22 — Correções da auditoria de acesso (2026-12-19)
+
+O que a auditoria de login, rastreio e dados pessoais de 2026-12-19 achou.
+
+### Corrigido
+
+- A API guarda no máximo um ponto de rastreio a cada 10 s por carga: um motorista não consegue mais encher o banco.
+- Banir uma conta só bane o CPF se ele já recebeu um saque pago. Um CPF de outra pessoa cadastrado por engano ou
+  má-fé pode ser liberado pelo superadmin no painel ("Liberar CPF", com motivo registrado).
+- O motorista liberado da carga, ou que desistiu dela, não vê mais na exportação os dados que ela ganhou depois; o
+  resultado da última carga mostra o endereço de entrega de quando ele saiu. A exportação do embarcador não traz mais
+  o consentimento de rastreio do motorista.
+- A busca do painel de suporte manda o e-mail no corpo do pedido, nunca na URL.
+
 ## Parte 21 — Celular com relógio errado (2026-12-19)
 
 Um motorista com o relógio do celular errado não perde mais pontos nem o canhoto.

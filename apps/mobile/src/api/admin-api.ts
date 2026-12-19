@@ -82,8 +82,9 @@ export function searchUsers(
   query: string,
 ): Promise<ApiResult<AdminUserSearchResponse>> {
   return api.request({
-    method: "GET",
-    path: `/admin/users?query=${encodeURIComponent(query)}`,
+    method: "POST",
+    path: "/admin/users/search",
+    body: { query },
     response: adminUserSearchResponseSchema,
     ...adminSession(token),
   });
@@ -171,6 +172,21 @@ export function banUser(
     path: `/admin/users/${encodeURIComponent(id)}/ban`,
     body,
     response: adminBanResponseSchema,
+    ...adminSession(token),
+  });
+}
+
+export function releaseCpf(
+  api: ApiClient,
+  token: string,
+  id: string,
+  body: AdminReasonRequest,
+): Promise<ApiResult<undefined>> {
+  return api.request({
+    method: "POST",
+    path: `/admin/users/${encodeURIComponent(id)}/release-cpf`,
+    body,
+    response: null,
     ...adminSession(token),
   });
 }

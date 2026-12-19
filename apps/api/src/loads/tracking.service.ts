@@ -20,7 +20,11 @@ import { loads, trackingPoints, users } from "../db/schema.js";
 import { DriverLoadsService } from "./driver-loads.service.js";
 import { liveNumbers } from "./live-numbers.js";
 import { trackingLimit } from "./load-closing.service.js";
-import { TRACKING_CLOCK_SKEW_MS, TRACKING_READ_MAX_POINTS } from "./tracking-limits.js";
+import {
+  TRACKING_CLOCK_SKEW_MS,
+  TRACKING_POINT_STEP_MS,
+  TRACKING_READ_MAX_POINTS,
+} from "./tracking-limits.js";
 
 /** The same answer for a load that does not exist, is someone else's or is not in the right state. */
 function notFound(): NotFoundException {
@@ -133,9 +137,10 @@ export class TrackingService {
   }
 
   /**
-   * Stores a batch from the driver of a load in tracking. A point already stored (same load and
-   * device time) is kept as it was, so a retry is harmless. Old points are welcome (offline queue);
-   * those recorded before the start or in the future are dropped, never stored (section 6.3).
+   * Stores a batch from the driver of a load in tracking. `recordedAt` is rounded down to the 10 s
+   * step, so the primary key (same load and rounded device time) keeps only the first point of each
+   * step and a retry is harmless (part 22). Old points are welcome (offline queue); those recorded
+   * before the start or in the future are dropped, never stored (section 6.3).
    */
   async addPoints(
     driver: AuthUser,
@@ -161,9 +166,11 @@ export class TrackingService {
       // Nothing recorded in the future, or past the maximum, is stored.
       const to = Math.min(load.now + TRACKING_CLOCK_SKEW_MS, trackingLimit(load.startedAt));
       const rows = points.flatMap((point) => {
-        const recordedAt = new Date(point.recordedAt);
-        const time = recordedAt.getTime();
+        const time = new Date(point.recordedAt).getTime();
         if (time < from || time > to) return [];
+        const recordedAt = new Date(
+          Math.floor(time / TRACKING_POINT_STEP_MS) * TRACKING_POINT_STEP_MS,
+        );
         return [{ ...point, loadId, recordedAt }];
       });
       if (rows.length > 0) await tx.insert(trackingPoints).values(rows).onConflictDoNothing();
