@@ -17,6 +17,8 @@ import { Mailer } from "../mail/mailer.js";
 import { sendInBackground } from "../mail/send-in-background.js";
 import type { ThrottleScope } from "./auth.constants.js";
 import { toAuthUser } from "./auth-user.js";
+import { DeviceService } from "./device.service.js";
+import type { DeviceInfo } from "./device-info.js";
 import { EmailTokenService } from "./email-token.service.js";
 import { hashPassword } from "./password.js";
 import { passwordResetMail } from "./password-reset.mail.js";
@@ -59,6 +61,7 @@ export class PasswordResetService {
     private readonly sessions: SessionService,
     private readonly throttle: ThrottleService,
     private readonly mailer: Mailer,
+    private readonly devices: DeviceService,
     config: ConfigService<Env, true>,
   ) {
     this.appUrl = config.get("APP_URL", { infer: true });
@@ -108,22 +111,27 @@ export class PasswordResetService {
    * 2. the hash runs outside the transaction (a `503` keeps the token valid and does not count);
    * 3. one transaction, in this order: the UPDATE of the user row first (it locks the row, so a
    *    login in progress, an `issue`, another change and the account deletion wait for it). A
-   *    banned account (part 09) rolls the transaction back and gets `403 account_banned`: the
-   *    password does not change and no session is created. Then the token is consumed (gone
-   *    meanwhile → rollback, one attempt and `400`), every session is deleted (also one created
-   *    by a login that committed while this waited) and a new one is created;
+   *    banned account or a banned installation (parts 09 and 17) rolls the transaction back and
+   *    gets `403 account_banned`: the password does not change and no session is created. Then the
+   *    token is consumed (gone meanwhile → rollback, one attempt and `400`), every session is
+   *    deleted (also one created by a login that committed while this waited) and a new one is
+   *    created;
    * 4. after the commit, best effort: the login locks of the email are cleared. A failure is logged
    *    and the new session is returned anyway, because the password already changed.
    * Opening the link proves the email is received, so it is marked as verified.
    */
-  async confirm(input: PasswordResetConfirm, ip: string): Promise<AuthResponse> {
+  async confirm(
+    input: PasswordResetConfirm,
+    ip: string,
+    device: DeviceInfo | null = null,
+  ): Promise<AuthResponse> {
     const userId = await this.emailTokens.findValid(input.token, "password_reset");
     if (userId === null) return this.refuseToken(ip);
     const passwordHash = await hashPassword(input.password);
 
     let response: AuthResponse;
     try {
-      response = await this.updatePassword(userId, input.token, passwordHash);
+      response = await this.updatePassword(userId, input.token, passwordHash, device);
     } catch (error: unknown) {
       if (error instanceof TokenLost) return this.refuseToken(ip);
       throw error;
@@ -151,6 +159,7 @@ export class PasswordResetService {
     userId: string,
     token: string,
     passwordHash: string,
+    device: DeviceInfo | null,
   ): Promise<AuthResponse> {
     return this.database.db.transaction(async (tx) => {
       const [user] = await tx
@@ -166,6 +175,11 @@ export class PasswordResetService {
       if (!user) throw new TokenLost();
       // A banned account cannot recover access: the throw rolls back the UPDATE above.
       if (user.bannedAt !== null) {
+        const body: ApiError = { code: "account_banned" };
+        throw new ForbiddenException(body);
+      }
+      // Same installation ban as login; the throw rolls back the UPDATE above too.
+      if (device !== null && (await this.devices.isInstallationBanned(tx, device.installationId))) {
         const body: ApiError = { code: "account_banned" };
         throw new ForbiddenException(body);
       }

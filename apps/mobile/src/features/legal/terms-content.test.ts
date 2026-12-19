@@ -54,6 +54,19 @@ describe("AC-14.8 — Termos dizem a regra nova", () => {
   });
 });
 
+describe("AC-17.2 — Termos dizem que o id de aparelho bloqueado fica guardado", () => {
+  it("AC-17.2 says blocked device ids are kept while the block lasts", () => {
+    const privacy = section("Privacidade: o que coletamos").paragraphs.join("\n");
+    const retention = section("Por quanto tempo guardamos").paragraphs.join("\n");
+    expect(privacy).toContain(
+      "Se a conta for bloqueada, o id do aparelho fica guardado enquanto o bloqueio durar.",
+    );
+    expect(retention).toContain(
+      "Se a conta for bloqueada, o id do aparelho fica guardado enquanto o bloqueio durar.",
+    );
+  });
+});
+
 describe("AC-10.6 — Termos citam o prazo do canhoto e a exportação", () => {
   it("AC-10.6 a foto do canhoto some em 90 dias e ficam hora, lugar e tamanho como prova", () => {
     const privacy = section("Privacidade: o que coletamos").paragraphs.join("\n");

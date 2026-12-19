@@ -21,6 +21,7 @@ jest.mock("@/api/admin-api", () => ({
   loadReceipt: jest.fn(),
   revealField: jest.fn(),
   banUser: jest.fn(),
+  unbanDevice: jest.fn(),
   passwordReset: jest.fn(),
   fraudFlags: jest.fn(),
   cashReconciliations: jest.fn(),
@@ -374,5 +375,116 @@ describe("AC-17.6 — Aparelhos no painel", () => {
     await waitFor(() => (text().includes("Aparelhos") ? true : null), "the devices section");
     expect(text()).toContain("Nenhum aparelho visto nos últimos 90 dias.");
     expect(text()).not.toContain("Bloqueado");
+  });
+
+  it("AC-17.6 support does not see Desbloquear aparelho", async () => {
+    const bannedDevice = {
+      installationIdShort: "9f8e7d6c",
+      platform: "android" as const,
+      osVersion: "14",
+      appVersion: "1.2.4",
+      firstSeenAt: CREATED_AT,
+      lastSeenAt: CREATED_AT,
+      banned: true,
+    };
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+    jest.mocked(adminApi.getUser).mockResolvedValue({
+      ok: true,
+      data: userDetail([bannedDevice]),
+    });
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("Bloqueado") ? true : null), "the banned device");
+    const supportButton = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="button"]'),
+    ).find((element) => (element.textContent ?? "").trim() === "Desbloquear aparelho");
+    expect(supportButton).toBeUndefined();
+  });
+
+  it("AC-17.6 superadmin lifts a banned device with a reason", async () => {
+    const bannedDevice = {
+      installationIdShort: "9f8e7d6c",
+      platform: "android" as const,
+      osVersion: "14",
+      appVersion: "1.2.4",
+      firstSeenAt: CREATED_AT,
+      lastSeenAt: CREATED_AT,
+      banned: true,
+    };
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getUser).mockResolvedValue({
+      ok: true,
+      data: userDetail([bannedDevice]),
+    });
+    jest.mocked(adminApi.unbanDevice).mockResolvedValue({
+      ok: true,
+      data: { liftedAt: CREATED_AT },
+    });
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("Bloqueado") ? true : null), "the banned device");
+
+    await click(buttonByText(document, "Desbloquear aparelho"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the unban dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No unban dialog");
+    }
+    expect(dialog.getAttribute("aria-label")).toBe("Desbloquear aparelho");
+    await click(buttonByText(dialog, "Desbloquear aparelho"));
+    await waitFor(() => (text().includes("Digite o motivo.") ? true : null), "the reason error");
+    expect(adminApi.unbanDevice).not.toHaveBeenCalled();
+
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Engano confirmado");
+    await click(buttonByText(dialog, "Desbloquear aparelho"));
+    await waitFor(
+      () => (jest.mocked(adminApi.unbanDevice).mock.calls.length > 0 ? true : null),
+      "the unban request",
+    );
+    expect(adminApi.unbanDevice).toHaveBeenCalledWith(
+      expect.anything(),
+      ADMIN_TOKEN,
+      USER_ID,
+      "9f8e7d6c",
+      { reason: "Engano confirmado" },
+    );
+    await waitFor(
+      () => (text().includes("Aparelho desbloqueado") ? true : null),
+      "the unban confirmation",
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("AC-17.3 shows the masked e-mails of every account of a shared_device flag", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+    jest.mocked(adminApi.fraudFlags).mockResolvedValue({
+      ok: true,
+      data: {
+        flags: [
+          {
+            id: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+            kind: "shared_device",
+            dedupeKey: "shared_device:hash:2026-12",
+            loadId: null,
+            userId: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+            userEmail: "ed***@gm***.com",
+            otherUserId: null,
+            otherUserEmail: null,
+            involvedEmails: ["ed***@gm***.com", "ma***@ex***.com", "jo***@ex***.com"],
+            details: { accounts: 3, userIds: "a,b,c", installationIdShort: "9f8e7d6c" },
+            createdAt: CREATED_AT,
+          },
+        ],
+      },
+    });
+    await openAdmin("/admin");
+    await waitFor(
+      () => (text().includes("Mesmo aparelho em 3 contas") ? true : null),
+      "the shared device flag",
+    );
+    expect(text()).toContain("ed***@gm***.com");
+    expect(text()).toContain("ma***@ex***.com");
+    expect(text()).toContain("jo***@ex***.com");
   });
 });

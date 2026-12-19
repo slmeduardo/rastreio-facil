@@ -17,29 +17,28 @@ conta, um aparelho bloqueado não cria conta nova nem entra, e três contas no m
 Em 2026-12-19 o dono pediu que o trabalho seguisse sem ele. As escolhas abaixo são padrões do Claude, listadas também
 em "Riscos e em aberto".
 
-| Tema                      | Decisão                                                                                                                                                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identificador do aparelho | Um id de instalação: UUID v4 sorteado na primeira abertura, guardado no `SecureStore` (celular) ou no `localStorage` (site). Some ao reinstalar. Nenhum identificador do sistema, nenhuma biblioteca nova |
-| O que o app manda         | Em toda requisição: `x-installation-id`, `x-app-platform` (`ios`, `android` ou `web`), `x-app-version` (versão do app) e `x-os-version` (versão do sistema). Nada de modelo, nome ou número do aparelho   |
-| Validação                 | Cabeçalho ausente ou fora do formato é ignorado, nunca recusa a requisição (versões antigas do app). Id: UUID; versões: até 32 caracteres de `[0-9A-Za-z.+-]`                                             |
-| Onde guarda               | Tabela `user_devices`: conta, id de instalação, plataforma, versões, primeira e última vez visto. Uma linha por conta e aparelho                                                                          |
-| Frequência de escrita     | No cadastro, no login e, numa requisição autenticada, no máximo uma vez por hora por conta e aparelho                                                                                                     |
-| Prazo                     | Aparelho não visto há 90 dias é apagado (tarefa diária), o mesmo prazo dos pontos. Some também na exclusão da conta                                                                                       |
-| Bloqueio                  | Ao banir uma conta (parte 12), os aparelhos vistos nela nos últimos 90 dias entram em `banned_installations`. Cadastro ou login de um aparelho bloqueado: `403 account_banned`, o mesmo código de hoje    |
-| Alerta                    | Novo tipo `shared_device` em `fraud_flags`: 3 ou mais contas no mesmo aparelho em 30 dias, na varredura diária, uma vez por aparelho por mês                                                              |
-| Painel                    | A conta ganha "Aparelhos": plataforma, versão do sistema, versão do app, id encurtado (8 primeiros caracteres), primeira e última vez. Sem motivo para ver (não é dado sensível)                          |
-| Exportar meus dados       | O arquivo da parte 10 ganha os aparelhos da própria conta                                                                                                                                                 |
-| CORS                      | Os quatro cabeçalhos entram na lista permitida                                                                                                                                                            |
-| Termos                    | O texto (ainda `draft`) diz que guardamos plataforma, versões e um id de instalação por 90 dias, para suporte e antifraude                                                                                |
+| Tema                      | Decisão                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identificador do aparelho | Um id de instalação: UUID v4 sorteado na primeira abertura, guardado no `SecureStore` (celular) ou no `localStorage` (site). No Android e no site, reinstalar gera outro id; no iOS o Keychain sobrevive à desinstalação, então o id pode continuar depois de reinstalar. Nenhum identificador do sistema, nenhuma biblioteca nova                                                                                                                                                                                        |
+| O que o app manda         | Em toda requisição: `x-installation-id`, `x-app-platform` (`ios`, `android` ou `web`), `x-app-version` (versão do app) e `x-os-version` (versão do sistema). Nada de modelo, nome ou número do aparelho                                                                                                                                                                                                                                                                                                                   |
+| Validação                 | Cabeçalho ausente ou fora do formato é ignorado, nunca recusa a requisição (versões antigas do app). Id: UUID; versões: até 32 caracteres de `[0-9A-Za-z.+-]`                                                                                                                                                                                                                                                                                                                                                             |
+| Onde guarda               | Tabela `user_devices`: conta, id de instalação, plataforma, versões, primeira e última vez visto. Uma linha por conta e aparelho; no máximo 10 aparelhos vistos por conta nos últimos 90 dias (um id novo além do teto é ignorado, nunca apaga os antigos)                                                                                                                                                                                                                                                                |
+| Frequência de escrita     | No cadastro, no login e, numa requisição autenticada, no máximo uma vez por hora por conta e aparelho. Na requisição autenticada, um `UPDATE` simples só toca a linha se ela não for vista há mais de uma hora, e um `INSERT ... SELECT ... WHERE NOT EXISTS` só cria a linha faltante (sem gatilho nem `ON CONFLICT` na linha recente)                                                                                                                                                                                   |
+| Prazo                     | Aparelho não visto há 90 dias é apagado (tarefa diária), o mesmo prazo dos pontos. Some também na exclusão da conta                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Bloqueio                  | Ao banir uma conta (parte 12), os aparelhos vistos nela nos últimos 90 dias entram em `banned_installations` (um `INSERT ... SELECT` só). Cadastro, login ou confirmação de nova senha de um aparelho bloqueado: `403 account_banned`, o mesmo código de hoje. O superadmin pode desbloquear um aparelho com motivo (`installation_ban_lifts` + `admin_actions` na mesma transação); o bloqueio só vale quando o banimento mais novo é posterior ao último desbloqueio, e um bloqueio de conta posterior volta a bloquear |
+| Alerta                    | Novo tipo `shared_device` em `fraud_flags`: 3 ou mais contas no mesmo aparelho em 30 dias, na varredura diária, uma vez por aparelho por mês. A `dedupe_key` usa HMAC do id de instalação (nunca o id completo) e `details` guarda só o id encurtado (8 caracteres) e as contas                                                                                                                                                                                                                                           |
+| Painel                    | A conta ganha "Aparelhos": plataforma, versão do sistema, versão do app, id encurtado (8 primeiros caracteres), primeira e última vez, no máximo os 20 mais recentes. Sem motivo para ver (não é dado sensível); só o superadmin vê "Desbloquear aparelho", com motivo                                                                                                                                                                                                                                                    |
+| Exportar meus dados       | O arquivo da parte 10 ganha os aparelhos da própria conta, completo (limitado pelo teto de 10 aparelhos por 90 dias)                                                                                                                                                                                                                                                                                                                                                                                                      |
+| CORS                      | Os quatro cabeçalhos entram na lista permitida                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Termos                    | O texto (ainda `draft`) diz que guardamos plataforma, versões e um id de instalação por 90 dias, para suporte e antifraude, e que o id de aparelho bloqueado fica guardado enquanto o bloqueio durar                                                                                                                                                                                                                                                                                                                      |
 
 ## Fora do escopo
 
-| Item                                           | Onde entra                                   |
-| ---------------------------------------------- | -------------------------------------------- |
-| Exigir versão mínima do app                    | Quando houver a primeira versão nas lojas    |
-| Permissões do motorista (localização, bateria) | Parte 07                                     |
-| Identificador do sistema (Android ID, IDFV)    | Só com biblioteca nova e aprovação do dono   |
-| Desbloquear aparelho                           | Junto com o desbloqueio de conta, se pedirem |
+| Item                                           | Onde entra                                 |
+| ---------------------------------------------- | ------------------------------------------ |
+| Exigir versão mínima do app                    | Quando houver a primeira versão nas lojas  |
+| Permissões do motorista (localização, bateria) | Parte 07                                   |
+| Identificador do sistema (Android ID, IDFV)    | Só com biblioteca nova e aprovação do dono |
 
 ## Arquivos
 
@@ -47,7 +46,7 @@ Dono: `database` na migration; `backend` na API e no `shared`; `mobile-ui` no ap
 
 ```text
 packages/shared/src/device.ts (ou no arquivo de contratos existente)  criar  nomes e formatos dos cabeçalhos
-apps/api/drizzle/0043_device_info.sql       criar   user_devices, banned_installations, fraud kind shared_device
+apps/api/drizzle/0043_device_info.sql       criar   user_devices, banned_installations, installation_ban_lifts, fraud kind shared_device
 apps/api/src/db/schema.ts                   alterar
 apps/api/src/auth/device-info.ts            criar   lê e valida os cabeçalhos
 apps/api/src/auth/device.service.ts         criar   grava, bloqueia, apaga os vencidos
@@ -147,12 +146,13 @@ devices: { installationId: string; platform: string | null; osVersion: string | 
 
 ## Riscos e em aberto
 
-| Risco ou pergunta                                | Padrão se ninguém responder                                           |
-| ------------------------------------------------ | --------------------------------------------------------------------- |
-| O id vem do próprio app: quem frauda pode trocar | Aceito: o bloqueio de aparelho é uma barreira a mais, não a principal |
-| Reinstalar o app gera outro id                   | Aceito; um identificador do sistema pede biblioteca nova e aprovação  |
-| Duas pessoas honestas no mesmo celular (família) | O alerta só avisa o suporte; nada é bloqueado sozinho                 |
-| Guardar versão do sistema é dado pessoal?        | Pouco sensível; entra nos termos e some em 90 dias                    |
+| Risco ou pergunta                                | Padrão se ninguém responder                                                                                                                                    |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O id vem do próprio app: quem frauda pode trocar | Aceito: o bloqueio de aparelho é uma barreira a mais, não a principal                                                                                          |
+| Reinstalar o app gera outro id                   | No Android e no site sim; no iOS o Keychain sobrevive à desinstalação, então o id pode continuar. Um identificador do sistema pede biblioteca nova e aprovação |
+| Trocas de id para encher a conta                 | Teto de 10 aparelhos vistos por 90 dias por conta: id novo além do teto é ignorado e os antigos não são apagados                                               |
+| Duas pessoas honestas no mesmo celular (família) | O alerta só avisa o suporte; nada é bloqueado sozinho                                                                                                          |
+| Guardar versão do sistema é dado pessoal?        | Pouco sensível; entra nos termos e some em 90 dias                                                                                                             |
 
 ## Decisões tomadas na execução
 
@@ -175,3 +175,34 @@ devices: { installationId: string; platform: string | null; osVersion: string | 
   "Sistema", "App", "Primeira vez" e "Última vez".
 - A limpeza de aparelhos roda no boot e depois a cada 24 h (`PeriodicTask`), como a do canhoto;
   `DeviceService` é exportado do `AuthModule` para o painel.
+- Revisão de segurança: cada conta fica com no máximo 10 aparelhos vistos nos últimos 90 dias; um
+  id novo além do teto é ignorado e nenhuma linha antiga é apagada. O cadastro e o login gravam num
+  único `INSERT ... SELECT ... WHERE (contagem) < 10 ... ON CONFLICT DO UPDATE`; na requisição
+  autenticada, primeiro um `UPDATE` simples só atualiza linhas com mais de uma hora e um
+  `INSERT ... SELECT ... WHERE NOT EXISTS` só cria a linha que falta, sem gatilho nem `ON CONFLICT`
+  quando a linha já existe. O painel lista os 20 aparelhos mais recentes; a exportação continua
+  completa, limitada pelo teto de 10/90 dias.
+- O banimento de aparelhos é um `INSERT ... SELECT` só, sem parâmetros por linha. O
+  `shared_device` agrega em SQL (`GROUP BY installation_id HAVING count(DISTINCT user_id) >= 3`) e
+  insere os alertas em páginas de até 500 instalações, sem carregar tudo na memória. A `dedupe_key`
+  usa `HMAC-SHA256(THROTTLE_KEY_SECRET, "installation\0" + id)` (novo `installation-hash.ts`, mesmo
+  padrão de domínio do hash de CPF) e mais o mês; `details` guarda `accounts`, `userIds` e
+  `installationIdShort` (8 caracteres), nunca o id completo. O painel casa `shared_device` também
+  por `details.userIds` e mostra os e-mails mascarados de todas as contas envolvidas em
+  `involvedEmails`.
+- Desbloqueio de aparelho: `installation_ban_lifts` só de inclusão (id, admin, motivo, data);
+  `banned_installations` deixou de ter índice único em `installation_id` e ganhou índice por
+  instalação e data. Um aparelho está bloqueado quando o banimento mais novo é posterior ao último
+  desbloqueio; um banimento de conta posterior insere uma nova linha e volta a bloquear. A rota
+  `POST /admin/users/:id/devices/:shortId/unban` (só superadmin, motivo obrigatório) grava o
+  desbloqueio e `unban_device` em `admin_actions` na mesma transação, só com o id encurtado no
+  registro. No painel, o botão "Desbloquear aparelho" abre o mesmo diálogo de motivo.
+- A confirmação de nova senha também passa os cabeçalhos do aparelho e recusa aparelho bloqueado
+  com `403 account_banned`, desfazendo a troca de senha e mantendo o token, como no login. O texto
+  do app para `403 account_banned` ficou neutro ("Este acesso está bloqueado. Se acha que é um
+  engano, fale com o suporte.") porque vale para conta e aparelho; os termos dizem que o id de
+  aparelho bloqueado fica guardado enquanto o bloqueio durar.
+- O cliente do app confere de novo o `AbortSignal` depois de esperar os cabeçalhos do aparelho. No
+  iOS o Keychain sobrevive à desinstalação, então o id pode continuar depois de reinstalar (o
+  Android e o site geram outro). O roteiro de deploy manda publicar a API antes do site, porque a
+  API antiga não conhece os quatro cabeçalhos no CORS.

@@ -111,6 +111,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         // Device headers are optional: a failure never blocks the request.
       }
     }
+    // The account may have changed while the device headers were being read.
+    if (req.signal?.aborted) {
+      return { ok: false, error: { kind: "network" } };
+    }
     const init: FetchInit = {
       method: req.method,
       headers,

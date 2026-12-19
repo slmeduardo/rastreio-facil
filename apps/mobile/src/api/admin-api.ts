@@ -14,6 +14,7 @@ import {
   type AdminReceiptResponse,
   type AdminRevealRequest,
   type AdminRevealResponse,
+  type AdminUnbanDeviceResponse,
   type AdminUserDetailResponse,
   type AdminUserSearchResponse,
   type AdminVerifyResponse,
@@ -27,6 +28,7 @@ import {
   adminPasswordResetResponseSchema,
   adminReceiptResponseSchema,
   adminRevealResponseSchema,
+  adminUnbanDeviceResponseSchema,
   adminUserDetailResponseSchema,
   adminUserSearchResponseSchema,
   adminVerifyResponseSchema,
@@ -169,6 +171,22 @@ export function banUser(
     path: `/admin/users/${encodeURIComponent(id)}/ban`,
     body,
     response: adminBanResponseSchema,
+    ...adminSession(token),
+  });
+}
+
+export function unbanDevice(
+  api: ApiClient,
+  token: string,
+  id: string,
+  shortId: string,
+  body: AdminReasonRequest,
+): Promise<ApiResult<AdminUnbanDeviceResponse>> {
+  return api.request({
+    method: "POST",
+    path: `/admin/users/${encodeURIComponent(id)}/devices/${encodeURIComponent(shortId)}/unban`,
+    body,
+    response: adminUnbanDeviceResponseSchema,
     ...adminSession(token),
   });
 }

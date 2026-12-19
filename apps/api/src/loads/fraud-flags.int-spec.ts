@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { CODE_ALPHABET, RULES } from "@rastreio/shared";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { installationHash } from "../auth/installation-hash.js";
 import {
   driverWalletEntries,
   fraudFlags,
@@ -15,6 +16,7 @@ import {
   userDevices,
   withdrawals,
 } from "../db/schema.js";
+import { TEST_THROTTLE_KEY_SECRET } from "../db/test-database.js";
 import { createUserWithSession, inject, insertLoad } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
 import { FraudFlagsService } from "./fraud-flags.service.js";
@@ -362,20 +364,70 @@ describe("daily fraud signals (AC-09.6)", () => {
         ),
       );
     expect(sharedFlags).toHaveLength(1);
+    const hash = installationHash(TEST_THROTTLE_KEY_SECRET, installationId);
     expect(sharedFlags[0]).toMatchObject({
       kind: "shared_device",
       loadId: null,
       otherUserId: null,
-      dedupeKey: expect.stringMatching(
-        new RegExp(`^shared_device:${installationId}:\\d{4}-\\d{2}$`),
-      ),
+      dedupeKey: expect.stringMatching(new RegExp(`^shared_device:${hash}:\\d{4}-\\d{2}$`)),
       details: {
         accounts: 3,
         userIds: accounts
           .map((account) => account.user.id)
           .sort()
           .join(","),
+        installationIdShort: installationId.slice(0, 8),
       },
     });
+    expect(JSON.stringify(sharedFlags[0])).not.toContain(installationId);
+  });
+
+  it("AC-17.3 scans shared devices in bounded pages and stores only the hashed key and short id", async () => {
+    const accounts = await Promise.all([newUser("shipper"), newUser("driver"), newUser("shipper")]);
+    const installations: string[] = Array.from({ length: 501 }, () => randomUUID()).sort();
+    await testApp.db
+      .insert(userDevices)
+      .values(
+        installations.flatMap((installationId) =>
+          accounts.map((account) => ({ userId: account.user.id, installationId })),
+        ),
+      );
+
+    await testApp.app.get(FraudFlagsService).run();
+
+    const [clock] = await testApp.db.execute<{ month: string }>(
+      sql`select to_char(date_trunc('month', now()), 'YYYY-MM') as month`,
+    );
+    if (clock?.month === undefined) throw new Error("query returned no row");
+    const month = clock.month;
+    const hash = (installationId: string) =>
+      installationHash(TEST_THROTTLE_KEY_SECRET, installationId);
+    const sample = [installations[0], installations[499], installations[500]].filter(
+      (id): id is string => id !== undefined,
+    );
+    expect(sample).toHaveLength(3);
+    const rows = await testApp.db
+      .select()
+      .from(fraudFlags)
+      .where(
+        inArray(
+          fraudFlags.dedupeKey,
+          sample.map((id) => `shared_device:${hash(id)}:${month}`),
+        ),
+      );
+    expect(rows).toHaveLength(3);
+    for (const installationId of sample) {
+      const row = rows.find(
+        (candidate) => candidate.dedupeKey === `shared_device:${hash(installationId)}:${month}`,
+      );
+      expect(row).toBeDefined();
+      if (row === undefined) continue;
+      expect(row.kind).toBe("shared_device");
+      expect(row.details).toMatchObject({
+        accounts: 3,
+        installationIdShort: installationId.slice(0, 8),
+      });
+      expect(JSON.stringify(row)).not.toContain(installationId);
+    }
   });
 });

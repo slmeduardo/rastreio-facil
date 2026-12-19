@@ -199,6 +199,8 @@ export const adminFraudFlagSchema = z.strictObject({
   userEmail: z.string().nullable(),
   otherUserId: z.uuid().nullable(),
   otherUserEmail: z.string().nullable(),
+  /** Masked e-mails of every account involved (for `shared_device`, all accounts in `details`). */
+  involvedEmails: z.array(z.string()),
   details: z.record(z.string(), z.union([z.number(), z.boolean(), z.string()])),
   createdAt: z.string(),
 });
@@ -332,6 +334,19 @@ export const adminBanResponseSchema = z.strictObject({
   banReason: z.string(),
 });
 export type AdminBanResponse = z.infer<typeof adminBanResponseSchema>;
+
+/** `POST /admin/users/:id/devices/:shortId/unban`: the time the device ban lift was recorded. */
+export const adminUnbanDeviceResponseSchema = z.strictObject({
+  liftedAt: z.string(),
+});
+export type AdminUnbanDeviceResponse = z.infer<typeof adminUnbanDeviceResponseSchema>;
+
+/** First 8 hex characters of the installation id, as shown in the panel (`devices`). */
+export const ADMIN_DEVICE_SHORT_ID_PATTERN = /^[0-9a-f]{8}$/i;
+export const adminDeviceShortIdSchema = z
+  .string()
+  .regex(ADMIN_DEVICE_SHORT_ID_PATTERN)
+  .transform((value) => value.toLowerCase());
 
 export const adminPasswordResetResponseSchema = z.strictObject({
   sent: z.literal(true),

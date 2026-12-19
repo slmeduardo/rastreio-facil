@@ -2568,16 +2568,15 @@ describe("device info (part 17)", () => {
     });
   });
 
-  it("AC-17.2 keeps banned installations unique and append-only", async () => {
+  it("AC-17.2 accepts repeated banned installations and keeps them append-only", async () => {
     await inRollback(async (tx) => {
       await tx
         .insert(schema.bannedInstallations)
         .values({ installationId: INSTALLATION_ID, sourceUserId: DRIVER });
-      await expectViolation(tx, "banned_installations_installation_id_unique", (sp) =>
-        sp
-          .insert(schema.bannedInstallations)
-          .values({ installationId: INSTALLATION_ID, sourceUserId: SHIPPER }),
-      );
+      // A later account ban re-bans the same installation: no unique index on installation_id.
+      await tx
+        .insert(schema.bannedInstallations)
+        .values({ installationId: INSTALLATION_ID, sourceUserId: SHIPPER });
       await expectViolation(tx, "banned_installations_append_only", (sp) =>
         sp
           .update(schema.bannedInstallations)
@@ -2591,6 +2590,46 @@ describe("device info (part 17)", () => {
       );
       await expectViolation(tx, "banned_installations_no_truncate", (sp) =>
         sp.execute(sql`truncate banned_installations cascade`),
+      );
+    });
+  });
+
+  it("AC-17.2 validates installation ban lifts and keeps them append-only", async () => {
+    await inRollback(async (tx) => {
+      const [admin] = await tx
+        .insert(schema.admins)
+        .values({
+          email: `device-admin-${randomUUID()}@example.com`,
+          passwordHash: "hash",
+          role: "superadmin",
+        })
+        .returning({ id: schema.admins.id });
+      if (!admin) throw new Error("admin insert returned no row");
+      const lift = (reason: string) => ({
+        installationId: INSTALLATION_ID,
+        liftedBy: admin.id,
+        reason,
+      });
+      await expectViolation(tx, "installation_ban_lifts_reason_length", (sp) =>
+        sp.insert(schema.installationBanLifts).values(lift("")),
+      );
+      await expectViolation(tx, "installation_ban_lifts_reason_length", (sp) =>
+        sp.insert(schema.installationBanLifts).values(lift("x".repeat(501))),
+      );
+      await tx.insert(schema.installationBanLifts).values(lift("Engano confirmado"));
+      await expectViolation(tx, "installation_ban_lifts_append_only", (sp) =>
+        sp
+          .update(schema.installationBanLifts)
+          .set({ reason: "changed" })
+          .where(eq(schema.installationBanLifts.installationId, INSTALLATION_ID)),
+      );
+      await expectViolation(tx, "installation_ban_lifts_append_only", (sp) =>
+        sp
+          .delete(schema.installationBanLifts)
+          .where(eq(schema.installationBanLifts.installationId, INSTALLATION_ID)),
+      );
+      await expectViolation(tx, "installation_ban_lifts_no_truncate", (sp) =>
+        sp.execute(sql`truncate installation_ban_lifts cascade`),
       );
     });
   });

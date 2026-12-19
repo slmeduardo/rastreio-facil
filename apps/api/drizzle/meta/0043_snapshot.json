@@ -1,5 +1,5 @@
 {
-  "id": "786fbdad-f1af-40ef-9a44-cfb9eeb72ef4",
+  "id": "12ef8378-a993-4ca0-889c-15e354c20503",
   "prevId": "8b3a1ae6-342d-45eb-8376-432fe2be6045",
   "version": "7",
   "dialect": "postgresql",
@@ -632,17 +632,23 @@
         }
       },
       "indexes": {
-        "banned_installations_installation_id_unique": {
-          "name": "banned_installations_installation_id_unique",
+        "banned_installations_installation_created_idx": {
+          "name": "banned_installations_installation_created_idx",
           "columns": [
             {
               "expression": "installation_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1536,6 +1542,92 @@
         "fraud_flags_other_user_matches_kind": {
           "name": "fraud_flags_other_user_matches_kind",
           "value": "(\"fraud_flags\".\"kind\" = 'repeated_pair') = (\"fraud_flags\".\"other_user_id\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.installation_ban_lifts": {
+      "name": "installation_ban_lifts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lifted_by": {
+          "name": "lifted_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "installation_ban_lifts_installation_created_idx": {
+          "name": "installation_ban_lifts_installation_created_idx",
+          "columns": [
+            {
+              "expression": "installation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "installation_ban_lifts_lifted_by_admins_id_fk": {
+          "name": "installation_ban_lifts_lifted_by_admins_id_fk",
+          "tableFrom": "installation_ban_lifts",
+          "tableTo": "admins",
+          "columnsFrom": [
+            "lifted_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_ban_lifts_reason_length": {
+          "name": "installation_ban_lifts_reason_length",
+          "value": "char_length(\"installation_ban_lifts\".\"reason\") between 1 and 500"
         }
       },
       "isRLSEnabled": false

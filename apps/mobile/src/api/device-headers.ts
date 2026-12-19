@@ -12,7 +12,8 @@ export type { DeviceHeadersProvider, InstallationIdStorage } from "./device-head
 export { createDeviceHeadersProvider, INSTALLATION_ID_KEY } from "./device-headers-core";
 
 // Readable with the screen locked (background requests of part 26); never restored on another
-// device from a backup.
+// device from a backup. On iOS the Keychain survives an uninstall, so the id may survive a
+// reinstall; Android's Keystore-backed item is deleted with the app.
 const STORE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };

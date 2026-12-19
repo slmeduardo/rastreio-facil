@@ -51,8 +51,9 @@ openssl rand -hex 32   # senha de rastreio_app (vai no db-roles.sql e na DATABAS
 Use hex (não base64): `/` e `+` em base64 quebram URLs. `CPF_HASH_SECRET` **nunca** gira sem
 recalcular os hashes de `banned_cpfs` (os bans existentes deixam de casar); `THROTTLE_KEY_SECRET`
 pode girar, mas redefini-lo apaga os contadores de tentativas em vigor (os bloqueios ativos de
-throttle somem). Defina os dois **uma vez** e só os troque de propósito. Guarde também as chaves de
-SMTP e do armazenamento S3-compatível fora do repositório.
+throttle somem) e muda o HMAC do id de instalação na `dedupe_key` de `shared_device`, o que pode
+repetir o alerta daquele mês para o mesmo aparelho. Defina os dois **uma vez** e só os troque de
+propósito. Guarde também as chaves de SMTP e do armazenamento S3-compatível fora do repositório.
 
 ## Variáveis de ambiente da API
 
@@ -267,6 +268,11 @@ com `fly help` se a sua versão do `flyctl` for diferente.
 
 ### Site do embarcador em CDN
 
+> **Publique a API antes do site.** O site novo manda os quatro cabeçalhos de aparelho
+> (`x-installation-id`, `x-app-platform`, `x-app-version`, `x-os-version`, parte 17); a API antiga não
+> os lista em `allowedHeaders` do CORS, então o navegador recusa o preflight e o site para de falar
+> com a API. Faça o deploy/migração da API primeiro; só depois publique o `dist` novo.
+
 O site é SPA (`web.output = "single"` no `apps/mobile/app.config.ts`), então o CDN precisa reescrever
 qualquer rota desconhecida para `/index.html` (por exemplo `/history`, `/loads/:id`). Gere os
 arquivos com a origem pública da API:
@@ -342,7 +348,8 @@ no navegador (console sem violação de CSP) e confira `Referrer-Policy` com um 
 - **Segredos:** girar `THROTTLE_KEY_SECRET` só zera os contadores (os bloqueios ativos de throttle
   somem); **não** gire `CPF_HASH_SECRET` sem recalcular os hashes de `banned_cpfs`.
 - **Site:** o CDN mantém versões anteriores; republique a versão estável de `dist` e confira se o
-  fallback para `/index.html` continua ativo.
+  fallback para `/index.html` continua ativo. Se voltar para uma API anterior à parte 17, volte o
+  site também: o site novo manda cabeçalhos de aparelho que a API antiga recusa no CORS.
 
 ## Prova local/CI
 

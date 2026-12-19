@@ -40,6 +40,7 @@ import {
  * drizzle/0035_bans_and_fraud_flags.sql; the support panel audit guard in
  * drizzle/0037_support_admin.sql; the notification outbox and event triggers in
  * drizzle/0040_notifications.sql; the device guards in drizzle/0043_device_info.sql.
+ * Device info writes at most 10 installations per account in the last 90 days (part 17).
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -180,8 +181,10 @@ export const userDevices = pgTable(
 
 /**
  * Installations of banned accounts (part 17; rule 11): the devices seen on an account in the last
- * 90 days when it is banned. Signup and login from one of them answer `403 account_banned`.
- * Append-only, like `banned_cpfs`, and kept pointing to the pseudonym after account deletion.
+ * 90 days when it is banned. Signup and login from one of them answer `403 account_banned` until a
+ * superadmin lifts the device ban (`installation_ban_lifts`). A later account ban inserts a new row,
+ * so a ban counts again after a lift; there is no unique index on the installation id. Append-only,
+ * like `banned_cpfs`, and kept pointing to the pseudonym after account deletion.
  */
 export const bannedInstallations = pgTable(
   "banned_installations",
@@ -195,7 +198,8 @@ export const bannedInstallations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex("banned_installations_installation_id_unique").on(t.installationId),
+    // The latest ban per installation, compared with the latest lift.
+    index("banned_installations_installation_created_idx").on(t.installationId, t.createdAt),
     index("banned_installations_source_user_idx").on(t.sourceUserId),
   ],
 );
@@ -359,6 +363,31 @@ export const admins = pgTable(
     check("admins_role_valid", sql`${t.role} in ${ADMIN_ROLES}`.inlineParams()),
     check("admins_email_lowercase", sql`${t.email} = lower(${t.email})`),
     uniqueIndex("admins_email_unique").on(t.email),
+  ],
+);
+
+/**
+ * Device ban lifts (part 17; rule 12): a superadmin lifts a banned installation with a reason,
+ * logged in `admin_actions` in the same transaction. Append-only like the rest; a ban counts only
+ * when the latest ban row of the installation is newer than the latest lift. Stored with the full
+ * installation id for enforcement and kept after account deletion like `banned_installations`.
+ */
+export const installationBanLifts = pgTable(
+  "installation_ban_lifts",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    installationId: uuid().notNull(),
+    /** Admin who lifted the device ban; the row stays after the admin is disabled. */
+    liftedBy: uuid()
+      .notNull()
+      .references(() => admins.id),
+    /** Same 1..500 characters limit as `admin_actions_reason_length`. */
+    reason: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("installation_ban_lifts_reason_length", sql`char_length(${t.reason}) between 1 and 500`),
+    index("installation_ban_lifts_installation_created_idx").on(t.installationId, t.createdAt),
   ],
 );
 

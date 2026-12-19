@@ -37,6 +37,8 @@ export const RULES = {
   RECEIPT_PHOTO_RETENTION_DAYS: 90,
   /** Devices not seen for this long are deleted (part 17; same as GPS points). */
   DEVICE_RETENTION_DAYS: 90,
+  /** At most this many installations seen in the last 90 days per account (part 17). */
+  DEVICE_MAX_PER_ACCOUNT: 10,
   /** Pix payment validity (section 4.2). */
   PIX_VALID_MINUTES: 30,
   /** Safety period between the conclusion and the withdrawal (section 4.4) [A CONFIRMAR]. */

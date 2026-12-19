@@ -134,8 +134,11 @@ um alerta por par (embarcador + motorista) ou por motorista por semana:
 - `many_releases`: motorista com `RULES.FRAUD_RELEASES` ou mais códigos revogados em `RULES.FRAUD_RELEASES_DAYS`
   dias (liberação pelo embarcador, desistência do motorista ou prazo ocioso);
 - `shared_device`: `RULES.FRAUD_SHARED_DEVICE_ACCOUNTS` ou mais contas vistas no mesmo aparelho em
-  `RULES.FRAUD_SHARED_DEVICE_DAYS` dias, uma vez por aparelho por mês (`details.accounts` e `details.userIds`
-  com os ids das contas separados por vírgula; `userId` é a primeira em ordem).
+  `RULES.FRAUD_SHARED_DEVICE_DAYS` dias, uma vez por aparelho por mês. A agregação roda em SQL
+  (`group by installation_id having count(distinct user_id) >= ...`) e a gravação vai em páginas de
+  até 500 instalações; a `dedupe_key` usa `HMAC-SHA256(THROTTLE_KEY_SECRET, "installation\0" + id)`
+  mais o mês (nunca o id completo) e `details` leva `accounts`, `userIds` (ids das contas separados por
+  vírgula) e `installationIdShort` (8 primeiros caracteres); `userId` é a primeira conta em ordem.
 
-`details` guarda só contagens e medidas (nunca coordenadas). O suporte decide na parte 12; nenhum sinal bloqueia
-uma conta sozinho.
+`details` guarda só contagens, medidas e o id encurtado (nunca coordenadas nem o id completo). O
+suporte decide na parte 12; nenhum sinal bloqueia uma conta sozinho.

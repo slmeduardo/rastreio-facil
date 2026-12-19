@@ -12,6 +12,7 @@ import {
   type AdminReceiptResponse,
   type AdminRevealField,
   type AdminRevealResponse,
+  type AdminUnbanDeviceResponse,
   type AdminUserDetailResponse,
   type AdminUserSearchResponse,
   distanceMeters,
@@ -199,7 +200,16 @@ export class AdminPanelService {
       db
         .select()
         .from(fraudFlags)
-        .where(or(eq(fraudFlags.userId, userId), eq(fraudFlags.otherUserId, userId)))
+        .where(
+          or(
+            eq(fraudFlags.userId, userId),
+            eq(fraudFlags.otherUserId, userId),
+            and(
+              eq(fraudFlags.kind, "shared_device"),
+              sql`${userId}::text = ANY(string_to_array(${fraudFlags.details} ->> 'userIds', ','))`,
+            ),
+          ),
+        )
         .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
         .limit(LIST_LIMIT),
       this.devices.listForUser(userId),
@@ -652,6 +662,41 @@ export class AdminPanelService {
   }
 
   /**
+   * Lifts a device ban of an account's device (superadmin only at the route): inserts the
+   * append-only `installation_ban_lifts` row and records `unban_device` in `admin_actions`, both in
+   * the same transaction. The panel only shows the 8-character short id; it never leaves the panel
+   * (the audit logs the short id only). An unknown account/device is `404 not_found`.
+   */
+  async unbanDevice(
+    adminId: string,
+    ip: string,
+    userId: string,
+    installationIdShort: string,
+    reason: string | null | undefined,
+  ): Promise<AdminUnbanDeviceResponse> {
+    const trimmed = this.actions.requireReason(reason);
+    const shortId = installationIdShort.toLowerCase();
+    const db = this.database.db;
+    return db.transaction(async (tx) => {
+      const installationId = await this.devices.findInstallationIdByShort(tx, userId, shortId);
+      if (installationId === null) throw notFound();
+      const liftedAt = await this.devices.liftInstallationBan(tx, installationId, adminId, trimmed);
+      const liftedAtIso = liftedAt.toISOString();
+      await this.actions.recordMutation(tx, {
+        adminId,
+        ip,
+        action: "unban_device",
+        targetType: "user",
+        targetId: userId,
+        reason: trimmed,
+        before: { installationIdShort: shortId, banned: true },
+        after: { installationIdShort: shortId, banned: false, liftedAt: liftedAtIso },
+      });
+      return { liftedAt: liftedAtIso };
+    });
+  }
+
+  /**
    * Bans an account with a reason (superadmin only at the route) and records `ban_user` in the
    * same transaction. The row is locked with `FOR UPDATE`; a concurrent ban waits, sees it already
    * banned and gets `409 already_banned` without an extra record.
@@ -781,9 +826,9 @@ export class AdminPanelService {
   /** Maps fraud flags to the shared contract with the related account emails masked. */
   private async withMaskedEmails(rows: readonly FraudFlagRow[]): Promise<AdminFraudFlag[]> {
     const ids = new Set<string>();
-    for (const row of rows) {
-      if (row.userId !== null) ids.add(row.userId);
-      if (row.otherUserId !== null) ids.add(row.otherUserId);
+    const idsByRow = rows.map((row) => flagUserIds(row));
+    for (const row of idsByRow) {
+      for (const id of row) ids.add(id);
     }
     const accounts =
       ids.size === 0
@@ -793,7 +838,7 @@ export class AdminPanelService {
             .from(users)
             .where(inArray(users.id, [...ids]));
     const emails = new Map(accounts.map((account) => [account.id, account.email]));
-    return rows.map((row) => ({
+    return rows.map((row, index) => ({
       id: row.id,
       kind: row.kind,
       dedupeKey: row.dedupeKey,
@@ -803,8 +848,23 @@ export class AdminPanelService {
       otherUserId: row.otherUserId,
       otherUserEmail:
         row.otherUserId === null ? null : maskAdminEmail(emails.get(row.otherUserId) ?? ""),
+      involvedEmails: (idsByRow[index] ?? []).map((id) => maskAdminEmail(emails.get(id) ?? "")),
       details: row.details,
       createdAt: row.createdAt.toISOString(),
     }));
   }
+}
+
+/** Every account id involved in a flag: both columns plus the comma-separated `details.userIds`. */
+function flagUserIds(row: Pick<FraudFlagRow, "userId" | "otherUserId" | "details">): string[] {
+  const ids = new Set<string>();
+  if (row.userId !== null) ids.add(row.userId);
+  if (row.otherUserId !== null) ids.add(row.otherUserId);
+  const userIds = row.details.userIds;
+  if (typeof userIds === "string") {
+    for (const id of userIds.split(",")) {
+      if (id !== "") ids.add(id);
+    }
+  }
+  return [...ids];
 }

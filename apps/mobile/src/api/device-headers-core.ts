@@ -20,7 +20,10 @@ interface DeviceHeaderInfo {
 }
 
 export interface DeviceHeadersProvider {
-  /** The installation id created once on the first open and reused until the app is reinstalled. */
+  /**
+   * The installation id created once on the first open and reused on later opens; on iOS the
+   * Keychain may keep it across a reinstall (on Android and the web a reinstall creates a new one).
+   */
   getInstallationId(): Promise<string>;
   /** The four device headers sent on every request (part 17). Never throws. */
   deviceHeaders(): Promise<Record<string, string>>;

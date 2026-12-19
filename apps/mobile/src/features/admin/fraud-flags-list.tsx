@@ -7,9 +7,10 @@ import { colors, type } from "@/theme";
 import { formatDateTime, fraudFlagTitle } from "./admin-format";
 
 function flagDetail(flag: AdminFraudFlag): string {
-  const emails = [flag.userEmail, flag.otherUserEmail].filter(
-    (email): email is string => email !== null,
-  );
+  const emails =
+    flag.involvedEmails.length > 0
+      ? flag.involvedEmails
+      : [flag.userEmail, flag.otherUserEmail].filter((email): email is string => email !== null);
   return `${formatDateTime(flag.createdAt)} · ${emails.length > 0 ? emails.join(" · ") : "—"}`;
 }
 

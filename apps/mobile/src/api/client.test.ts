@@ -393,6 +393,48 @@ describe("createApiClient", () => {
     expect(getDeviceHeaders).toHaveBeenCalledTimes(2);
   });
 
+  it("AC-17.5 aborts after awaiting device headers without calling fetch", async () => {
+    const calls: { url: string; init: FetchInit }[] = [];
+    let release: (() => void) | undefined;
+    const getDeviceHeaders = jest.fn(
+      () =>
+        new Promise<Record<string, string>>((resolve) => {
+          release = () =>
+            resolve({
+              "x-installation-id": "2b3c4d5e-6f7a-4b8c-9d0e-2f3a4b5c6d7e",
+              "x-app-platform": "web",
+              "x-app-version": "1.2.3",
+              "x-os-version": "17.4",
+            });
+        }),
+    );
+    const client = createApiClient({
+      baseUrl: "http://localhost:3000",
+      fetch: (url, init) => {
+        calls.push({ url, init });
+        return Promise.resolve(respond(204, ""));
+      },
+      getToken: () => TOKEN,
+      onSessionExpired: jest.fn(),
+      getDeviceHeaders,
+    });
+    const scope = new AbortController();
+    const pending = client.request({
+      method: "GET",
+      path: "/auth/me",
+      response: null,
+      auth: true,
+      signal: scope.signal,
+    });
+    await Promise.resolve();
+    scope.abort();
+    release?.();
+
+    await expect(pending).resolves.toEqual({ ok: false, error: { kind: "network" } });
+    expect(getDeviceHeaders).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+  });
+
   it("never logs (rules 2.6 and 13)", async () => {
     const spies = (["log", "warn", "error", "info", "debug"] as const).map((method) =>
       jest.spyOn(console, method).mockImplementation(() => {}),

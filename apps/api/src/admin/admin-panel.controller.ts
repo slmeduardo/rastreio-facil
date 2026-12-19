@@ -24,10 +24,12 @@ import {
   type AdminReceiptResponse,
   type AdminRevealRequest,
   type AdminRevealResponse,
+  type AdminUnbanDeviceResponse,
   type AdminUserDetailResponse,
   type AdminUserSearchQuery,
   type AdminUserSearchResponse,
   type ApiError,
+  adminDeviceShortIdSchema,
   adminFraudFlagsQuerySchema,
   adminReasonRequestSchema,
   adminRevealRequestSchema,
@@ -145,6 +147,21 @@ export class AdminPanelController {
     @Body(reasonPipe) body: AdminReasonRequest,
   ): Promise<AdminBanResponse> {
     return this.panel.ban(admin.admin.id, ip, id, body.reason);
+  }
+
+  /** Lifts one device ban of an account with a reason, superadmin only; logs unban_device. */
+  @AdminRoles("superadmin")
+  @Post("users/:id/devices/:shortId/unban")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  unbanDevice(
+    @CurrentAdmin() admin: AdminContext,
+    @Ip() ip: string,
+    @Param("id", adminUuidPipe) id: string,
+    @Param("shortId", new ZodValidationPipe(adminDeviceShortIdSchema)) shortId: string,
+    @Body(reasonPipe) body: AdminReasonRequest,
+  ): Promise<AdminUnbanDeviceResponse> {
+    return this.panel.unbanDevice(admin.admin.id, ip, id, shortId, body.reason);
   }
 
   /** Sends the standard reset link through the normal request path; logs send_password_reset. */

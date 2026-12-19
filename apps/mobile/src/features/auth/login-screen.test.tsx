@@ -121,7 +121,7 @@ describe("LoginScreen: sending", () => {
     await fill("ana@example.com", "segredo-123");
     await pressEnter();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Sua conta foi bloqueada. Fale com o suporte.",
+      "Este acesso está bloqueado. Se acha que é um engano, fale com o suporte.",
     );
     expect(screen).toHavePathname("/login");
     expect(button()).toBeEnabled();
