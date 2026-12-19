@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte      | Entrega                                                                        | Spec                                     |
-| ---------- | ------------------------------------------------------------------------------ | ---------------------------------------- |
-| 12 Suporte | Painel do suporte com login forte, registro imutável, bloqueio e link de senha | [em execução](parts/12-support-admin.md) |
+Nada em execução: a próxima parte sai de "Depois".
 
 ## Próximo
 
@@ -30,6 +28,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [12 Painel de suporte](parts/12-support-admin.md)                                                             | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [09 Dinheiro e antifraude](parts/09-money-antifraud.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [10 Privacidade](parts/10-privacy.md)                                                                         | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [06 Corrigir endereços](parts/06-address-edits.md)                                                            | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |

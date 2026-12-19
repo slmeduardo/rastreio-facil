@@ -1,6 +1,6 @@
 # 12 — Painel de suporte
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/support-admin`
 - **Regras:** 12 de [business-rules.md](../../product/business-rules.md);
   [0043](../../decisions/0043-support-admin-approval.md)
@@ -164,4 +164,17 @@ docs/architecture/overview.md, CHANGELOG.md, docs/product/launch-checklist.md al
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+| Decisão                                                                                                   | Por quê                                                                                                     |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| A busca aceita só o e-mail completo ou o id, e cada busca entra no registro (com um hash, nunca o e-mail) | Revisão de segurança: a busca por prefixo deixava reconstruir o e-mail letra por letra, driblando a máscara |
+| O bloqueio e o registro dele acontecem na mesma transação, com a linha da conta travada                   | Revisão: um bloqueio sem registro, ou dois bloqueios com o autor errado, eram possíveis                     |
+| Teto de 20 códigos errados por administrador em 24 h; ao estourar, novos códigos param por 24 h           | Revisão: com a senha e um IP liberado, o código de 6 dígitos cedia em semanas                               |
+| O link de senha é registrado antes de sair                                                                | Nenhum e-mail sai sem rastro                                                                                |
+| A posição exata do canhoto só aparece em "Ver canhoto", com motivo                                        | É a posição do motorista                                                                                    |
+| Entrar, errar o código e sair também entram no registro                                                   | Rastro completo de quem usou o painel                                                                       |
+| `ADMIN_ALLOWED_IPS` recusa `/0`                                                                           | Uma faixa assim abriria o painel para a internet                                                            |
+| Ver pontos e canhotos tem limite de 60 por hora por administrador                                         | Evita extrair dados em massa                                                                                |
+| A sessão do painel fica no `sessionStorage` e some ao fechar a aba                                        | Sessão curta também no navegador                                                                            |
+| O cabeçalho `x-admin-session` aparece no CORS de todas as rotas                                           | Limite do `@fastify/cors` global; aceito e anotado em `admin.md`                                            |

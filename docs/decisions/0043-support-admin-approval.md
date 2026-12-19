@@ -14,4 +14,6 @@ Segundo administrador para ações financeiras, papel de suporte restrito e aces
 
 ## Consequências
 
-Nada implementado. Entra na parte 12.
+- Parte 12 (2026-12-18): papéis `superadmin` e `support` (o `support` não bloqueia), painel só de IPs em
+  `ADMIN_ALLOWED_IPS`, registro imutável. Ainda não há ações de dinheiro no painel, então o segundo aprovador espera
+  a primeira delas.
