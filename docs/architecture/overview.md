@@ -27,6 +27,9 @@
 | Lint                                  | Biome, ESLint e knip                                                | [0033](../decisions/0033-biome-plus-eslint.md)                                                             |
 | Builds do app                         | EAS                                                                 | [0006](../decisions/0006-eas-cloud-builds.md)                                                              |
 
+O passo a passo para colocar a API e o site no ar (imagem Docker, banco com dois papéis, migrations de
+produção, segredos, exemplo no Fly.io e volta atrás) está em [deploy.md](deploy.md).
+
 ## O caminho de um pedido
 
 1. A tela (`apps/mobile/src/features/<domínio>`) chama uma função de `src/api/`.

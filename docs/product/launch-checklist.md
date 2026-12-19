@@ -32,6 +32,10 @@ completa do deploy está em [Pré-requisitos do primeiro deploy](#6-pré-requisi
 
 ## 3. Deploy
 
+A imagem da API, o migrador de produção, o papel de banco separado, os cabeçalhos de segurança e o
+site estático estão prontos na parte 16; o passo a passo está em
+[deploy.md](../architecture/deploy.md). O que depende do dono continua abaixo.
+
 - [ ] Todos os itens da [seção 6](#6-pré-requisitos-do-primeiro-deploy): provedores reais de Pix e
       endereço; e-mail e fotos configurados pelo dono; HTTPS com HSTS; variáveis e segredos; log do
       Postgres sem dado pessoal; papel do banco separado; CSP do site; `SUPPORT_EMAIL`; backups com
@@ -97,9 +101,12 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY` (a API recusa `local` em produção).
 - [ ] `APP_URL` com a origem `https://` do site (a API recusa outra coisa em produção); o link de nova
       senha aberto por um celular real chega à tela certa.
-- [ ] **HTTPS com HSTS** (regra 12: dados "criptografados em trânsito"). Os headers de segurança
-      (HSTS incluído) também escritos pelo `handleFrameworkError` (`apps/api/src/app-setup.ts`): as
-      respostas dos erros do roteador (`400`/`414`) não passam por nenhum hook (plano 0007).
+- [x] **Cabeçalhos de segurança da API** (parte 16, AC-16.3): `X-Content-Type-Options`,
+      `Referrer-Policy`, `X-Frame-Options` e `Content-Security-Policy` em toda resposta e
+      `Strict-Transport-Security` só com `NODE_ENV=production`, inclusive nos erros do roteador
+      (`400`/`414`) escritos pelo `handleFrameworkError` (`apps/api/src/app-setup.ts`).
+- [ ] **HTTPS com HSTS no domínio real** (regra 12: dados "criptografados em trânsito"): certificado e
+      proxy do host; conferir no deploy real que a API chega em `https://` com os cabeçalhos e HSTS.
 - [ ] `CORS_ORIGINS` só com origens `https://`.
 - [ ] `TRUST_PROXY` com os IPs/CIDRs do proxy real ou `loopback`/`linklocal`/`uniquelocal` (nunca número,
       `true` nem CIDR mais largo que /8 ou /7; a API recusa). **Verificado no deploy real:** um login
@@ -123,25 +130,33 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       ambiente do processo, no script `start` ou Dockerfile, e não no código).
 - [ ] Termos e política de privacidade publicados (plano **0032**) e `CURRENT_TERMS_VERSION` diferente
       de `"draft"` (a API se recusa a subir em produção sem isso).
-- [ ] `NODE_ENV=production` no ambiente do processo, conferido no deploy real. Sem ele a API não exige
+- [ ] `NODE_ENV=production` no ambiente do processo, conferido no deploy real (a imagem da parte 16 já
+      fixa `ENV NODE_ENV=production`; falta conferir no host). Sem ele a API não exige
       `THROTTLE_KEY_SECRET` nem `CPF_HASH_SECRET` (gera um segredo aleatório por processo: os contadores
       recomeçam e os hashes de `banned_cpfs` deixam de bater a cada boot), não recusa os termos `"draft"`
       e trata o ambiente como dev (o Pix simulado só sobe com `NODE_ENV` explícito de dev/teste e banco
       local, plano 0020).
-- [ ] **Papel do banco da API separado do dono das migrations** (plano 0019, Em aberto 11): `REVOKE`
-      de escrita direta nas tabelas de dinheiro (`shipper_credit_balances`) e funções de lançamento
-      `SECURITY DEFINER`; as travas do banco não valem para o dono das tabelas. Esse papel também não
-      pode ter `ALTER`/`DISABLE TRIGGER`: o só de inclusão de `admin_actions` depende dos gatilhos
-      `admin_actions_append_only` e `admin_actions_no_truncate` (só o dono das tabelas consegue
-      desligá-los).
+- [x] **Papel do banco da API separado do dono das migrations** (parte 16, AC-16.2): `rastreio_app`,
+      criado por `apps/api/scripts/db-roles.sql`, não é dono, não tem `TRUNCATE` nem
+      `ALTER`/`DISABLE TRIGGER` — o só de inclusão de `admin_actions` depende dos gatilhos
+      `admin_actions_append_only` e `admin_actions_no_truncate` —, e as tabelas, sequências e funções
+      futuras do dono entram por `ALTER DEFAULT PRIVILEGES`; `apps/api/src/db/db-roles.int-spec.ts`
+      prova leitura, escrita e as três recusas.
+- [ ] **Travas de dinheiro para o papel da API** (plano 0019, Em aberto 11): `REVOKE` de escrita direta
+      nas tabelas de dinheiro (`shipper_credit_balances`) e funções de lançamento `SECURITY DEFINER`;
+      as travas do banco não valem para o dono das tabelas.
 - [ ] Consulta jurídica e contábil (seção 2). Inclui as bases legais e os
       prazos do inventário da exclusão de conta ([auth.md](../architecture/auth.md#exclusão-de-conta)).
-- [ ] **CSP e `Referrer-Policy` do site** (headers do servidor estático; o token da sessão fica no
+- [x] **Site do embarcador em arquivos estáticos** (parte 16, AC-16.4):
+      `pnpm --filter @rastreio/mobile build:web` gera a pasta `dist` em `apps/mobile`; a CI confere
+      `index.html`, rotas do embarcador e ausência de segredos (`.github/scripts/ci-image-smoke.sh`).
+- [ ] **CSP e `Referrer-Policy` do site** (dono, no CDN; headers do servidor estático; o token da sessão fica no
       `localStorage`, plano 0009, Em aberto 3, `[A CONFIRMAR]`): `Content-Security-Policy: default-src
   'self'; script-src 'self'; connect-src 'self' <API_ORIGIN>; img-src 'self' data:; style-src 'self'
   'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
       (`'unsafe-inline'` em estilos porque o `react-native-web` injeta `<style>`) e `Referrer-Policy:
-  no-referrer`, validados com `npx expo export -p web` (plano 0014, Testes manuais 4). Nenhum script de terceiros no
+  no-referrer`, validados com `npx expo export -p web` (plano 0014, Testes manuais 4). A CSP
+      recomendada e os demais cabeçalhos do CDN estão em [deploy.md](../architecture/deploy.md). Nenhum script de terceiros no
       site; o primeiro que entrar reabre a decisão do cookie `HttpOnly`.
 - [ ] `SUPPORT_EMAIL` com uma caixa **monitorada** (a API não sobe em produção sem ele): é o endereço
       que o aviso de exclusão de conta dá a quem não pediu a exclusão (plano 0008).

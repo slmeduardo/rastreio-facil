@@ -107,3 +107,41 @@ jobs:
       # No env: uses the default rastreio_test URL on localhost.
       - name: Database integration tests
         run: pnpm test:db
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # rastreio/rastreio is a local and CI-only credential; never reuse it as a secret elsewhere.
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rastreio
+          POSTGRES_PASSWORD: rastreio
+          POSTGRES_DB: rastreio
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U rastreio -d rastreio"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the API image, migrate and smoke the deploy
+        run: bash .github/scripts/ci-image-smoke.sh

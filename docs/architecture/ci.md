@@ -1,6 +1,6 @@
 # CI
 
-GitHub Actions (`.github/workflows/ci.yml`), em cada push na `main` e em cada PR, com dois jobs em
+GitHub Actions (`.github/workflows/ci.yml`), em cada push na `main` e em cada PR, com três jobs em
 paralelo:
 
 - **`check`**: `pnpm check` (tipos, Biome, ESLint, knip, `docs:check` e testes unitários), **sem banco** no job. Prova que os
@@ -10,6 +10,15 @@ paralelo:
   crescente, mais `drizzle-kit check`); `pnpm db:migrate` duas vezes e contagem de
   `drizzle.__drizzle_migrations` igual às entradas do journal; `pnpm test:db`. O `DATABASE_URL` existe
   **só** nos dois passos `db:migrate`; o `test:db` roda sem `.env` e sem `DATABASE_URL`.
+- **`image`** (Postgres 17, igual ao `docker-compose.yml`, timeout de 15 min): constrói a imagem da
+  API da raiz, cria um banco descartável `rastreio_image_smoke`, roda o migrador de produção
+  (`node dist/db/migrate.js`) duas vezes, aplica `apps/api/scripts/db-roles.sql` e confere o papel
+  `rastreio_app`; verifica que o container roda como `node` e não tem `.env`; confere que
+  `NODE_ENV=production` ainda recusa os provedores simulados (bloqueios de `apps/api/src/config/env.ts`
+  enquanto não há Pix e busca de endereço reais), sobe a API com `rastreio_app` para conferir
+  `/health` e os cabeçalhos de segurança; por fim gera o site estático
+  (`pnpm --filter @rastreio/mobile build:web`) e confere `index.html`, rotas do embarcador e ausência
+  de segredos. O roteiro fica em `.github/scripts/ci-image-smoke.sh` e roda igual na máquina.
 - **Migrations commitadas são append-only:** a CI reprova o PR que modifica, apaga ou renomeia um `.sql`
   ou snapshot já existente na base. O migrator não compara o hash, então uma edição nunca chegaria aos
   bancos existentes. O `_journal.json` também é append-only: as entradas da base precisam continuar
@@ -28,6 +37,7 @@ BASE_SHA=$(git merge-base HEAD origin/main) bash .github/scripts/ci-migrations-a
 pnpm db:migrate
 DB_CONTAINER=$(docker compose ps -q db) bash .github/scripts/ci-migrations-applied.sh
 pnpm test:db
+bash .github/scripts/ci-image-smoke.sh
 ```
 
 Trocar a base de um PR (por exemplo, de uma branch empilhada para a `main`) **não** dispara a CI: os

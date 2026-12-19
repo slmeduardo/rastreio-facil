@@ -15,7 +15,10 @@ afterEach(async () => {
 
 /** The raw Fastify instance of the adapter, with a route that answers `request.ip`. */
 async function ipFor(trustProxy: Env["TRUST_PROXY"], remoteAddress: string): Promise<string> {
-  const instance = createFastifyAdapter({ TRUST_PROXY: trustProxy }).getInstance();
+  const instance = createFastifyAdapter({
+    TRUST_PROXY: trustProxy,
+    NODE_ENV: "test",
+  }).getInstance();
   close = () => instance.close();
   instance.get("/ip", (request) => ({ ip: request.ip }));
   const res = await instance.inject({
@@ -101,7 +104,10 @@ describe("handleFrameworkError", () => {
   });
 
   it("answers a malformed URL on the adapter's own instance without echoing it", async () => {
-    const instance = createFastifyAdapter({ TRUST_PROXY: false }).getInstance();
+    const instance = createFastifyAdapter({
+      TRUST_PROXY: false,
+      NODE_ENV: "test",
+    }).getInstance();
     close = () => instance.close();
     instance.get("/ok", () => ({ ok: true }));
 

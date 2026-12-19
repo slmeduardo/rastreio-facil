@@ -7,6 +7,7 @@
     "start": "expo start --dev-client",
     "go": "expo start --go",
     "web": "expo start --web",
+    "build:web": "expo export --platform web",
     "typecheck": "tsc --noEmit",
     "test": "jest --selectProjects native && jest --selectProjects web",
     "test:web": "jest --selectProjects web"

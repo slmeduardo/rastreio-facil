@@ -16,26 +16,31 @@ import {
 import { createTestApp, type TestApp } from "./test/test-app.js";
 
 /**
- * The HTTP surface configured by app-setup.ts (plan 0007): CORS from CORS_ORIGINS (the test env
- * lists http://localhost:8081), only `application/json` bodies, and the errors of the Fastify router.
+ * The HTTP surface configured by app-setup.ts (plan 0007, part 16): CORS from CORS_ORIGINS (the
+ * test env lists http://localhost:8081), only `application/json` bodies, the errors of the Fastify
+ * router and the security headers (AC-16.3).
  */
 
 const ALLOWED_ORIGIN = "http://localhost:8081";
 const PASSWORD = "a strong password";
+const HSTS_VALUE = "max-age=31536000; includeSubDomains";
 
 let testApp: TestApp;
 let corsOffApp: TestApp;
+let productionApp: TestApp;
 
 beforeAll(async () => {
   testApp = await createTestApp();
   corsOffApp = await createTestApp({ env: { CORS_ORIGINS: [] } });
+  // Production only for the adapter and ConfigService: HSTS must appear here and nowhere else.
+  productionApp = await createTestApp({ env: { NODE_ENV: "production" } });
 });
 
 afterAll(async () => {
   try {
     await assertDefaultInjectIpUnused(testApp.db);
   } finally {
-    await Promise.all([testApp.app.close(), corsOffApp.app.close()]);
+    await Promise.all([testApp.app.close(), corsOffApp.app.close(), productionApp.app.close()]);
   }
 });
 
@@ -260,5 +265,55 @@ describe("errors of the Fastify router", () => {
     expectApiError(res, 400, "bad_request");
     expect(res.body).not.toContain("%E0");
     expect(res.body).not.toContain("%A4%A");
+  });
+});
+
+function expectSecurityHeaders(
+  headers: Record<string, string | string[] | number | undefined>,
+  production: boolean,
+): void {
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["referrer-policy"]).toBe("no-referrer");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'");
+  if (production) {
+    expect(headers["strict-transport-security"]).toBe(HSTS_VALUE);
+  } else {
+    expect(headers["strict-transport-security"]).toBeUndefined();
+  }
+}
+
+describe("security headers on every response (AC-16.3)", () => {
+  it.each([
+    ["a 200", "/health", 200],
+    ["a 401", "/auth/me", 401],
+    ["a 404", "/no-such-route", 404],
+    ["a router 400 (malformed URL)", "/%E0%A4%A", 400],
+  ])("writes the headers on %s (AC-16.3)", async (_label, url, status) => {
+    const res = await testApp.app.inject({ method: "GET", url });
+
+    expect(res.statusCode).toBe(status);
+    expectSecurityHeaders(res.headers, false);
+  });
+
+  it("adds HSTS on every response with NODE_ENV=production (AC-16.3)", async () => {
+    for (const [url, status] of [
+      ["/health", 200],
+      ["/auth/me", 401],
+      ["/no-such-route", 404],
+      ["/%E0%A4%A", 400],
+    ] as const) {
+      const res = await productionApp.app.inject({ method: "GET", url });
+
+      expect(res.statusCode).toBe(status);
+      expectSecurityHeaders(res.headers, true);
+    }
+  });
+
+  it("omits HSTS outside production (AC-16.3)", async () => {
+    const res = await testApp.app.inject({ method: "GET", url: "/health" });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["strict-transport-security"]).toBeUndefined();
   });
 });
