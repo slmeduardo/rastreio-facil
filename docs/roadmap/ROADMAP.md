@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte           | Entrega                                                                        | Spec                                     |
+| --------------- | ------------------------------------------------------------------------------ | ---------------------------------------- |
+| 08 Notificações | E-mail nos momentos da carga, com caixa de saída confiável e opção de desligar | [em execução](parts/08-notifications.md) |
 
 ## Próximo
 
