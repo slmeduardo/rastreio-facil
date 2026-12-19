@@ -408,6 +408,15 @@ e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlock
   item novo falha até ser declarado. **No aparelho**, todo plano que guarda dado da conta acrescenta
   um cleaner a `LOCAL_DATA_CLEANERS` (`apps/mobile/src/features/auth/local-data.ts`), com escopo (e
   `stop` se coleta em segundo plano), e a linha no teste de guarda (`local-data-coverage.test.ts`);
-  ver [mobile.md](mobile.md#limpeza-dos-dados-locais). **Restauração de backup:** o roteiro lê as linhas `account
-  deleted <uuid>` do log posteriores ao ponto restaurado e, para cada uma, apaga `email_tokens`,
-  `sessions` e `user_devices` e chama `anonymize`, **antes** de abrir a API ao público.
+  ver [mobile.md](mobile.md#limpeza-dos-dados-locais). **Restauração de backup:** antes de abrir a
+  API ao público, o roteiro roda primeiro o ensaio
+  `pnpm --filter @rastreio/api deletions:replay --dry-run < logs.txt` (na imagem,
+  `node dist/admin/replay-deletions.js --dry-run < logs.txt`) e depois de verdade
+  `pnpm --filter @rastreio/api deletions:replay < logs.txt`, sem `--dry-run`. O comando lê as linhas
+  `account deleted <uuid>` do log, apaga `email_tokens`, `sessions` e `user_devices`, abre mão dos
+  saldos e chama `anonymize` (o mesmo passo da exclusão normal), sem mandar e-mail nem limpar
+  contadores. Conta com `blocked` (carga ativa ou saque em andamento no backup) não é escrita e é
+  resolvida à mão pelo suporte antes de rodar o comando de novo; `blocked` ou `failed` fazem o comando
+  sair com código 1. O dono guarda os logs da API por prazo **pelo menos igual ao dos backups**,
+  senão as exclusões posteriores ao ponto restaurado se perdem. Ver
+  [deploy.md](deploy.md#voltar-atrás-rollback).

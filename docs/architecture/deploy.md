@@ -337,11 +337,25 @@ no navegador (console sem violação de CSP) e confira `Referrer-Policy` com um 
   caso contrário, prefira corrigir para frente com uma imagem/migration nova.
 - **Banco:** migrations não têm rollback automático. Se uma migration precisar ser revertida no
   banco, restaure o backup do provedor e **reaplique as exclusões de conta posteriores ao ponto
-  restaurado** (linhas `account deleted <uuid>` do log → apague `email_tokens` e `sessions` e chame
-  `AccountDeletionService.anonymize`); para mudanças de schema, prefira uma migration corretiva
-  nova. Ao restaurar num cluster novo, rode as migrations com a imagem atual e **rode
+  restaurado antes de abrir a API ao público**; para mudanças de schema, prefira uma migration
+  corretiva nova. O dono precisa guardar os logs da API por um prazo **pelo menos igual ao dos
+  backups** em lugar pesquisável: o comando de reaplicação lê as linhas `account deleted <uuid>`
+  desde o ponto restaurado. Com o log em `logs.txt`, o roteiro é:
+  1. Ensaio, sem escrever nada: `pnpm --filter @rastreio/api deletions:replay --dry-run < logs.txt`
+     no código, ou `node dist/admin/replay-deletions.js --dry-run < logs.txt` na imagem (no console
+     do Fly, já em `/app`; `DATABASE_URL` de `rastreio_app` basta).
+  2. Rode de verdade, sem `--dry-run`, com o mesmo comando completo:
+     `pnpm --filter @rastreio/api deletions:replay < logs.txt` (na imagem,
+     `node dist/admin/replay-deletions.js < logs.txt`).
+  3. O comando imprime uma linha por conta (`<uuid> deleted`, `already_deleted`, `missing`,
+     `blocked <código>` ou `failed <Erro>`) e os totais no fim; nunca imprime e-mail, nome ou CPF.
+     `blocked` (carga ativa ou saque em andamento no backup) não escreve nada: o suporte resolve a
+     carga ou o saque à mão e roda o comando de novo. Qualquer `blocked` ou `failed` faz o comando
+     sair com código 1; confira `blocked=0` e `failed=0` antes de abrir a API ao público (rodar de
+     novo não estraga nada).
+     Ao restaurar num cluster novo, rode as migrations com a imagem atual e **rode
   `apps/api/scripts/db-roles.sql` de novo** como o dono: o papel `rastreio_app` é do cluster e não
-  vem no dump (atualize `DATABASE_URL` se a senha mudar).
+     vem no dump (atualize `DATABASE_URL` se a senha mudar).
 - **Papel da API:** `apps/api/scripts/db-roles.sql` é idempotente; rodá-lo de novo restaura as
   permissões e gira a senha de `rastreio_app` (atualize `DATABASE_URL` e reinicie a API). Ele não
   remove privilégios extras concedidos manualmente.

@@ -65,6 +65,91 @@ function invalidCredentials(): ForbiddenException {
   return new ForbiddenException(body);
 }
 
+/**
+ * Pseudonymizes the row (decision 2): `deleted-<id>@invalid`, a hash that never matches, no name,
+ * no verification or password change dates, and `deleted_at`. `users_deleted_anonymized` refuses
+ * the UPDATE if any of them is forgotten. Returns `deleted_at`. The caller deletes `email_tokens`
+ * and then `sessions` in the same transaction, before this.
+ */
+async function anonymizeUser(executor: DbExecutor, userId: string): Promise<Date> {
+  const [row] = await executor
+    .update(users)
+    .set({
+      name: null,
+      email: sql`'deleted-' || ${users.id}::text || '@invalid'`,
+      passwordHash: "!",
+      emailVerifiedAt: null,
+      passwordChangedAt: null,
+      deletedAt: sql`now()`,
+    })
+    .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+    .returning({ deletedAt: users.deletedAt });
+  if (!row?.deletedAt) throw new Error("account not found or already deleted");
+  return row.deletedAt;
+}
+
+export interface EraseLockedDeps {
+  credit: Pick<ShipperCreditService, "forfeitOnAccountDeletion">;
+  wallet: Pick<DriverWalletService, "closeOnAccountDeletion">;
+  /** Lets the HTTP path keep its public `anonymize` method (and its tests) in the shared order. */
+  anonymize?: (executor: DbExecutor, userId: string) => Promise<Date>;
+}
+
+/**
+ * The single erase step of account deletion and of the backup-restore replay (part 18): gives up
+ * shipper credit and driver wallet balances, deletes `email_tokens`, `sessions` and `user_devices`,
+ * and anonymizes the row. The caller holds the `users` row lock (`FOR UPDATE`) and the transaction.
+ * Before the anonymization: the database refuses entries of a deleted account.
+ */
+export async function eraseAccountLocked(
+  executor: DbExecutor,
+  userId: string,
+  deps: EraseLockedDeps,
+): Promise<Date> {
+  await deps.credit.forfeitOnAccountDeletion(executor, userId);
+  await deps.wallet.closeOnAccountDeletion(executor, userId);
+  await executor.delete(emailTokens).where(eq(emailTokens.userId, userId));
+  await executor.delete(sessions).where(eq(sessions.userId, userId));
+  await executor.delete(userDevices).where(eq(userDevices.userId, userId));
+  return (deps.anonymize ?? anonymizeUser)(executor, userId);
+}
+
+/**
+ * The first thing that keeps the account from being deleted, or null. Today only an active load
+ * (decision 7): as shipper, any of `ACTIVE_LOAD_STATUSES_BY_ROLE.shipper`; as driver, `linked` or
+ * `tracking`. Runs inside the deletion's transaction, after the `users` row is locked. The money
+ * plans (0025, 0030) append their blockers here (decision 8).
+ */
+export async function findDeletionBlocker(
+  executor: DbExecutor,
+  user: Pick<AuthUser, "id">,
+  wallet: Pick<DriverWalletService, "hasProcessingWithdrawal">,
+): Promise<AccountDeletionBlocker | null> {
+  const [load] = await executor
+    .select({ status: loads.status })
+    .from(loads)
+    .where(
+      or(
+        and(
+          eq(loads.shipperId, user.id),
+          inArray(loads.status, [...ACTIVE_LOAD_STATUSES_BY_ROLE.shipper]),
+        ),
+        and(
+          eq(loads.driverId, user.id),
+          inArray(loads.status, [...ACTIVE_LOAD_STATUSES_BY_ROLE.driver]),
+        ),
+      ),
+    )
+    .orderBy(asc(loads.createdAt))
+    .limit(1);
+  if (!load) {
+    const pending = await wallet.hasProcessingWithdrawal(executor, user.id);
+    return pending ? { code: "withdrawal_pending" } : null;
+  }
+  if (!isBlockingStatus(load.status)) throw new Error("unexpected load status");
+  return { code: "active_load", loadStatus: load.status };
+}
+
 type Outcome =
   | { kind: "gone" }
   | { kind: "password_changed" }
@@ -144,13 +229,7 @@ export class AccountDeletionService {
       if (balanceCents > 0 && !acknowledgeBalanceLoss) {
         return { kind: "blocked", blocker: { code: "balance_not_acknowledged", balanceCents } };
       }
-      // Before the anonymization: the database refuses entries of a deleted account.
-      await this.credit.forfeitOnAccountDeletion(tx, user.id);
-      await this.wallet.closeOnAccountDeletion(tx, user.id);
-      await tx.delete(emailTokens).where(eq(emailTokens.userId, user.id));
-      await tx.delete(sessions).where(eq(sessions.userId, user.id));
-      await tx.delete(userDevices).where(eq(userDevices.userId, user.id));
-      const deletedAt = await this.anonymize(tx, user.id);
+      const deletedAt = await this.eraseLocked(tx, user.id);
       return { kind: "deleted", email: locked.email, deletedAt };
     });
 
@@ -168,38 +247,27 @@ export class AccountDeletionService {
   }
 
   /**
-   * The first thing that keeps the account from being deleted, or null. Today only an active load
-   * (decision 7): as shipper, any of `ACTIVE_LOAD_STATUSES_BY_ROLE.shipper`; as driver, `linked` or
-   * `tracking`. Runs inside the deletion's transaction, after the `users` row is locked. The money
-   * plans (0025, 0030) append their blockers here (decision 8).
+   * The single erase step shared by the HTTP deletion and the backup-restore replay (part 18). The
+   * caller holds the `users` row lock (`FOR UPDATE`) and the transaction.
+   */
+  async eraseLocked(executor: DbExecutor, userId: string): Promise<Date> {
+    return eraseAccountLocked(executor, userId, {
+      credit: this.credit,
+      wallet: this.wallet,
+      anonymize: (tx, id) => this.anonymize(tx, id),
+    });
+  }
+
+  /**
+   * The first thing that keeps the account from being deleted, or null. Runs inside the deletion's
+   * transaction, after the `users` row is locked. The money plans (0025, 0030) append their blockers
+   * in `findDeletionBlocker` (decision 8).
    */
   async findBlocker(
     executor: DbExecutor,
     user: Pick<AuthUser, "id">,
   ): Promise<AccountDeletionBlocker | null> {
-    const [load] = await executor
-      .select({ status: loads.status })
-      .from(loads)
-      .where(
-        or(
-          and(
-            eq(loads.shipperId, user.id),
-            inArray(loads.status, [...ACTIVE_LOAD_STATUSES_BY_ROLE.shipper]),
-          ),
-          and(
-            eq(loads.driverId, user.id),
-            inArray(loads.status, [...ACTIVE_LOAD_STATUSES_BY_ROLE.driver]),
-          ),
-        ),
-      )
-      .orderBy(asc(loads.createdAt))
-      .limit(1);
-    if (!load) {
-      const pending = await this.wallet.hasProcessingWithdrawal(executor, user.id);
-      return pending ? { code: "withdrawal_pending" } : null;
-    }
-    if (!isBlockingStatus(load.status)) throw new Error("unexpected load status");
-    return { code: "active_load", loadStatus: load.status };
+    return findDeletionBlocker(executor, user, this.wallet);
   }
 
   /**
@@ -209,20 +277,7 @@ export class AccountDeletionService {
    * `email_tokens` and then `sessions` in the same transaction, before this.
    */
   async anonymize(executor: DbExecutor, userId: string): Promise<Date> {
-    const [row] = await executor
-      .update(users)
-      .set({
-        name: null,
-        email: sql`'deleted-' || ${users.id}::text || '@invalid'`,
-        passwordHash: "!",
-        emailVerifiedAt: null,
-        passwordChangedAt: null,
-        deletedAt: sql`now()`,
-      })
-      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
-      .returning({ deletedAt: users.deletedAt });
-    if (!row?.deletedAt) throw new Error("account not found or already deleted");
-    return row.deletedAt;
+    return anonymizeUser(executor, userId);
   }
 
   /** Step 5: best effort, never throws. `subject.email` is the email read under the lock. */

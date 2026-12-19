@@ -143,4 +143,9 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+| Tema                           | Decisão                                                                                                                                                                                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reaproveitar o bloqueio        | `findBlocker` também saiu para uma função (`findDeletionBlocker`) para o comando usar a mesma regra sem montar o `AccountDeletionService` (que exige throttle, mailer e config). O passo comum é `eraseAccountLocked`, chamado pelo método público `eraseLocked` do serviço e pelo comando. |
+| Ensaio executa a exclusão toda | O `--dry-run` roda o passo comum completo dentro da transação e desfaz no fim, para a classificação ser a mesma de uma execução real (inclusive falhas de gatilho); só a saída troca `deleted` por `would_delete`.                                                                          |
