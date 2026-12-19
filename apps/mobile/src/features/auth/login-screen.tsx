@@ -1,5 +1,5 @@
 import { loginRequestSchema } from "@rastreio/shared";
-import { Link, Stack } from "expo-router";
+import { Link, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Text, type TextInputInstance, View } from "react-native";
 import * as authApi from "@/api/auth-api";
@@ -25,6 +25,8 @@ import { DEFAULT_429_SECONDS } from "@/hooks/use-submit";
 import { colors, spacing, TOUCH_TARGET, type } from "@/theme";
 import { useAuth } from "./auth-context";
 import { type LoginField, loginFieldMessages } from "./login-field-messages";
+import { parseLoginNext } from "./login-next";
+import { clearPendingLoginNext, setPendingLoginNext } from "./login-next-pending";
 import type { SignedOutNotice } from "./session-store";
 import { STORE_FAILED, useAuthSubmit } from "./use-auth-submit";
 
@@ -85,6 +87,8 @@ export function noticeTone(notice: SignedOutNotice): "error" | "info" {
  */
 export function LoginScreen() {
   const { state, api } = useAuth();
+  const params = useLocalSearchParams<{ next?: string | string[] }>();
+  const next = parseLoginNext(params.next);
   const notice = state.status === "signedOut" ? state.notice : null;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -116,7 +120,15 @@ export function LoginScreen() {
       (errors.email !== undefined ? emailRef : passwordRef).current?.focus();
       return;
     }
-    const outcome = await submitAndSignIn(() => authApi.login(api, parsed.data));
+    const outcome = await submitAndSignIn(
+      () => authApi.login(api, parsed.data),
+      next === null
+        ? undefined
+        : { beforeSignIn: (response) => setPendingLoginNext(next, response.user.id) },
+    );
+    if (outcome.kind !== "signedIn") {
+      clearPendingLoginNext();
+    }
     if (outcome.kind === "skipped" || outcome.kind === "signedIn") {
       return; // Already sending or cooling down; or signed in, and the guard left this screen.
     }

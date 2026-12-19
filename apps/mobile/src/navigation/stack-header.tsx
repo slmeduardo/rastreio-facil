@@ -2,6 +2,7 @@ import { type Href, type NativeStackHeaderProps, router } from "expo-router";
 import { AppBar } from "@/components/ui/app-bar";
 import { PageTitle } from "@/components/ui/page-title";
 import { useAuth } from "@/features/auth/auth-context";
+import { useLoginNextLanding } from "./login-next-landing";
 import { useWideWeb } from "./use-wide-web";
 
 /**
@@ -46,15 +47,18 @@ function StackHeader({
   const { options, route, navigation, back } = props;
   const { state } = useAuth();
   const wideWeb = useWideWeb();
+  const loginLanding = useLoginNextLanding();
   const wideShipper = wideWeb && state.status === "signedIn" && state.user.role === "shipper";
   const title = options.title ?? route.name;
   const backTo = BACK_TO[route.name];
   const onBack =
     back === undefined
       ? undefined
-      : backTo === undefined
+      : loginLanding && route.name === "delete-account"
         ? () => navigation.goBack()
-        : () => router.dismissTo(backTo);
+        : backTo === undefined
+          ? () => navigation.goBack()
+          : () => router.dismissTo(backTo);
   if (lightOnWideShipper && wideShipper) {
     return (
       <PageTitle

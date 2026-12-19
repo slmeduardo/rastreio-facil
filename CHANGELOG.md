@@ -3,6 +3,23 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 19 — Página pública para excluir a conta (2026-12-19)
+
+Quem tem conta acha na web, sem instalar o app, como excluir a conta (link exigido pelo Google Play).
+
+### Adicionado
+
+- `/account-deletion`, aberta com ou sem login: passos no app e no site, o que é apagado e o que fica (o mesmo
+  texto dos termos) e o botão "Entrar e excluir a conta", que depois do login abre "Excluir conta" com o início
+  por baixo.
+- O login aceita `?next=delete-account` de uma lista fechada; qualquer outro valor é ignorado.
+- Os termos têm o link "Como excluir sua conta".
+
+### Corrigido
+
+- No site, os botões que só navegam ("Nova carga", "Ver cargas", "Ir para a carteira") apareciam como texto
+  simples; voltaram a ter cara de botão.
+
 ## Parte 18 — Restaurar backup sem trazer contas excluídas (2026-12-19)
 
 Restaurar um backup do banco não traz de volta quem excluiu a conta depois dele.
