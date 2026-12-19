@@ -55,7 +55,7 @@ function userDetail(): AdminUserDetailResponse {
     user: {
       id: USER_ID,
       role: "driver",
-      name: "Eduardo",
+      name: "Maria Teste",
       email: "ed***@gm***.com",
       createdAt: CREATED_AT,
       deletedAt: null,
@@ -220,7 +220,7 @@ describe("AC-12.8 — Site do painel de suporte", () => {
       "the masked user detail",
     );
     expect(text()).toContain("***.456.789-**");
-    expect(text()).toContain("Eduardo");
+    expect(text()).toContain("Maria Teste");
 
     await click(buttonByText(document, "Revelar"));
     await waitFor(
@@ -257,6 +257,21 @@ describe("AC-12.8 — Site do painel de suporte", () => {
     window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
     await openAdmin(`/admin/users/${USER_ID}`);
     await waitFor(() => (text().includes("ed***@gm***.com") ? true : null), "the user detail");
+    const banButton = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (element) => (element.textContent ?? "").trim() === "Bloquear conta",
+    );
+    expect(banButton).toBeUndefined();
+  });
+
+  it("AC-12.8 conta já bloqueada não mostra o botão Bloquear conta", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    const detail = userDetail();
+    jest.mocked(adminApi.getUser).mockResolvedValue({
+      ok: true,
+      data: { ...detail, user: { ...detail.user, bannedAt: CREATED_AT, banReason: "Fraude" } },
+    });
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("Fraude") ? true : null), "the banned user detail");
     const banButton = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).find(
       (element) => (element.textContent ?? "").trim() === "Bloquear conta",
     );

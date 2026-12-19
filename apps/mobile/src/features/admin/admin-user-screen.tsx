@@ -200,7 +200,8 @@ function LoadedUser({
           variant="secondary"
           onPress={() => setResetOpen(true)}
         />
-        {superadmin ? (
+        {/* A banned account cannot be banned again (409): hide the action once it is done. */}
+        {superadmin && user.bannedAt === null ? (
           <Button label="Bloquear conta" variant="danger" onPress={() => setBanOpen(true)} />
         ) : null}
       </View>
