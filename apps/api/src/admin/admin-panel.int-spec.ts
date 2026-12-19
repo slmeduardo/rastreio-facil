@@ -245,11 +245,9 @@ describe("support panel views (AC-12.5)", () => {
       details: { releases: 4 },
     });
 
-    const exact = await adminCall(
-      session.token,
-      "GET",
-      `/admin/users?query=${encodeURIComponent(driver.email.toUpperCase())}`,
-    );
+    const exact = await adminCall(session.token, "POST", "/admin/users/search", {
+      query: driver.email.toUpperCase(),
+    });
     expect(exact.statusCode).toBe(200);
     expect(exact.headers["cache-control"]).toBe("no-store");
     const exactBody = adminUserSearchResponseSchema.parse(JSON.parse(exact.body));
@@ -264,17 +262,17 @@ describe("support panel views (AC-12.5)", () => {
     });
     expect(exact.body).not.toContain(driver.email);
 
-    const prefix = await adminCall(
-      session.token,
-      "GET",
-      `/admin/users?query=${encodeURIComponent(driver.email.split("@")[0] ?? "")}`,
-    );
+    const prefix = await adminCall(session.token, "POST", "/admin/users/search", {
+      query: driver.email.split("@")[0] ?? "",
+    });
     expect(prefix.statusCode).toBe(200);
     const prefixBody = adminUserSearchResponseSchema.parse(JSON.parse(prefix.body));
     expect(prefixBody.users).toEqual([]);
     expect(prefix.body).not.toContain(driver.email);
 
-    const byId = await adminCall(session.token, "GET", `/admin/users?query=${driver.user.id}`);
+    const byId = await adminCall(session.token, "POST", "/admin/users/search", {
+      query: driver.user.id,
+    });
     expect(byId.statusCode).toBe(200);
     const byIdBody = adminUserSearchResponseSchema.parse(JSON.parse(byId.body));
     expect(byIdBody.users).toHaveLength(1);
@@ -357,6 +355,39 @@ describe("support panel views (AC-12.5)", () => {
     expect(shipperBody.payout).toBeNull();
     expect(shipperBody.credit?.balanceCents).toBe(RULES.LOAD_PRICE_CENTS);
     expect(shipperBody.credit?.entries).toHaveLength(1);
+  });
+
+  it("AC-22.5 searches by email with POST /admin/users/search and the old GET answers 404", async () => {
+    const admin = await createAdmin(testApp.app, "superadmin");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const target = await newUser("driver");
+
+    const found = await adminCall(session.token, "POST", "/admin/users/search", {
+      query: target.email,
+    });
+    expect(found.statusCode).toBe(200);
+    expect(found.headers["cache-control"]).toBe("no-store");
+    const body = adminUserSearchResponseSchema.parse(JSON.parse(found.body));
+    expect(body.users).toHaveLength(1);
+    expect(body.users[0]?.id).toBe(target.user.id);
+    expect(found.body).not.toContain(target.email);
+
+    const logs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(eq(adminActions.action, "search_users"), eq(adminActions.adminId, admin.admin.id)),
+      );
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ targetType: "query", targetId: "email", reason: null });
+    expect(JSON.stringify(logs[0])).not.toContain(target.email);
+
+    const oldGet = await adminCall(
+      session.token,
+      "GET",
+      `/admin/users?query=${encodeURIComponent(target.email)}`,
+    );
+    expectApiError(oldGet, 404, "not_found");
   });
 
   it("AC-12.5 requires a reason to reveal, returns the clear value and logs it without the value", async () => {

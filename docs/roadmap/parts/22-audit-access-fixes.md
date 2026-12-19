@@ -118,3 +118,12 @@ Cada etapa termina com `pnpm check` verde e um commit.
 ## Decisões tomadas na execução
 
 Só o que a spec não previa.
+
+- **Liberar CPF:** o CPF não pode ser anulado no perfil (`driver_payout_profiles_guard` o recusa), então
+  a liberação apaga a linha inteira de `driver_payout_profiles` (só possível porque a conta nunca teve
+  saque; não há histórico financeiro do perfil a preservar). O `release_cpf` em `admin_actions` grava
+  `before/after` só com `{ hasPayoutProfile }`, sem o CPF. O `403` para `support` reaproveita o guard do
+  painel (`admin_forbidden`), como nas demais rotas só de `superadmin`.
+- **Exportação de carga liberada:** o contrato mínimo usa `{ id, linkedAt, releasedAt }`, com as datas do
+  código revogado por `shipper`/`idle`. Se o mesmo motorista voltou a dirigir a carga até o fim, vale a
+  carga completa. Conta excluída não tem perfil liberado (`404`).

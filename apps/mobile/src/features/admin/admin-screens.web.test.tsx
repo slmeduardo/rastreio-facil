@@ -249,6 +249,28 @@ describe("AC-12.8 — Site do painel de suporte", () => {
     });
   });
 
+  it("AC-22.5 busca a conta pelo e-mail e chama a API no POST", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.searchUsers).mockResolvedValue({ ok: true, data: { users: [] } });
+    await openAdmin("/admin");
+    await waitFor(() => (text().includes("Buscar conta") ? true : null), "the account search");
+
+    await typeInto(fieldByLabel("Buscar conta"), "maria@example.com");
+    await click(buttonByText(document, "Buscar"));
+
+    await waitFor(
+      () => (jest.mocked(adminApi.searchUsers).mock.calls.length > 0 ? true : null),
+      "the search request",
+    );
+    expect(adminApi.searchUsers).toHaveBeenCalledWith(
+      expect.anything(),
+      ADMIN_TOKEN,
+      "maria@example.com",
+    );
+    expect(window.location.href).not.toContain("maria");
+    expect(window.location.href).not.toContain("example.com");
+  });
+
   it("AC-12.8 superadmin vê o botão Bloquear conta", async () => {
     window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
     await openAdmin(`/admin/users/${USER_ID}`);

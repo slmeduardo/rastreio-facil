@@ -63,11 +63,11 @@ export const adminActionsResponseSchema = z.strictObject({
 });
 export type AdminActionsResponse = z.infer<typeof adminActionsResponseSchema>;
 
-/** Search query of `GET /admin/users`: an exact email (case-insensitive) or a user id (uuid). */
-export const adminUserSearchQuerySchema = z.object({
+/** Body of `POST /admin/users/search`: an exact email (case-insensitive) or a user id (uuid). */
+export const adminUserSearchRequestSchema = z.object({
   query: z.string().trim().min(3).max(254),
 });
-export type AdminUserSearchQuery = z.infer<typeof adminUserSearchQuerySchema>;
+export type AdminUserSearchRequest = z.infer<typeof adminUserSearchRequestSchema>;
 
 /** A request that only carries the mandatory audit reason of a sensitive admin action. */
 export const adminReasonRequestSchema = z.object({ reason: z.string() });

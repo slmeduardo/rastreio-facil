@@ -82,8 +82,9 @@ export function searchUsers(
   query: string,
 ): Promise<ApiResult<AdminUserSearchResponse>> {
   return api.request({
-    method: "GET",
-    path: `/admin/users?query=${encodeURIComponent(query)}`,
+    method: "POST",
+    path: "/admin/users/search",
+    body: { query },
     response: adminUserSearchResponseSchema,
     ...adminSession(token),
   });

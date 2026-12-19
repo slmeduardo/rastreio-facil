@@ -95,8 +95,9 @@ export class AdminPanelService {
   ) {}
 
   /**
-   * Search by exact email (case-insensitive) or user id (uuid) only: no prefix matching, so the
-   * panel cannot be used to reconstruct an address. At most 20 accounts (one in practice), newest
+   * `POST /admin/users/search`: exact email (case-insensitive) or user id (uuid) only, in the body
+   * so the email never goes in a URL (part 22). No prefix matching, so the panel cannot be used to
+   * reconstruct an address. At most 20 accounts (one in practice), newest
    * first, email always masked. Every search is logged as `search_users` with target `"email"` or
    * `"id"`, never the clear e-mail, and only a sha256 of the normalized query in `after`.
    */
