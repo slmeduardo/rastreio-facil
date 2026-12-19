@@ -18,6 +18,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from
 import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { driverWalletEntries, loadAddressEdits, loadCodes, loads, users } from "../db/schema.js";
+import { PixRecordsService } from "../payments/pix-records.service.js";
 
 type LinkResult =
   | { kind: "linked"; load: DriverLoad }
@@ -31,6 +32,7 @@ export class DriverLoadsService {
   constructor(
     private readonly database: DatabaseService,
     private readonly throttle: ThrottleService,
+    private readonly records: PixRecordsService,
   ) {}
 
   /** The active load or, without one, how the last tracked load ended. */
@@ -201,8 +203,9 @@ export class DriverLoadsService {
   }
 
   /**
-   * Shows the load of `code` without linking it or touching the load and its code. Same attempt
-   * limit as `link`: a wrong code keeps the attempt, a valid code or an active load gives it back.
+   * Shows the load of `code` without linking it or touching the load and its code, except that a
+   * returned Pix revokes the active code. Same attempt limit as `link`: a wrong or returned code
+   * keeps the attempt, a valid code or an active load gives it back.
    */
   async preview(driver: AuthUser, code: string, ip: string): Promise<DriverLoadPreview> {
     const subject = { email: driver.email, ip };
@@ -212,26 +215,36 @@ export class DriverLoadsService {
       const body: ApiError = { code: "driver_has_active_load" };
       throw new ConflictException(body);
     }
-    const [row] = await this.database.db
-      .select({
-        pickupAddress: loads.pickupAddress,
-        pickupLat: loads.pickupLat,
-        pickupLng: loads.pickupLng,
-        dropoffAddress: loads.dropoffAddress,
-        dropoffLat: loads.dropoffLat,
-        dropoffLng: loads.dropoffLng,
-        driverRewardCents: loads.driverRewardCents,
-      })
-      .from(loadCodes)
-      .innerJoin(loads, eq(loads.id, loadCodes.loadId))
-      .where(
-        and(
-          eq(loadCodes.code, code),
-          eq(loadCodes.status, "active"),
-          gt(loadCodes.expiresAt, sql`now()`),
-          eq(loads.status, "paid"),
-        ),
-      );
+    const row = await this.database.db.transaction(async (tx) => {
+      const [found] = await tx
+        .select({
+          loadId: loads.id,
+          name: loads.name,
+          pickupAddress: loads.pickupAddress,
+          pickupLat: loads.pickupLat,
+          pickupLng: loads.pickupLng,
+          dropoffAddress: loads.dropoffAddress,
+          dropoffLat: loads.dropoffLat,
+          dropoffLng: loads.dropoffLng,
+          driverRewardCents: loads.driverRewardCents,
+        })
+        .from(loadCodes)
+        .innerJoin(loads, eq(loads.id, loadCodes.loadId))
+        .where(
+          and(
+            eq(loadCodes.code, code),
+            eq(loadCodes.status, "active"),
+            gt(loadCodes.expiresAt, sql`now()`),
+            eq(loads.status, "paid"),
+          ),
+        );
+      if (!found) return null;
+      if (await this.records.wasReturned(tx, found.loadId)) {
+        await this.revokeActiveCode(tx, found.loadId);
+        return null;
+      }
+      return found;
+    });
     if (!row) {
       const body: ApiError = { code: "invalid_code" };
       throw new NotFoundException(body);
@@ -252,7 +265,7 @@ export class DriverLoadsService {
       dropoff,
       distanceMeters: Math.round(distanceMeters(pickup, dropoff)),
       rewardCents: row.driverRewardCents,
-      name: null,
+      name: row.name,
     };
   }
 
@@ -284,6 +297,10 @@ export class DriverLoadsService {
       .where(eq(loads.id, found.loadId))
       .for("update");
     if (load?.status !== "paid") return { kind: "invalid_code" };
+    if (await this.records.wasReturned(tx, found.loadId)) {
+      await this.revokeActiveCode(tx, found.loadId);
+      return { kind: "invalid_code" };
+    }
     const used = await tx
       .update(loadCodes)
       .set({ status: "used", usedAt: sql`now()`, usedBy: driverId })
@@ -300,5 +317,12 @@ export class DriverLoadsService {
     const linked = await this.active(driverId, tx);
     if (!linked) throw new Error("linked load not found");
     return { kind: "linked", load: linked };
+  }
+
+  private async revokeActiveCode(tx: DbExecutor, loadId: string): Promise<void> {
+    await tx
+      .update(loadCodes)
+      .set({ status: "revoked" })
+      .where(and(eq(loadCodes.loadId, loadId), eq(loadCodes.status, "active")));
   }
 }

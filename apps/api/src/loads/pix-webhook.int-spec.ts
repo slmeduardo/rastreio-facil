@@ -4,18 +4,22 @@ import type { Load, LoadQuote } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  loadCodes,
   loads,
   pixChargeReversals,
   pixCharges,
   pixPayments,
   pixWebhookEvents,
+  shipperCreditEntries,
 } from "../db/schema.js";
 import type { PixProvider, PixWebhookRequest } from "../payments/pix-provider.js";
 import { PixRecordsService } from "../payments/pix-records.service.js";
+import { pixTxid } from "../payments/pix-txid.js";
 import { PIX_WEBHOOK_BODY_LIMIT } from "../payments/pix-webhook-body.js";
 import { createUserWithSession, expectApiError } from "../test/auth-fixtures.js";
 import { createTestApp, getFakePixProvider, type TestApp } from "../test/test-app.js";
 import { DevPixModule } from "./dev-pix.module.js";
+import { LoadPaymentsService } from "./load-payments.service.js";
 
 let testApp: TestApp;
 
@@ -106,6 +110,22 @@ async function expire(loadId: string): Promise<void> {
     await tx.update(loads).set({ status: "payment_expired" }).where(eq(loads.id, loadId));
   });
 }
+
+/** Test database only: moves a charge's deadline back without the immutability triggers. */
+async function moveChargeDeadline(chargeId: string, minutesAgo: number): Promise<void> {
+  await testApp.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx
+      .update(pixCharges)
+      .set({
+        createdAt: sql`now() - make_interval(mins => ${minutesAgo + 60})`,
+        expiresAt: sql`now() - make_interval(mins => ${minutesAgo})`,
+      })
+      .where(eq(pixCharges.id, chargeId));
+  });
+}
+
+const runExpiry = () => testApp.app.get(LoadPaymentsService).expireUnpaid();
 
 describe("POST /webhooks/pix", () => {
   it("pays the load once, however many times it is delivered", async () => {
@@ -243,6 +263,85 @@ describe("POST /webhooks/pix", () => {
     const left = await testApp.db.select().from(pixWebhookEvents);
     expect(left.map((row) => row.eventId)).toContain(recent);
     expect(left.map((row) => row.eventId)).not.toContain(old);
+  });
+
+  it("revokes the active code when the webhook records a reversal (AC-20.4)", async () => {
+    const { load, charge } = await newCharge();
+    expect((await deliver(paymentNotice(charge.providerChargeId))).statusCode).toBe(204);
+    const before = await testApp.db
+      .select({ status: loadCodes.status })
+      .from(loadCodes)
+      .where(eq(loadCodes.loadId, load.id));
+    expect(before).toEqual([{ status: "active" }]);
+    const notice = fake().reverse(charge.providerChargeId, { amountCents: 100, reason: "med" });
+    if (!notice) throw new Error("unknown charge");
+    const warn = vi.spyOn(Logger.prototype, "warn");
+
+    try {
+      expect((await deliver(notice)).statusCode).toBe(204);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`Pix for support: txid=${pixTxid(charge.id)} reversal_med`),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+
+    const after = await testApp.db
+      .select({ status: loadCodes.status })
+      .from(loadCodes)
+      .where(eq(loadCodes.loadId, load.id));
+    expect(after).toEqual([{ status: "revoked" }]);
+  });
+});
+
+describe("Pix expiry asks the provider first", () => {
+  it("applies a Pix paid within the deadline when the notice never arrived (AC-20.1)", async () => {
+    const { load, charge } = await newCharge();
+    // Paid 20 minutes ago, before the deadline moved to 10 minutes ago; no notice delivered.
+    fake().pay(charge.providerChargeId, new Date(Date.now() - 20 * 60_000));
+    await moveChargeDeadline(charge.id, 10);
+
+    await runExpiry();
+
+    expect(await statusOf(load.id)).toEqual({ load: "paid", charge: "paid" });
+    expect(await dispositionsOf(charge.id)).toEqual(["applied"]);
+    const codes = await testApp.db
+      .select({ status: loadCodes.status })
+      .from(loadCodes)
+      .where(eq(loadCodes.loadId, load.id));
+    expect(codes).toEqual([{ status: "active" }]);
+    const credits = await testApp.db
+      .select()
+      .from(shipperCreditEntries)
+      .where(eq(shipperCreditEntries.loadId, load.id));
+    expect(credits).toHaveLength(0);
+  });
+
+  it("keeps a pending charge while the provider is down before 24 h, then expires it with support notice (AC-20.2)", async () => {
+    const { load, charge } = await newCharge();
+    // 23 h 55 min after the deadline: still inside the 24 h window, past the 5 min grace.
+    await moveChargeDeadline(charge.id, 23 * 60 + 55);
+    fake().failGetCharge(1_000);
+    const warn = vi.spyOn(Logger.prototype, "warn");
+
+    try {
+      await runExpiry();
+      expect(await statusOf(load.id)).toEqual({ load: "awaiting_payment", charge: "pending" });
+      expect(warn).not.toHaveBeenCalledWith(
+        expect.stringContaining("expired_without_provider_answer"),
+      );
+
+      // 24 h 5 min after the deadline: expiry gives up asking and warns support.
+      await moveChargeDeadline(charge.id, 24 * 60 + 5);
+      await runExpiry();
+      expect(await statusOf(load.id)).toEqual({ load: "payment_expired", charge: "expired" });
+      expect(warn).toHaveBeenCalledWith(
+        `Pix for support: txid=${pixTxid(charge.id)} expired_without_provider_answer`,
+      );
+    } finally {
+      warn.mockRestore();
+      fake().failGetCharge(0);
+    }
   });
 });
 

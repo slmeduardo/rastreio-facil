@@ -106,4 +106,9 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+- **Prévia de Pix devolvido também revoga o código:** além do vínculo recusado, a prévia revoga o código ativo numa transação para cumprir a AC-20.3.
+- **Código revogado por devolução fica sem `revoked_at`/`revoked_by`:** `LOAD_CODE_REVOKERS` não tem valor para devolução e a parte não pede migration nova; fica como no cancelamento.
+- **Consulta ao provedor na expiração também registra devoluções:** se o estado pago trouxer MED ou estorno, a mesma transação registra as devoluções e revoga o código ativo, como o webhook.
+- **Pagamento com valor divergente descoberto na expiração:** `receive` registra `amount_mismatch` para o suporte e a expiração da carga segue na mesma transação, para a cobrança não ficar presa em `pending`.

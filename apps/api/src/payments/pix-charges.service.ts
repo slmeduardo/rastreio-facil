@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { RULES } from "@rastreio/shared";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, notInArray, sql } from "drizzle-orm";
 import { describeError } from "../common/safe-exception.filter.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { isOpenPixCharge, pixCharges } from "../db/schema.js";
@@ -10,20 +10,30 @@ import { pixTxid } from "./pix-txid.js";
 /** [A CONFIRMAR] How long after its deadline an unpaid charge is expired (late confirmations). */
 export const PIX_EXPIRY_GRACE_MINUTES = 5;
 
-/** Open charges past their deadline and grace, oldest first, skipping the ones being handled. */
-export function dueChargesQuery(executor: DbExecutor, limit: number) {
+/** Charges past their deadline and grace, oldest first, for one expiry run. */
+export function dueChargesQuery(
+  executor: DbExecutor,
+  limit: number,
+  excludeIds: readonly string[] = [],
+) {
+  const conditions = [
+    isOpenPixCharge(pixCharges.status),
+    sql`${pixCharges.expiresAt} < now() - make_interval(mins => ${PIX_EXPIRY_GRACE_MINUTES})`,
+  ];
+  if (excludeIds.length > 0) conditions.push(notInArray(pixCharges.id, [...excludeIds]));
   return executor
-    .select({ id: pixCharges.id, loadId: pixCharges.loadId })
+    .select({
+      id: pixCharges.id,
+      loadId: pixCharges.loadId,
+      status: pixCharges.status,
+      providerChargeId: pixCharges.providerChargeId,
+      expiresAt: pixCharges.expiresAt,
+      overdue24h: sql<boolean>`${pixCharges.expiresAt} < now() - interval '24 hours'`,
+    })
     .from(pixCharges)
-    .where(
-      and(
-        isOpenPixCharge(pixCharges.status),
-        sql`${pixCharges.expiresAt} < now() - make_interval(mins => ${PIX_EXPIRY_GRACE_MINUTES})`,
-      ),
-    )
+    .where(and(...conditions))
     .orderBy(asc(pixCharges.expiresAt))
-    .limit(limit)
-    .for("update", { skipLocked: true });
+    .limit(limit);
 }
 
 /**
@@ -156,19 +166,18 @@ export class PixChargesService {
     return rows.length > 0;
   }
 
-  /** `creating`/`pending → expired`, one batch. Returns the loads of the expired charges. */
-  async expireDue(tx: DbExecutor, limit: number): Promise<string[]> {
-    const due = await dueChargesQuery(tx, limit);
-    if (due.length === 0) return [];
-    await tx
+  /** Due open charges past the deadline and grace, oldest first. */
+  async dueCharges(limit: number, excludeIds: readonly string[] = []) {
+    return dueChargesQuery(this.database.db, limit, excludeIds);
+  }
+
+  /** `creating`/`pending → expired`, one charge at a time. Null when it already left an open state. */
+  async expire(tx: DbExecutor, chargeId: string): Promise<string | null> {
+    const [row] = await tx
       .update(pixCharges)
       .set({ status: "expired" })
-      .where(
-        inArray(
-          pixCharges.id,
-          due.map((charge) => charge.id),
-        ),
-      );
-    return due.map((charge) => charge.loadId);
+      .where(and(eq(pixCharges.id, chargeId), isOpenPixCharge(pixCharges.status)))
+      .returning({ loadId: pixCharges.loadId });
+    return row?.loadId ?? null;
   }
 }

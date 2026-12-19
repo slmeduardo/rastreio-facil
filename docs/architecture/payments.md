@@ -55,14 +55,25 @@ pré-requisito do deploy ([checklist](../product/launch-checklist.md#6-pré-requ
 ## Expiração do Pix
 
 **Expiração:** a cada 60 s, 5 min de carência após o prazo `[A CONFIRMAR]`; devolve o crédito usado.
-O banco só deixa expirar carga ainda não paga (`drizzle/0011_loads_expiry_guard.sql`).
+O banco só deixa expirar carga ainda não paga (`drizzle/0011_loads_expiry_guard.sql`). Antes de expirar
+uma cobrança `pending`, a rotina pergunta ao provedor (`getCharge`), fora de transação, uma cobrança por
+vez e no máximo 50 por rodada. Se o provedor diz que foi paga com `paidAt` até o fim do prazo, o
+pagamento é aplicado como o webhook faria (`receive`, numa transação com a cobrança travada) e a carga
+vira `paid` com código; nada vira `late` nem crédito. Se não foi paga no prazo (ou sem `paidAt`), a
+cobrança expira como antes. Falha ou demora do provedor deixa a cobrança `pending` para a próxima
+rodada; passadas 24 h do prazo, ela expira como antes e o suporte recebe
+`Pix for support: txid=<txid> expired_without_provider_answer` (sem dados do pagador). Cobrança
+`creating` expira direto. Devoluções encontradas nessa consulta também são registradas e revogam o
+código ativo da carga, como no webhook.
 
 ## Webhook
 
 **Webhook** (0022): `POST /webhooks/pix`, sem sessão, autenticado pela assinatura
 `X-Pix-Signature: t=<unix>,v1=<hex>` (HMAC-SHA256 de `<t>.<corpo cru>`, tolerância de 5 min). Só essa
 rota guarda o corpo cru, com limite de 64 KB. É só um aviso: estado e valor vêm de `getCharge`.
-Idempotente por `pix_webhook_events` (apagados após 30 dias `[A CONFIRMAR]`).
+Idempotente por `pix_webhook_events` (apagados após 30 dias `[A CONFIRMAR]`). Quando registra uma
+devolução (MED ou estorno), revoga na mesma transação o código ativo da carga; o aviso ao suporte
+continua.
 
 ## Registros do dinheiro
 
