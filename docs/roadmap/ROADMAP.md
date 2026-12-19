@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                    | Entrega                                                                     | Spec                                       |
-| ------------------------ | --------------------------------------------------------------------------- | ------------------------------------------ |
-| 09 Dinheiro e antifraude | Conferência diária de caixa, fundo de reserva, bloqueios e sinais de fraude | [em execução](parts/09-money-antifraud.md) |
+Nada em execução: a próxima parte sai de "Depois".
 
 ## Próximo
 
@@ -30,6 +28,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [09 Dinheiro e antifraude](parts/09-money-antifraud.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [10 Privacidade](parts/10-privacy.md)                                                                         | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [06 Corrigir endereços](parts/06-address-edits.md)                                                            | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [14 Fim da carga e pagamento](parts/14-load-closing.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |

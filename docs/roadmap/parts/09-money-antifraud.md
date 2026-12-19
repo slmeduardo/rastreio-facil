@@ -1,6 +1,6 @@
 # 09 — Dinheiro e antifraude
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/money-antifraud`
 - **Regras:** 4.2, 8, 11 e 15 (item 5) de [business-rules.md](../../product/business-rules.md);
   [0038](../../decisions/0038-reserve-fund.md)
@@ -152,4 +152,15 @@ docs/architecture/payments.md, CHANGELOG.md alterar
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+| Decisão                                                                                                  | Por quê                                                                             |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Nova parcela `pending_credit_cents`: crédito aplicado em carga que ainda espera o Pix                    | Revisão de segurança: sem ela o devido caía e podia esconder uma falta              |
+| O saldo do provedor é lido antes e depois da foto do banco; falta só conta se as duas leituras confirmam | Revisão: um saque ou pagamento no meio da conta dava falso alarme ou escondia falta |
+| A conferência que falha (provedor fora) não grava nada e mantém o último resultado                       | Uma falha do provedor não pode derrubar a API nem pausar saques sozinha             |
+| O hash do CPF bloqueado usa o segredo próprio `CPF_HASH_SECRET` (obrigatório em produção)                | Girar o segredo do limitador liberaria todos os CPFs bloqueados                     |
+| Redefinir a senha de conta bloqueada dá `403 account_banned`, sem trocar a senha nem abrir sessão        | Revisão: antes abria sessão, barrada só depois                                      |
+| Carga concluída por canhoto sem nenhum ponto vira `short_trip` (`no_points`)                             | É o caso mais suspeito, e antes passava em branco                                   |
+| Os sinais olham as cargas fechadas nos últimos 10 dias                                                   | O canhoto pode chegar até 8 dias depois do início                                   |
+| As cargas já concluídas antes do fundo ganharam o lançamento de R$ 0,80 na migração                      | O fundo começa coerente com o histórico                                             |
