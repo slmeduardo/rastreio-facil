@@ -23,7 +23,10 @@ export function TrackingClockNotice() {
  * Brings the device in line with each answer of `GET /driver/load`. Called for every state of the
  * home, so a load that ends elsewhere still stops and wipes the tracking on this phone.
  */
-export function useTrackingSync(answer: DriverActiveLoad | null): {
+export function useTrackingSync(
+  answer: DriverActiveLoad | null,
+  fromSnapshot = false,
+): {
   state: TrackingState;
   recheck(): void;
 } {
@@ -38,7 +41,7 @@ export function useTrackingSync(answer: DriverActiveLoad | null): {
       return;
     }
     let current = true;
-    void syncTracking(api, scope, answer.load)
+    void syncTracking(api, scope, answer.load, fromSnapshot)
       .catch((): DeviceTracking => "off")
       .then((state) => {
         if (current) {
@@ -48,7 +51,7 @@ export function useTrackingSync(answer: DriverActiveLoad | null): {
     return () => {
       current = false;
     };
-  }, [api, accountScope, answer, round]);
+  }, [api, accountScope, answer, round, fromSnapshot]);
 
   const recheck = useCallback(() => setRound((n) => n + 1), []);
   const load = answer?.load;

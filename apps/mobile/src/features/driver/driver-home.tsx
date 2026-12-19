@@ -1,5 +1,6 @@
 import {
   type DriverActiveLoad,
+  type DriverLoad,
   type DriverLoadPreview,
   formatCents,
   loadCodeSchema,
@@ -7,7 +8,7 @@ import {
   type Wallet,
 } from "@rastreio/shared";
 import { useScrollToTop } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, type ScrollViewInstance, Text, View } from "react-native";
 import type { ClientError } from "@/api/client";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -39,6 +40,8 @@ import { LoadResult } from "./load-result";
 
 export const BAD_CODE_FORMAT = `O código tem ${RULES.CODE_LENGTH} letras e números.`;
 
+const OFFLINE_RETRY_MS = 30_000;
+
 /** While tracked: notices the end of the load and sends what is queued. */
 const pollWhileTracking = ({ load }: DriverActiveLoad) =>
   load?.status === "tracking" ? 60_000 : null;
@@ -51,42 +54,100 @@ export function DriverHome() {
   const userId = state.status === "signedIn" ? state.user.id : null;
   const { data, error, reload, replace } = useApiQuery(loadApi.getDriverLoad, pollWhileTracking);
   const wallet = useApiQuery(walletApi.getWallet);
-  const tracking = useTrackingSync(data);
   const [code, setCode] = useState("");
   const [preview, setPreview] = useState<DriverLoadPreview | null>(null);
   const [rateLimitNotice, setRateLimitNotice] = useState<CodeNotice | null>(null);
   const [offlineTracking, setOfflineTracking] = useState<{
     userId: string;
     active: boolean;
+    load: DriverLoad | null;
   } | null>(null);
   const action = useSubmit<DriverLoadPreview | DriverActiveLoad>();
   const cancelPreview = useCallback(() => setPreview(null), []);
 
-  const needsOfflineCheck = data === null && error?.kind === "network" && userId !== null;
+  const needsOfflineCheck =
+    data === null &&
+    error !== null &&
+    !(error.kind === "api" && (error.status === 401 || error.status === 404)) &&
+    userId !== null;
+  const offlineSnapshot =
+    needsOfflineCheck && offlineTracking?.userId === userId ? offlineTracking.load : null;
+  const offlineAnswer = useMemo<DriverActiveLoad | null>(
+    () => (offlineSnapshot === null ? null : { load: offlineSnapshot }),
+    [offlineSnapshot],
+  );
+  const tracking = useTrackingSync(data ?? offlineAnswer, offlineAnswer !== null);
+  const clearOfflineLoad = useCallback(() => {
+    setOfflineTracking((current) =>
+      current === null ? null : { ...current, active: false, load: null },
+    );
+  }, []);
+
   useEffect(() => {
     if (!needsOfflineCheck || userId === null) {
       return;
     }
     let active = true;
-    void trackingStore
-      .getActive()
-      .then((tracking) => {
-        if (active) {
-          setOfflineTracking({ userId, active: tracking !== null && tracking.userId === userId });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setOfflineTracking({ userId, active: false });
-        }
-      });
+    void Promise.all([
+      trackingStore.getActive().catch(() => null),
+      trackingStore.getLoadSnapshot(userId).catch(() => null),
+    ]).then(([stored, snapshot]) => {
+      if (active) {
+        setOfflineTracking({
+          userId,
+          active: stored !== null && stored.userId === userId,
+          load: snapshot,
+        });
+      }
+    });
     return () => {
       active = false;
     };
   }, [needsOfflineCheck, userId]);
 
+  useEffect(() => {
+    if (userId === null || data === null) {
+      return;
+    }
+    const persisted =
+      data.load === null
+        ? trackingStore.removeLoadSnapshot()
+        : trackingStore.setLoadSnapshot(userId, data.load);
+    void persisted.catch(() => {});
+  }, [data, userId]);
+
+  useEffect(() => {
+    if (error?.kind === "api" && error.status === 404) {
+      void trackingStore.removeLoadSnapshot().catch(() => {});
+    }
+  }, [error]);
+
+  useEffect(() => {
+    if (!needsOfflineCheck) {
+      return;
+    }
+    const timer = setInterval(reload, OFFLINE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [needsOfflineCheck, reload]);
+
   if (needsOfflineCheck && offlineTracking?.userId !== userId) {
     return <Loading />;
+  }
+  if (data === null && offlineSnapshot !== null) {
+    return (
+      <ActiveLoad
+        load={offlineSnapshot}
+        offline
+        reload={reload}
+        onStarted={(load) => {
+          replace({ load });
+          reload();
+        }}
+        trackingState={tracking.state}
+        onTrackingRecheck={tracking.recheck}
+        onTripEnded={clearOfflineLoad}
+      />
+    );
   }
   if (preview !== null) {
     return (
@@ -120,6 +181,7 @@ export function DriverHome() {
         }}
         trackingState={tracking.state}
         onTrackingRecheck={tracking.recheck}
+        onTripEnded={clearOfflineLoad}
       />
     );
   }
@@ -132,7 +194,10 @@ export function DriverHome() {
       data={data}
       error={error}
       offlineTracking={
-        needsOfflineCheck && offlineTracking?.userId === userId && offlineTracking.active
+        needsOfflineCheck &&
+        offlineTracking?.userId === userId &&
+        offlineTracking.active &&
+        offlineSnapshot === null
       }
       reload={reload}
       reloadWallet={wallet.reload}

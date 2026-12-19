@@ -26,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [23 Viagem sem internet e canhoto que não se perde](parts/23-offline-trip.md)                                 | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [22 Correções da auditoria de acesso](parts/22-audit-access-fixes.md)                                         | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [21 Celular com relógio errado](parts/21-phone-clock.md)                                                      | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [20 Correções da auditoria de dinheiro](parts/20-audit-money-fixes.md)                                        | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |

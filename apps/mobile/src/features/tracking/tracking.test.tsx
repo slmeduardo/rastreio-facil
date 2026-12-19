@@ -1,5 +1,6 @@
 import type { DriverActiveLoad, DriverLoad, TrackingPoint } from "@rastreio/shared";
 import { act, render } from "@testing-library/react-native";
+import * as Location from "expo-location";
 import { fireEvent, screen } from "expo-router/testing-library";
 import { type Ref, useEffect } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
@@ -44,24 +45,54 @@ jest.mock("expo-camera", () => {
   };
 });
 
+jest.mock("expo-location", () => ({
+  Accuracy: { High: 4, Balanced: 2 },
+  ActivityType: { AutomotiveNavigation: 1 },
+  getCurrentPositionAsync: jest.fn(),
+  getLastKnownPositionAsync: jest.fn(),
+  requestForegroundPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  requestBackgroundPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  getBackgroundPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  hasStartedLocationUpdatesAsync: jest.fn(async () => false),
+  startLocationUpdatesAsync: jest.fn(async () => {}),
+  stopLocationUpdatesAsync: jest.fn(async () => {}),
+}));
+
 jest.mock("./location-updates", () => ({
   requestLocationPermission: jest.fn(async () => true),
+  requestForegroundLocationPermission: jest.fn(async () => true),
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),
-  currentPosition: jest.fn(async () => ({ lat: 1, lng: 1, isMocked: false })),
+  currentPosition: jest.fn(async () => ({
+    lat: 1,
+    lng: 1,
+    isMocked: false,
+    timestamp: 1_767_609_600_000,
+    isLastKnown: false,
+  })),
 }));
 
 jest.mock("./tracking-store", () => {
   let active: unknown = null;
   let points: { recordedAt: string }[] = [];
   let receipt: unknown = null;
+  let refusal: string | null = null;
+  let snapshot: { userId: string; load: unknown } | null = null;
   return {
     trackingStore: {
       getActive: async () => active,
       setActive: async (next: unknown) => {
         active = next;
         points = [];
+      },
+      setLoadSnapshot: async (userId: string, load: unknown) => {
+        snapshot = { userId, load };
+      },
+      getLoadSnapshot: async (userId: string) =>
+        snapshot !== null && snapshot.userId === userId ? snapshot.load : null,
+      removeLoadSnapshot: async () => {
+        snapshot = null;
       },
       add: async (_loadId: string, added: { recordedAt: string }[]) => {
         points.push(...added);
@@ -70,17 +101,32 @@ jest.mock("./tracking-store", () => {
       remove: async (times: string[]) => {
         points = points.filter((point) => !times.includes(point.recordedAt));
       },
-      setReceipt: async (_loadId: string, next: unknown) => {
+      setReceipt: async (loadId: string, next: unknown) => {
+        if (active === null || (active as { loadId?: string }).loadId !== loadId) {
+          return false;
+        }
         receipt = next;
+        refusal = null;
+        return true;
       },
       getReceipt: async () => receipt,
       removeReceipt: async () => {
         receipt = null;
       },
+      setReceiptRefusal: async (code: string) => {
+        refusal = code;
+      },
+      getReceiptRefusal: async () => refusal,
+      removeReceiptRefusal: async () => {
+        refusal = null;
+      },
+      count: async () => points.length,
       clear: async () => {
         receipt = null;
+        refusal = null;
         active = null;
         points = [];
+        snapshot = null;
       },
     },
   };
@@ -207,9 +253,165 @@ it("AC-14.6 points answered 404 end tracking and wipe the queue", async () => {
   expect(await trackingStore.oldest(10)).toEqual([]);
 });
 
+describe("AC-23.2 — GPS que não responde", () => {
+  const LAST_KNOWN_AT = 1_767_609_540_000;
+  const LAST_KNOWN = {
+    coords: { latitude: -23.9, longitude: -46.3 },
+    mocked: false,
+    timestamp: LAST_KNOWN_AT,
+  } as unknown as Location.LocationObject;
+
+  it("AC-23.2 waits at most 20 s for a fresh position and then uses the last known one up to 10 min", async () => {
+    jest.useFakeTimers();
+    const actual = jest.requireActual<typeof import("./location-updates")>("./location-updates");
+    jest
+      .mocked(Location.getCurrentPositionAsync)
+      .mockImplementationOnce(() => new Promise(() => {}));
+    jest.mocked(Location.getLastKnownPositionAsync).mockResolvedValueOnce(LAST_KNOWN);
+    let settled: unknown = null;
+    const pending = actual.currentPosition().then((position) => {
+      settled = position;
+      return position;
+    });
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(19_999);
+    });
+    expect(settled).toBeNull();
+    expect(Location.getLastKnownPositionAsync).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    await expect(pending).resolves.toEqual({
+      lat: -23.9,
+      lng: -46.3,
+      isMocked: false,
+      timestamp: LAST_KNOWN_AT,
+      isLastKnown: true,
+    });
+    expect(Location.getLastKnownPositionAsync).toHaveBeenCalledWith({ maxAge: 600_000 });
+  });
+
+  it("AC-23.2 returns the fresh position's own timestamp and marks it as current", async () => {
+    const fresh = {
+      coords: { latitude: -23.8, longitude: -46.2 },
+      mocked: false,
+      timestamp: LAST_KNOWN_AT + 10_000,
+    } as unknown as Location.LocationObject;
+    jest.mocked(Location.getCurrentPositionAsync).mockResolvedValueOnce(fresh);
+    const actual = jest.requireActual<typeof import("./location-updates")>("./location-updates");
+
+    await expect(actual.currentPosition()).resolves.toEqual({
+      lat: -23.8,
+      lng: -46.2,
+      isMocked: false,
+      timestamp: LAST_KNOWN_AT + 10_000,
+      isLastKnown: false,
+    });
+  });
+
+  it("AC-23.2 rejects when the 20 s pass and there is no last known position", async () => {
+    jest.useFakeTimers();
+    const actual = jest.requireActual<typeof import("./location-updates")>("./location-updates");
+    jest
+      .mocked(Location.getCurrentPositionAsync)
+      .mockImplementationOnce(() => new Promise(() => {}));
+    jest.mocked(Location.getLastKnownPositionAsync).mockResolvedValueOnce(null);
+    const pending = actual.currentPosition();
+    const assertion = expect(pending).rejects.toThrow();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(20_000);
+    });
+    await assertion;
+  });
+
+  it("AC-23.2 shows the GPS error with the camera freed to try again when no position is found", async () => {
+    jest.useFakeTimers();
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await store.hydrate();
+    jest.mocked(updates.currentPosition).mockRejectedValueOnce(new Error("no location"));
+    await render(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <AuthProvider store={store}>
+          <ReceiptHarness load={PHOTO_LOAD} />
+        </AuthProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(screen.getByRole("button", { name: "Fotografar canhoto" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Tirar foto e enviar" }));
+    await flush();
+    await flush();
+
+    expect(screen.getByRole("header", { name: "Sem localização agora" })).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "Não conseguimos saber onde você está. Vá para um lugar aberto e tente de novo.",
+      ),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Tentar de novo" }));
+    await flush();
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+    expect(await trackingStore.getReceipt()).toBeNull();
+  });
+
+  it("AC-23.2 keeps Cancelar working while the photo waits for the GPS", async () => {
+    jest.useFakeTimers();
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await store.hydrate();
+    jest.mocked(updates.currentPosition).mockImplementationOnce(
+      (signal?: AbortSignal) =>
+        new Promise<never>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    );
+    await render(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <AuthProvider store={store}>
+          <ReceiptHarness load={PHOTO_LOAD} />
+        </AuthProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(screen.getByRole("button", { name: "Fotografar canhoto" }));
+    await flush();
+    expect(screen.getByText("Enquadre o canhoto inteiro")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Tirar foto e enviar" }));
+    await flush();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
+    await flush();
+    await flush();
+
+    expect(screen.queryByText("Enquadre o canhoto inteiro")).toBeNull();
+    expect(screen.getByText("Entregou? Envie o canhoto.")).toBeOnTheScreen();
+    expect(await trackingStore.getReceipt()).toBeNull();
+  });
+});
+
+it("AC-23.1 an offline snapshot does not wipe the queue when it does not match the active tracking", async () => {
+  const { store } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await trackingStore.add(LOAD_ID, points(2));
+  const staleLinked: DriverLoad = { ...PHOTO_LOAD, status: "linked" };
+
+  await expect(syncTracking(store.api, scope, staleLinked, true)).resolves.toBe("off");
+  expect(updates.stopLocationUpdates).not.toHaveBeenCalled();
+  expect(await trackingStore.getActive()).toEqual({ loadId: LOAD_ID, userId: DRIVER.id });
+  expect(await trackingStore.oldest(10)).toHaveLength(2);
+});
+
 it("the account cleaners stop the collection and wipe the queue", async () => {
   await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
   await trackingStore.add(LOAD_ID, points(1));
+  await trackingStore.setLoadSnapshot(DRIVER.id, PHOTO_LOAD);
+  await trackingStore.setReceiptRefusal("receipt_too_far");
   const cleaner = LOCAL_DATA_CLEANERS.find(({ name }) => name === "tracking-queue");
 
   await cleaner?.stop?.();
@@ -218,6 +420,8 @@ it("the account cleaners stop the collection and wipe the queue", async () => {
   expect(updates.stopLocationUpdates).toHaveBeenCalled();
   expect(await trackingStore.oldest(10)).toEqual([]);
   expect(await trackingStore.getActive()).toBeNull();
+  expect(await trackingStore.getLoadSnapshot(DRIVER.id)).toBeNull();
+  expect(await trackingStore.getReceiptRefusal()).toBeNull();
 });
 
 it("sends the points before the receipt, keeps it offline and drops a refused one", async () => {
@@ -253,6 +457,47 @@ it("sends the points before the receipt, keeps it offline and drops a refused on
   await expect(uploadPending(store.api, scope)).resolves.toBe("ended");
   expect(await trackingStore.getActive()).toBeNull();
   expect(await trackingStore.getReceipt()).toBeNull();
+});
+
+it("AC-23.5 keeps only the refused code and shows its existing message until a new photo is taken", async () => {
+  jest.useFakeTimers();
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  const route = `POST /driver/loads/${LOAD_ID}/receipt`;
+  const photo = { takenAt: new Date().toISOString(), lat: 1, lng: 1, photoBase64: "/9j/" };
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await trackingStore.setReceipt(LOAD_ID, photo);
+  http.script(route, { status: 409, body: { code: "receipt_too_far" } }, "network");
+
+  await expect(uploadPending(store.api, scope)).resolves.toBe("refused");
+  expect(await trackingStore.getReceipt()).toBeNull();
+  expect(await trackingStore.getReceiptRefusal()).toBe("receipt_too_far");
+
+  await render(
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <AuthProvider store={store}>
+        <ReceiptHarness load={PHOTO_LOAD} />
+      </AuthProvider>
+    </SafeAreaProvider>,
+  );
+  await flush();
+  await flush();
+
+  expect(screen.getByText("A foto precisa ser tirada a até 2 km do destino.")).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Fotografar canhoto" }));
+  await flush();
+  expect(screen.getByText("Enquadre o canhoto inteiro")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Tirar foto e enviar" }));
+  await flush();
+  await flush();
+
+  expect(await trackingStore.getReceiptRefusal()).toBeNull();
+  expect(screen.queryByText("A foto precisa ser tirada a até 2 km do destino.")).toBeNull();
+  expect(await trackingStore.getReceipt()).not.toBeNull();
 });
 
 it("AC-14.6 syncTracking ends tracking and wipes the queue when the API answers the load as closed", async () => {

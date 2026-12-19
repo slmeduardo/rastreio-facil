@@ -3,10 +3,12 @@ import { CameraView } from "expo-camera";
 import { useEffect } from "react";
 import { BackHandler, Linking, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { messageForApiCode } from "@/api/error-messages";
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import type { ReceiptFlow } from "@/features/tracking/receipt-flow";
+import { RECEIPT_NOT_STORED_TEXT } from "@/features/tracking/tracking-texts";
 import { colors, radius, spacing, type } from "@/theme";
 import { clockTime } from "./date-format";
 
@@ -87,6 +89,19 @@ function ReceiptStatus({
       </View>
     );
   }
+  if (flow.problem === "not_stored") {
+    return (
+      <View style={{ gap: spacing.sm }}>
+        <Text accessibilityRole="header" style={[type.headline, { color: colors.label }]}>
+          Foto não guardada
+        </Text>
+        <Text selectable style={line}>
+          {RECEIPT_NOT_STORED_TEXT}
+        </Text>
+        <Button label="Tentar de novo" onPress={flow.clearProblem} />
+      </View>
+    );
+  }
   if (flow.problem === "no_permission") {
     return (
       <View style={{ gap: spacing.sm }}>
@@ -137,7 +152,15 @@ function ReceiptStatus({
   return (
     <View style={{ gap: spacing.sm }}>
       <Text style={line}>Entregou? Envie o canhoto.</Text>
-      <FormAlert message={flow.problem === "failed" ? FAILED_TEXT : null} />
+      <FormAlert
+        message={
+          flow.problem === "failed"
+            ? FAILED_TEXT
+            : flow.refusal === null
+              ? null
+              : messageForApiCode(flow.refusal)
+        }
+      />
       <Button
         label="Fotografar canhoto"
         busyLabel="Abrindo…"
@@ -244,7 +267,7 @@ function CameraScreen({ flow }: { flow: ReceiptFlow }) {
           busy={busy}
           onPress={() => void takePhoto()}
         />
-        <Button label="Cancelar" variant="secondary" disabled={busy} onPress={closeCamera} />
+        <Button label="Cancelar" variant="secondary" disabled={flow.stored} onPress={closeCamera} />
       </View>
     </View>
   );

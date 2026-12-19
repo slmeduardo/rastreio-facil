@@ -10,5 +10,9 @@ export const CONSENT = [
 export const PERMISSION_DENIED_TEXT =
   'Para o rastreio, permita a localização "o tempo todo" (ou "sempre") nos ajustes do celular.';
 export const DEVICE_FAILED_TEXT = "Não foi possível ligar o rastreio neste celular. Tente de novo.";
+export const RECEIPT_NOT_STORED_TEXT =
+  "Não deu para guardar a foto neste celular. Abra a viagem com internet e tente de novo.";
 export const CLOCK_WRONG_TEXT =
   "O relógio do celular está errado. Ative data e hora automáticas nas configurações do celular.";
+export const OFFLINE_TRIP_TEXT =
+  "Sem internet. O que você fizer fica salvo e é enviado quando houver sinal.";

@@ -1,6 +1,17 @@
-import { type ReceiptRequest, receiptRequestSchema, type TrackingPoint } from "@rastreio/shared";
+import {
+  type DriverLoad,
+  driverLoadSchema,
+  type ReceiptRequest,
+  receiptRequestSchema,
+  type TrackingPoint,
+} from "@rastreio/shared";
 import * as SQLite from "expo-sqlite";
-import type { ActiveTracking, TrackingStore } from "./tracking-types";
+import {
+  type ActiveTracking,
+  isReceiptRefusalCode,
+  type ReceiptRefusalCode,
+  type TrackingStore,
+} from "./tracking-types";
 
 type PointRow = {
   recorded_at: string;
@@ -19,6 +30,10 @@ const SCHEMA = `
     recorded_at TEXT PRIMARY KEY, lat REAL NOT NULL, lng REAL NOT NULL,
     accuracy REAL, mocked INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS receipt_refusal (
+    id INTEGER PRIMARY KEY CHECK (id = 1), code TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS load_snapshot (
+    id INTEGER PRIMARY KEY CHECK (id = 1), user_id TEXT NOT NULL, body TEXT NOT NULL);
   -- Unused since part 14: kept so existing databases do not need a migration.
   CREATE TABLE IF NOT EXISTS closing (load_id TEXT PRIMARY KEY, closed_at TEXT NOT NULL);
 `;
@@ -58,10 +73,41 @@ export const trackingStore: TrackingStore = {
       loadId,
     );
     await db.runAsync(
+      "DELETE FROM receipt_refusal WHERE NOT EXISTS (SELECT 1 FROM active WHERE load_id = ?)",
+      loadId,
+    );
+    await db.runAsync(
       "INSERT OR REPLACE INTO active (id, load_id, user_id) VALUES (1, ?, ?)",
       loadId,
       userId,
     );
+  },
+  async setLoadSnapshot(userId, load) {
+    const db = await open();
+    await db.runAsync(
+      "INSERT OR REPLACE INTO load_snapshot (id, user_id, body) VALUES (1, ?, ?)",
+      userId,
+      JSON.stringify(load),
+    );
+  },
+  async getLoadSnapshot(userId): Promise<DriverLoad | null> {
+    const db = await open();
+    const row = await db.getFirstAsync<{ user_id: string; body: string }>(
+      "SELECT user_id, body FROM load_snapshot WHERE id = 1",
+    );
+    if (row === null || row.user_id !== userId) {
+      return null;
+    }
+    try {
+      const parsed = driverLoadSchema.safeParse(JSON.parse(row.body));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  },
+  async removeLoadSnapshot() {
+    const db = await open();
+    await db.execAsync("DELETE FROM load_snapshot;");
   },
   async add(loadId, points) {
     const db = await open();
@@ -105,12 +151,18 @@ export const trackingStore: TrackingStore = {
   },
   async setReceipt(loadId, receipt) {
     const db = await open();
-    await db.runAsync(
+    const result = await db.runAsync(
       `INSERT OR REPLACE INTO receipt (id, body)
        SELECT 1, ? WHERE EXISTS (SELECT 1 FROM active WHERE load_id = ?)`,
       JSON.stringify(receipt),
       loadId,
     );
+    if (result.changes === 0) {
+      return false;
+    }
+    // A new photo replaces the reason the previous one was refused.
+    await db.execAsync("DELETE FROM receipt_refusal;");
+    return true;
   },
   async getReceipt(): Promise<ReceiptRequest | null> {
     const db = await open();
@@ -121,8 +173,25 @@ export const trackingStore: TrackingStore = {
     const db = await open();
     await db.execAsync("DELETE FROM receipt;");
   },
+  async setReceiptRefusal(code) {
+    const db = await open();
+    await db.runAsync("INSERT OR REPLACE INTO receipt_refusal (id, code) VALUES (1, ?)", code);
+  },
+  async getReceiptRefusal(): Promise<ReceiptRefusalCode | null> {
+    const db = await open();
+    const row = await db.getFirstAsync<{ code: string }>(
+      "SELECT code FROM receipt_refusal WHERE id = 1",
+    );
+    return row !== null && isReceiptRefusalCode(row.code) ? row.code : null;
+  },
+  async removeReceiptRefusal() {
+    const db = await open();
+    await db.execAsync("DELETE FROM receipt_refusal;");
+  },
   async clear() {
     const db = await open();
-    await db.execAsync("DELETE FROM active; DELETE FROM points; DELETE FROM receipt;");
+    await db.execAsync(
+      "DELETE FROM active; DELETE FROM points; DELETE FROM receipt; DELETE FROM receipt_refusal; DELETE FROM load_snapshot;",
+    );
   },
 };

@@ -1,6 +1,7 @@
-import type { DriverActiveLoad, Wallet } from "@rastreio/shared";
+import type { DriverActiveLoad, DriverLoad, Wallet } from "@rastreio/shared";
 import { fireEvent, screen } from "expo-router/testing-library";
 import {
+  advance,
   createTestStore,
   DRIVER_SESSION,
   flush,
@@ -9,20 +10,44 @@ import {
 } from "@/test/render-with-auth";
 
 const mockGetActive = jest.fn(async (): Promise<{ loadId: string; userId: string } | null> => null);
+const mockGetLoadSnapshot = jest.fn(async (_userId: string): Promise<DriverLoad | null> => null);
+const mockSetLoadSnapshot = jest.fn(async (_userId: string, _load: DriverLoad) => {});
+const mockRemoveLoadSnapshot = jest.fn(async () => {});
 
 jest.mock("@/features/tracking/tracking-store", () => ({
   trackingStore: {
     getActive: () => mockGetActive(),
     setActive: jest.fn(async () => {}),
+    setLoadSnapshot: (userId: string, load: DriverLoad) => mockSetLoadSnapshot(userId, load),
+    getLoadSnapshot: (userId: string) => mockGetLoadSnapshot(userId),
+    removeLoadSnapshot: () => mockRemoveLoadSnapshot(),
     add: jest.fn(async () => {}),
     oldest: jest.fn(async () => []),
     remove: jest.fn(async () => {}),
-    setReceipt: jest.fn(async () => {}),
+    setReceipt: jest.fn(async () => true),
     getReceipt: jest.fn(async () => null),
     removeReceipt: jest.fn(async () => {}),
+    setReceiptRefusal: jest.fn(async () => {}),
+    getReceiptRefusal: jest.fn(async () => null),
+    removeReceiptRefusal: jest.fn(async () => {}),
     clear: jest.fn(async () => {}),
     count: jest.fn(async () => 0),
   },
+}));
+
+jest.mock("@/features/tracking/location-updates", () => ({
+  requestLocationPermission: jest.fn(async () => true),
+  requestForegroundLocationPermission: jest.fn(async () => true),
+  hasLocationPermission: jest.fn(async () => true),
+  startLocationUpdates: jest.fn(async () => {}),
+  stopLocationUpdates: jest.fn(async () => {}),
+  currentPosition: jest.fn(async () => ({
+    lat: -23.9,
+    lng: -46.3,
+    isMocked: false,
+    timestamp: Date.now(),
+    isLastKnown: false,
+  })),
 }));
 
 const NONE: DriverActiveLoad = { load: null };
@@ -78,6 +103,9 @@ const ok = (body: unknown): Reply => ({ status: 200, body });
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetActive.mockResolvedValue(null);
+  mockGetLoadSnapshot.mockResolvedValue(null);
+  mockSetLoadSnapshot.mockResolvedValue(undefined);
+  mockRemoveLoadSnapshot.mockResolvedValue(undefined);
 });
 
 async function openHome(load: DriverActiveLoad = NONE) {
@@ -180,6 +208,138 @@ describe("AC-05.1 — Início sem carga", () => {
 
     expect(screen.getByRole("header", { name: "Viagem interrompida" })).toBeOnTheScreen();
     expect(screen.getByText("Você já pode pegar outra carga.")).toBeOnTheScreen();
+  });
+});
+
+describe("AC-23.1 — Viagem sem internet", () => {
+  const OFFLINE_TEXT = "Sem internet. O que você fizer fica salvo e é enviado quando houver sinal.";
+  const TRACKED = LINKED.load as DriverLoad;
+  const TRACKING_LOAD: DriverLoad = { ...TRACKED, status: "tracking" };
+
+  it("AC-23.1 opens the trip from the snapshot offline, shows the notice, runs tracking and retries every 30 s", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", "network", ok({ load: TRACKING_LOAD }), ok(NONE));
+    http.script("GET /driver/wallet", ok(WALLET), ok(WALLET));
+    mockGetActive.mockResolvedValue({
+      loadId: TRACKING_LOAD.id,
+      userId: DRIVER_SESSION.user.id,
+    });
+    mockGetLoadSnapshot.mockResolvedValue(TRACKING_LOAD);
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+    await flush();
+
+    expect(mockGetLoadSnapshot).toHaveBeenCalledWith(DRIVER_SESSION.user.id);
+    expect(screen.getAllByText("Entrega").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(TRACKING_LOAD.dropoff.address).length).toBeGreaterThan(0);
+    expect(screen.getByText(OFFLINE_TEXT)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+    expect(screen.queryByLabelText("Código da carga")).toBeNull();
+
+    await advance(29_999);
+    expect(http.callsTo("GET /driver/load")).toHaveLength(1);
+    await advance(1);
+    await flush();
+    await flush();
+
+    expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(OFFLINE_TEXT)).toBeNull();
+    expect(mockSetLoadSnapshot).toHaveBeenCalledWith(DRIVER_SESSION.user.id, TRACKING_LOAD);
+  });
+
+  it("AC-23.1 uses the snapshot and keeps the 30 s retry on a 502", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", { status: 502, body: { code: "internal_error" } }, "network");
+    http.script("GET /driver/wallet", ok(WALLET));
+    mockGetActive.mockResolvedValue({
+      loadId: TRACKING_LOAD.id,
+      userId: DRIVER_SESSION.user.id,
+    });
+    mockGetLoadSnapshot.mockResolvedValue(TRACKING_LOAD);
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+    await flush();
+
+    expect(screen.getAllByText(TRACKING_LOAD.dropoff.address).length).toBeGreaterThan(0);
+    expect(screen.getByText(OFFLINE_TEXT)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+
+    await advance(29_999);
+    expect(http.callsTo("GET /driver/load")).toHaveLength(1);
+    await advance(1);
+    await flush();
+    expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("AC-23.1 does not rewrite the snapshot when a failing reload follows the end of the trip", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", ok({ load: TRACKING_LOAD }), "network");
+    http.script("GET /driver/wallet", ok(WALLET));
+    const route = `POST /driver/loads/${TRACKING_LOAD.id}/interrupt`;
+    http.script(route, ok(LAST_INTERRUPTED));
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+    await flush();
+
+    expect(mockSetLoadSnapshot).toHaveBeenCalledWith(DRIVER_SESSION.user.id, TRACKING_LOAD);
+    const persistedCalls = mockSetLoadSnapshot.mock.calls.length;
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper a viagem" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper viagem" }));
+    await flush();
+    await flush();
+
+    expect(http.callsTo(route)).toHaveLength(1);
+    expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(2);
+    expect(mockSetLoadSnapshot).toHaveBeenCalledTimes(persistedCalls);
+  });
+
+  it("AC-23.1 drops the in-memory offline trip when it ends and the reload still fails", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", "network", "network");
+    http.script("GET /driver/wallet", ok(WALLET));
+    const route = `POST /driver/loads/${TRACKING_LOAD.id}/interrupt`;
+    http.script(route, ok(LAST_INTERRUPTED));
+    mockGetActive.mockResolvedValue({
+      loadId: TRACKING_LOAD.id,
+      userId: DRIVER_SESSION.user.id,
+    });
+    mockGetLoadSnapshot.mockResolvedValue(TRACKING_LOAD);
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+    await flush();
+
+    expect(screen.getAllByText(TRACKING_LOAD.dropoff.address).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper a viagem" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper viagem" }));
+    await flush();
+    await flush();
+
+    expect(http.callsTo(route)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
+    expect(screen.getByLabelText("Código da carga")).toBeOnTheScreen();
+  });
+
+  it("AC-23.1 removes the snapshot when the API answers no active load or 404", async () => {
+    const first = createTestStore({ session: DRIVER_SESSION });
+    first.http.script("GET /driver/load", ok(NONE));
+    first.http.script("GET /driver/wallet", ok(WALLET));
+    const firstApp = await renderWithAuth(first.store, { initialUrl: "/" });
+    await flush();
+    expect(mockRemoveLoadSnapshot).toHaveBeenCalled();
+    await firstApp.unmount();
+
+    mockRemoveLoadSnapshot.mockClear();
+    const second = createTestStore({ session: DRIVER_SESSION });
+    second.http.script("GET /driver/load", {
+      status: 404,
+      body: { code: "not_found" },
+    });
+    second.http.script("GET /driver/wallet", ok(WALLET));
+    await renderWithAuth(second.store, { initialUrl: "/" });
+    await flush();
+    expect(mockRemoveLoadSnapshot).toHaveBeenCalled();
   });
 });
 

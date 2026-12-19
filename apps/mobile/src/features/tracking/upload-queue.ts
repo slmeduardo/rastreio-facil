@@ -4,6 +4,7 @@ import * as loadApi from "@/api/load-api";
 import type { AccountScope } from "@/features/auth/session-store";
 import { stopLocationUpdates } from "./location-updates";
 import { trackingStore } from "./tracking-store";
+import { isReceiptRefusalCode } from "./tracking-types";
 
 /** `"ended"`: the load left tracking, collection stopped and the queue was wiped. */
 export type UploadResult = "sent" | "kept" | "ended";
@@ -44,8 +45,6 @@ async function send(api: ApiClient, scope: AccountScope): Promise<UploadResult> 
 /** `"refused"`: the API did not accept the photo; it was dropped so another can be taken. */
 export type PendingResult = UploadResult | "refused";
 
-const REFUSED = ["receipt_too_far", "invalid_receipt", "invalid_body", "payload_too_large"];
-
 let delivering: Promise<PendingResult> | null = null;
 
 /**
@@ -74,9 +73,10 @@ async function deliver(api: ApiClient, scope: AccountScope): Promise<PendingResu
   if (!result.ok) {
     const code = result.error.kind === "api" ? result.error.error.code : null;
     if (code !== "not_found") {
-      if (code === null || !REFUSED.includes(code)) {
+      if (code === null || !isReceiptRefusalCode(code)) {
         return "kept";
       }
+      await trackingStore.setReceiptRefusal(code);
       await trackingStore.removeReceipt();
       return "refused";
     }

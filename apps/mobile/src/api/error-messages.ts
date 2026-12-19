@@ -37,6 +37,11 @@ export function messageForError(error: ClientError, overrides?: MessageOverrides
   }
 }
 
+/** The existing default text of an API error code, for a code kept on the device to show later. */
+export function messageForApiCode(code: ApiErrorCode): string {
+  return defaultMessage(code);
+}
+
 /** Title of the login notice while a `429` keeps the password and the button off. */
 export const TOO_MANY_ATTEMPTS_TITLE = "Muitas tentativas";
 

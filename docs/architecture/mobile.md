@@ -35,6 +35,12 @@ abaixo): já abortado, o pedido não sai; abortado durante, o pedido é cancelad
 `x-server-time` em toda resposta e alimenta o relógio do celular (abaixo). Rotas em
 `src/api/auth-api.ts`.
 
+**Respostas tolerantes (parte 23):** os schemas de resposta que o app do motorista lê
+(`DriverLoad`, `DriverActiveLoad`, `DriverLoadResult`, `DriverLoadPreview` e
+`loadAddressChangeSchema`, em `packages/shared/src/load.ts`) são `z.object`: um campo novo de uma
+API mais nova é ignorado e um app antigo instalado continua funcionando. Os schemas de pedido
+continuam como estavam (estritos) e a API continua devolvendo só os campos do contrato.
+
 ## Rotas e navegação
 
 **Rotas** (`src/app/`, arquivos finos que apontam para `src/features/*`): `_layout.tsx` só desenha
@@ -566,6 +572,14 @@ errado. Ative data e hora automáticas nas configurações do celular." e some q
 ou quando o offset é descartado; na web o aviso não aparece. O site lê o cabeçalho (exposto no CORS),
 mas não usa. O servidor não muda: a folga de 5 min e as recusas continuam iguais.
 
+## Tela de erro
+
+**Tela de erro** (parte 23, AC-23.8): `src/app/_layout.tsx` exporta o `ErrorBoundary` de
+`src/components/error-boundary.tsx` (componente de função com `{ error, retry }` do Expo Router,
+`ErrorBoundaryProps`). Um erro de renderização mostra "Algo deu errado. Tente de novo." sem nunca
+desenhar `error.message` nem outro dado do erro; o botão "Tentar de novo" chama `retry` e redesenha
+a rota.
+
 ## Rastreio no celular
 
 **Rastreio no app** (0027, `features/tracking`): nada de localização antes do consentimento e do
@@ -574,3 +588,43 @@ envio por minuto em segundo plano; `404 not_found` para e apaga. Sem sessão (`4
 a fila fica para a mesma conta; sair, excluir ou trocar de conta para e apaga. Conta excluída em
 outro aparelho: a fila nunca é enviada e sai na próxima entrada de outra conta `[A CONFIRMAR]`.
 Cadência (60 s, 50 m) e aviso de silêncio (10 min) `[A CONFIRMAR]`.
+
+**Viagem sem internet** (parte 23, AC-23.1): o `tracking-store` (SQLite nativo; no web é no-op)
+guarda `load_snapshot`, o último `DriverLoad` respondido pela API, preso ao `userId` e apagado pelo
+mesmo cleaner (`tracking-queue`) junto com a fila. O Início do motorista regrava o retrato só quando
+os dados da API mudam (não a cada erro de releitura) e o apaga quando a resposta não tem carga ou
+vem `404`. Quando a leitura de `GET /driver/load` falha sem dado e o erro não é `401` nem `404`
+(rede, `5xx`, portal cativo ou resposta inesperada), a tela lê o retrato e mostra a viagem pelo
+mesmo `ActiveLoad`/`TripScreen` (com a carga vinculada também), com o `Notice` "Sem internet. O que
+você fizer fica salvo e é enviado quando houver sinal." no painel, roda o `syncTracking` a partir
+dele, permite o canhoto e tenta a API de novo a cada 30 s; quando a rede volta, a resposta da API
+substitui o retrato sozinha. Sem retrato, o estado antigo "Sua carga continua" continua valendo. O
+`syncTracking` com o retrato nunca apaga a fila por divergência (o retrato pode estar velho), e
+quando a viagem termina (canhoto enviado, interrupção ou `ended`) o retrato em memória também é
+limpo.
+
+**GPS do canhoto e permissão** (parte 23, AC-23.2 e AC-23.3): `currentPosition()` espera no máximo
+20 s por `getCurrentPositionAsync` e, sem resposta ou em erro, usa `getLastKnownPositionAsync` com
+`maxAge: 600_000` (10 min); sem nenhuma, lança e a câmera cai no estado de erro de GPS que já
+existe. A resposta traz o `timestamp` e `isLastKnown` da posição; a viagem mostra o horário da
+própria posição (não o relógio atual) e não esconde o botão do canhoto por distância quando ela é
+a última conhecida. O `ReceiptFlow` passa um `AbortSignal` e "Cancelar" e o voltar do aparelho
+cancelam a espera mesmo com `busy`; a foto temporária da câmera é apagada mesmo nessa corrida, e
+"Cancelar" fica desabilitado depois que a foto foi guardada. O botão do canhoto aparece com o
+rastreio `on` ou `blocked` (não em `off`), e a posição da foto pede só a permissão de localização
+"durante o uso" (`requestForegroundLocationPermission`; na web devolve `false`), nunca "o tempo
+todo". Se `setReceipt` não guardar a foto (não há rastreio ativo no celular), o canhoto diz que não
+deu para guardar a foto e manda abrir a viagem com internet, em vez de dizer que a API recusou.
+
+**Canhoto recusado** (parte 23, AC-23.5): quando `upload-queue` apaga um canhoto recusado pela API,
+guarda só o código (`receipt_refusal`, em `tracking-store`, apagado junto com a conta) e a viagem
+mostra o texto que já existe para o código (`messageForApiCode`) no estado inicial do canhoto, com
+o botão para tirar outra foto; gravar uma foto nova (`setReceipt`) limpa o motivo. A viagem relê o
+motivo a cada leitura de 60 s.
+
+**Sair da conta com fila** (parte 23, AC-23.4): `LogoutButton` lê o rastreio ativo, a contagem de
+pontos e o canhoto antes de sair. Se houver qualquer um, abre um `Dialog` destrutivo ("Sair da
+conta?" · "Você tem um canhoto ou pontos de rastreio que ainda não foram enviados. Se sair agora,
+eles se perdem e a entrega pode ficar sem comprovação.") com "Sair mesmo assim" e "Voltar"; sem
+nada pendente sai direto. Falha ao ler a fila segue saindo como antes (a limpeza de conta ainda
+apaga os dados).

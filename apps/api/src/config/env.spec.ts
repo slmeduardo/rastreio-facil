@@ -116,6 +116,7 @@ describe("APP_URL", () => {
     THROTTLE_KEY_SECRET: SECRET_32,
     CPF_HASH_SECRET: SECRET_32,
     ADMIN_ALLOWED_IPS: "203.0.113.10",
+    TRUST_PROXY: "127.0.0.1",
   };
 
   /** The messages of the APP_URL issues of `envSchema`, without the boot locks. */
@@ -172,6 +173,7 @@ describe("CORS_ORIGINS", () => {
     CPF_HASH_SECRET: SECRET_32,
     ADMIN_ALLOWED_IPS: "203.0.113.10",
     APP_URL: "https://app.test",
+    TRUST_PROXY: "127.0.0.1",
   };
 
   /** The messages of the CORS_ORIGINS issues of `envSchema`, without the boot locks. */
@@ -249,6 +251,7 @@ describe("ADMIN_ALLOWED_IPS", () => {
     THROTTLE_KEY_SECRET: SECRET_32,
     CPF_HASH_SECRET: SECRET_32,
     APP_URL: "https://app.test",
+    TRUST_PROXY: "127.0.0.1",
   };
 
   function allowedIpsIssues(raw: Record<string, string | undefined>): string[] {
@@ -355,6 +358,7 @@ describe("PIX_PROVIDER", () => {
       CPF_HASH_SECRET: SECRET_32,
       ADMIN_ALLOWED_IPS: "203.0.113.10",
       APP_URL: "https://app.test",
+      TRUST_PROXY: "127.0.0.1",
     });
 
     expect(message).toContain("a real Pix provider is required in production");
@@ -423,6 +427,33 @@ describe("TRUST_PROXY", () => {
     ["fc00::/7", ["fc00::/7"]],
   ])("accepts the shortest allowed prefix %s", (value, expected) => {
     expect(validateEnv({ ...REQUIRED, TRUST_PROXY: value }).TRUST_PROXY).toEqual(expected);
+  });
+
+  const PRODUCTION = {
+    ...REQUIRED,
+    NODE_ENV: "production",
+    THROTTLE_KEY_SECRET: SECRET_32,
+    CPF_HASH_SECRET: SECRET_32,
+    ADMIN_ALLOWED_IPS: "203.0.113.10",
+    APP_URL: "https://app.test",
+  };
+
+  it.each([undefined, "false"])(
+    "AC-23.6 refuses production with TRUST_PROXY=%s and cites TRUST_PROXY",
+    (value) => {
+      const result = envSchema.safeParse({ ...PRODUCTION, TRUST_PROXY: value });
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      const issues = result.error.issues.filter((issue) => issue.path.join(".") === "TRUST_PROXY");
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.message).toContain("TRUST_PROXY");
+    },
+  );
+
+  it("AC-23.6 accepts production with an explicit TRUST_PROXY list", () => {
+    const result = envSchema.safeParse({ ...PRODUCTION, TRUST_PROXY: "127.0.0.1" });
+    expect(result.success).toBe(true);
+    expect(result.data?.TRUST_PROXY).toEqual(["127.0.0.1"]);
   });
 });
 
@@ -518,6 +549,7 @@ describe("real providers (AC-15.5)", () => {
     CPF_HASH_SECRET: SECRET_32,
     ADMIN_ALLOWED_IPS: "203.0.113.10",
     APP_URL: "https://app.test",
+    TRUST_PROXY: "127.0.0.1",
     SUPPORT_EMAIL,
   };
   const SMTP = {
@@ -720,6 +752,7 @@ describe("readBootEnv", () => {
           CPF_HASH_SECRET: SECRET_32,
           ADMIN_ALLOWED_IPS: "203.0.113.10",
           APP_URL: "https://app.test",
+          TRUST_PROXY: "127.0.0.1",
         }),
       ).toThrow('terms version "draft" cannot run in production');
     },

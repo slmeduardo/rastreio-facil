@@ -17,7 +17,7 @@ import { useReceipt } from "@/features/tracking/receipt-flow";
 import type { TrackingState } from "@/features/tracking/tracking-control";
 import { TrackingClockNotice } from "@/features/tracking/tracking-panel";
 import { trackingStore } from "@/features/tracking/tracking-store";
-import { PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
+import { OFFLINE_TRIP_TEXT, PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
 import { endTracking } from "@/features/tracking/upload-queue";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
@@ -35,9 +35,13 @@ export type TripScreenProps = {
   trackingState: TrackingState;
   onRecheck(): void;
   reload(): void;
+  /** Shown from the device snapshot because the API could not be reached. */
+  offline?: boolean;
+  /** The trip ended (receipt sent, interrupted or wiped): drop any in-memory snapshot. */
+  onTripEnded?(): void;
 };
 
-type Position = { lat: number; lng: number; at: string };
+type Position = { lat: number; lng: number; at: string; isLastKnown: boolean };
 
 export type TripScreenViewProps = {
   load: DriverLoad;
@@ -56,6 +60,8 @@ export type TripScreenViewProps = {
   onRecheck(): void;
   /** "Já permiti" was pressed and the location permission is still denied. */
   recheckMessage?: string | null;
+  /** The device snapshot is on screen because the API could not be reached. */
+  offline?: boolean;
   /** Dev gallery frames only: draws the interrupt dialog inside the parent instead of a modal. */
   embeddedDialog?: boolean;
 };
@@ -77,10 +83,13 @@ export function TripScreenView({
   onStartTracking,
   onRecheck,
   recheckMessage = null,
+  offline = false,
   embeddedDialog = false,
 }: TripScreenViewProps) {
   const showTotem = trackingState === "checking" || trackingState === "on";
-  const distanceToDropoff = position === null ? null : distanceMeters(position, load.dropoff);
+  const canSendReceipt = trackingState === "on" || trackingState === "blocked";
+  const distanceToDropoff =
+    position === null || position.isLastKnown ? null : distanceMeters(position, load.dropoff);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -120,6 +129,7 @@ export function TripScreenView({
             ) : undefined
           }
         >
+          {offline ? <Notice message={OFFLINE_TRIP_TEXT} /> : null}
           {showTotem ? <TrackingClockNotice /> : null}
           {trackingState === "off" ? (
             <View style={{ gap: spacing.sm }}>
@@ -146,7 +156,7 @@ export function TripScreenView({
               </View>
             </>
           ) : null}
-          {trackingState === "on" ? (
+          {canSendReceipt ? (
             <ReceiptCamera flow={receipt} distanceToDropoff={distanceToDropoff} />
           ) : null}
           {hasReceipt || receipt.queuedAt !== null || receipt.busy ? null : (
@@ -185,7 +195,14 @@ export function TripScreenView({
 }
 
 /** The tracked trip, full screen: live numbers, map, receipt and interrupting the trip. */
-export function TripScreen({ load, trackingState, onRecheck, reload }: TripScreenProps) {
+export function TripScreen({
+  load,
+  trackingState,
+  onRecheck,
+  reload,
+  offline = false,
+  onTripEnded,
+}: TripScreenProps) {
   useHideTabs(true);
   const { api, accountScope } = useAuth();
   const [position, setPosition] = useState<Position | null>(null);
@@ -195,7 +212,11 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
   const [consenting, setConsenting] = useState(false);
   const interrupting = useSubmit<DriverActiveLoad>();
   const [recheckMessage, setRecheckMessage] = useState<string | null>(null);
-  const receipt = useReceipt(load, reload);
+  const receipt = useReceipt(load, () => {
+    onTripEnded?.();
+    reload();
+  });
+  const refreshReceipt = receipt.refreshStored;
 
   useEffect(() => {
     void load.id; // a new load starts a fresh read
@@ -209,6 +230,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
       } catch {
         // Keep the last receipt state.
       }
+      void refreshReceipt();
       try {
         const total = await trackingStore.count();
         if (active) {
@@ -223,7 +245,12 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
       try {
         const current = await currentPosition();
         if (active) {
-          setPosition({ lat: current.lat, lng: current.lng, at: new Date().toISOString() });
+          setPosition({
+            lat: current.lat,
+            lng: current.lng,
+            at: new Date(current.timestamp).toISOString(),
+            isLastKnown: current.isLastKnown,
+          });
         }
       } catch {
         // Keep the last position.
@@ -235,7 +262,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
       active = false;
       clearInterval(timer);
     };
-  }, [load.id, trackingState]);
+  }, [load.id, trackingState, refreshReceipt]);
 
   const numbers = tripNumbers({ position, dropoff: load.dropoff, queued });
 
@@ -277,6 +304,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
       } catch {
         // The queue is still cleared by the next sync; reload regardless.
       }
+      onTripEnded?.();
       reload();
       return;
     }
@@ -305,13 +333,10 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
     }
   }
 
-  if (receipt.cameraOpen && trackingState === "on") {
-    return (
-      <ReceiptCamera
-        flow={receipt}
-        distanceToDropoff={position === null ? null : distanceMeters(position, load.dropoff)}
-      />
-    );
+  const distanceToDropoff =
+    position === null || position.isLastKnown ? null : distanceMeters(position, load.dropoff);
+  if (receipt.cameraOpen && trackingState !== "checking") {
+    return <ReceiptCamera flow={receipt} distanceToDropoff={distanceToDropoff} />;
   }
   if (consenting) {
     return (
@@ -346,6 +371,7 @@ export function TripScreen({ load, trackingState, onRecheck, reload }: TripScree
       onStartTracking={() => setConsenting(true)}
       onRecheck={() => void recheckPermission()}
       recheckMessage={recheckMessage}
+      offline={offline}
     />
   );
 }

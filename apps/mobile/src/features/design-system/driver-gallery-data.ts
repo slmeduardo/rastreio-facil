@@ -241,14 +241,17 @@ export function galleryReceiptFlow(overrides: Partial<ReceiptFlow> = {}): Receip
     cameraRef: createRef<CameraView>(),
     cameraOpen: false,
     queuedAt: null,
+    stored: false,
     busy: false,
     opening: false,
     problem: null,
+    refusal: null,
     stillQueued: false,
     openCamera: noopAsync,
     closeCamera: () => {},
     takePhoto: noopAsync,
     send: noopAsync,
+    refreshStored: noopAsync,
     clearProblem: () => {},
     ...overrides,
   };
@@ -258,12 +261,14 @@ export const GALLERY_TRIP_FAR_POSITION = {
   lat: DROPOFF.lat + 0.25,
   lng: DROPOFF.lng,
   at: "2026-12-18T19:28:00.000Z",
+  isLastKnown: false,
 };
 
 export const GALLERY_TRIP_NEAR_POSITION = {
   lat: DROPOFF.lat + 0.003,
   lng: DROPOFF.lng,
   at: "2026-12-18T19:31:00.000Z",
+  isLastKnown: false,
 };
 
 export { DROPOFF as GALLERY_DROPOFF };

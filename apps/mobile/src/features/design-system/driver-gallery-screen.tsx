@@ -185,7 +185,7 @@ function TripFrame({
   embeddedDialog = false,
 }: {
   trackingState: "on" | "off";
-  position: { lat: number; lng: number; at: string } | null;
+  position: { lat: number; lng: number; at: string; isLastKnown: boolean } | null;
   queued: number;
   confirming?: boolean;
   embeddedDialog?: boolean;

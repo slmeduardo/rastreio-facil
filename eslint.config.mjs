@@ -40,7 +40,7 @@ const MOBILE_IMPORTS = {
   navigation: ["components", "theme", "features/auth"],
   links: ["api", "navigation", "theme"],
   hooks: ["api", "features/auth"],
-  app: ["navigation", "features/*"],
+  app: ["components", "navigation", "features/*"],
   // Every feature may use these folders; another feature only when listed below.
   "features/*": ["api", "components", "config", "hooks", "links", "navigation", "theme"],
   "features/account": ["features/auth"],

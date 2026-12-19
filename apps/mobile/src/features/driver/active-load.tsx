@@ -21,6 +21,7 @@ import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
 import type { TrackingState } from "@/features/tracking/tracking-control";
+import { OFFLINE_TRIP_TEXT } from "@/features/tracking/tracking-texts";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
@@ -36,6 +37,10 @@ export type ActiveLoadProps = {
   onStarted(load: DriverLoad): void;
   trackingState: TrackingState;
   onTrackingRecheck(): void;
+  /** The trip ended (receipt sent, interrupted or wiped): drop any in-memory snapshot. */
+  onTripEnded?(): void;
+  /** Shown from the device snapshot because the API could not be reached. */
+  offline?: boolean;
 };
 
 /** A load linked or tracked by the driver: map, addresses, tracking and giving up. */
@@ -45,6 +50,8 @@ export function ActiveLoad({
   onStarted,
   trackingState,
   onTrackingRecheck,
+  onTripEnded,
+  offline = false,
 }: ActiveLoadProps) {
   const { api, accountScope, state } = useAuth();
   const email = state.status === "signedIn" ? state.user.email : null;
@@ -119,6 +126,8 @@ export function ActiveLoad({
         trackingState={trackingState}
         onRecheck={onTrackingRecheck}
         reload={reload}
+        offline={offline}
+        onTripEnded={onTripEnded}
       />
     );
   }
@@ -154,6 +163,7 @@ export function ActiveLoad({
             <ListRow title="Coleta" detail={load.pickup.address} />
             <ListRow title="Entrega" detail={load.dropoff.address} selectable divided />
           </Card>
+          {offline ? <Notice message={OFFLINE_TRIP_TEXT} /> : null}
           {load.addressChanges.map((change) => (
             <Notice
               key={`${change.field}-${change.at}-${change.to.address}`}
