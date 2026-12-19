@@ -5,7 +5,9 @@ PostgreSQL com Drizzle. Regras de dinheiro gravadas no banco ficam em [payments.
 - O schema fica em `apps/api/src/db/schema.ts`. Nomes em camelCase no TS e snake_case no Postgres.
 - Invariantes de negócio ficam **no próprio banco** (checks, índices únicos parciais e triggers de
   `UPDATE` em `loads`, papel imutável em `users`, aceite imutável em `terms_acceptances`, conta
-  excluída anonimizada e congelada e nada novo apontando para ela, e o dinheiro: ver [payments.md](payments.md#o-que-o-banco-recusa)),
+  excluída anonimizada e congelada e nada novo apontando para ela, a caixa de saída de e-mail
+  `notification_outbox` e seus gatilhos de evento em [notifications.md](notifications.md), e o
+  dinheiro: ver [payments.md](payments.md#o-que-o-banco-recusa)),
   cobertos por `schema.int-spec.ts`. Exemplos: a divisão soma o preço e não muda depois da criação,
   uma carga
   fechada tem um desfecho que não muda, uma carga ativa por motorista, contadores limitados a 2

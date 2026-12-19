@@ -10,6 +10,7 @@ import { DatabaseModule } from "./db/database.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { DevPixModule } from "./loads/dev-pix.module.js";
 import { LoadsModule } from "./loads/loads.module.js";
+import { NotificationsModule } from "./notifications/notifications.module.js";
 import { PaymentsModule } from "./payments/payments.module.js";
 import { PlacesModule } from "./places/places.module.js";
 import { WalletModule } from "./wallet/wallet.module.js";
@@ -26,6 +27,7 @@ import { WalletModule } from "./wallet/wallet.module.js";
     AdminModule,
     PaymentsModule,
     LoadsModule,
+    NotificationsModule,
     PlacesModule,
     WalletModule,
     // The payment simulation does not exist with a real provider.

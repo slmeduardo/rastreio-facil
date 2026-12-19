@@ -148,6 +148,7 @@ describe("the store with the real browser storage and tab sync (plan 0013)", () 
     email: "ana@example.com",
     role: "driver",
     emailVerified: false,
+    notifyByEmail: true,
   };
   const USER_B: AuthUser = {
     id: "0b7d4c2e-1a3f-4e5d-8c9b-2a1b3c4d5e6f",
@@ -155,6 +156,7 @@ describe("the store with the real browser storage and tab sync (plan 0013)", () 
     email: "bia@example.com",
     role: "shipper",
     emailVerified: true,
+    notifyByEmail: true,
   };
 
   /** No network: /auth/me fails, so the store stays on what it read (rule 10). */

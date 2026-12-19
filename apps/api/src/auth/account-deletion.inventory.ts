@@ -44,6 +44,8 @@ export const ACCOUNT_DELETION_INVENTORY = {
     // Bans (part 09): kept as they are; banning deletes the sessions before any deletion.
     banned_at: "kept",
     ban_reason: "kept",
+    // E-mail notifications preference (part 08): kept as it is.
+    notify_by_email: "kept",
   },
   userForeignKeys: {
     "sessions.user_id": { onDelete: "deleted", guard: true },
@@ -67,5 +69,7 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "banned_cpfs.source_user_id": { onDelete: "kept", guard: false },
     "fraud_flags.user_id": { onDelete: "kept", guard: false },
     "fraud_flags.other_user_id": { onDelete: "kept", guard: false },
+    // Notification outbox (part 08): written by event triggers; the worker skips a deleted account.
+    "notification_outbox.user_id": { onDelete: "kept", guard: false },
   },
 } as const satisfies AccountDeletionInventory;

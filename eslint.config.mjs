@@ -23,6 +23,7 @@ const API_IMPORTS = {
   db: ["config"],
   mail: ["common", "config"],
   payments: ["common", "config", "db", "mail"],
+  notifications: ["common", "config", "db", "mail"],
   auth: ["common", "config", "db", "mail", "payments"],
   admin: ["auth", "common", "config", "db", "mail", "loads", "payments", "wallet"],
   health: ["auth", "db"],

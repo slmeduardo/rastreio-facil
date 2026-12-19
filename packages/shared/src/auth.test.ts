@@ -18,6 +18,7 @@ import {
   passwordSchema,
   signupRequestSchema,
   updateNameRequestSchema,
+  updateNotificationPreferenceRequestSchema,
   userRoleSchema,
 } from "./auth.ts";
 
@@ -251,11 +252,30 @@ describe("authUserSchema", () => {
   it("defaults a missing name to null (old stored session)", () => {
     const parsed = authUserSchema.parse(user);
     expect(parsed.name).toBeNull();
-    expect(parsed).toEqual({ ...user, name: null });
+    expect(parsed.notifyByEmail).toBe(true);
+    expect(parsed).toEqual({ ...user, name: null, notifyByEmail: true });
   });
 
-  it("keeps an existing name", () => {
-    expect(authUserSchema.parse({ ...user, name: "Ricardo" }).name).toBe("Ricardo");
+  it("keeps an existing name and notification preference", () => {
+    const parsed = authUserSchema.parse({ ...user, name: "Ricardo", notifyByEmail: false });
+    expect(parsed.name).toBe("Ricardo");
+    expect(parsed.notifyByEmail).toBe(false);
+  });
+});
+
+describe("updateNotificationPreferenceRequestSchema", () => {
+  it("accepts a boolean and drops other fields", () => {
+    expect(
+      updateNotificationPreferenceRequestSchema.parse({ notifyByEmail: false, email: "x" }),
+    ).toEqual({ notifyByEmail: false });
+  });
+
+  it.each<[string, unknown]>([
+    ["a missing value", {}],
+    ["a number", { notifyByEmail: 1 }],
+    ["a string", { notifyByEmail: "false" }],
+  ])("rejects %s", (_label, body) => {
+    expect(updateNotificationPreferenceRequestSchema.safeParse(body).success).toBe(false);
   });
 });
 

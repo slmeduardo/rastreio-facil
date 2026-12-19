@@ -12,6 +12,7 @@ jest.mock("@/features/auth/auth-context", () => ({
         email: "ana@example.com",
         role: "driver",
         emailVerified: true,
+        notifyByEmail: true,
       },
     },
     api: {},

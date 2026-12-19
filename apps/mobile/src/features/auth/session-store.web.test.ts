@@ -16,6 +16,7 @@ const USER_A: AuthUser = {
   email: "ana@example.com",
   role: "driver",
   emailVerified: false,
+  notifyByEmail: true,
 };
 
 const frames: HTMLIFrameElement[] = [];

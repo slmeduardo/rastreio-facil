@@ -38,7 +38,8 @@ import {
  * drizzle/0033_receipt_retention.sql; the reserve fund and cash reconciliation guards in
  * drizzle/0034_money_antifraud.sql; the ban and fraud flag guards in
  * drizzle/0035_bans_and_fraud_flags.sql; the support panel audit guard in
- * drizzle/0037_support_admin.sql.
+ * drizzle/0037_support_admin.sql; the notification outbox and event triggers in
+ * drizzle/0040_notifications.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -84,6 +85,8 @@ export const users = pgTable(
     bannedAt: timestamp({ withTimezone: true }),
     /** Why the account was banned (part 09), 1 to 500 characters; kept after deletion. */
     banReason: text(),
+    /** E-mail notifications of load events (part 08); security e-mails are always sent. */
+    notifyByEmail: boolean().notNull().default(true),
   },
   (t) => [
     check("users_role_valid", sql`${t.role} in ${USER_ROLES}`.inlineParams()),
@@ -1221,5 +1224,73 @@ export const cashReconciliations = pgTable(
       sql`${t.ok} = (${t.shortfallCents} = 0 and ${t.creditMismatches} = 0)`,
     ),
     index("cash_reconciliations_ran_at_idx").on(t.ranAt.desc()),
+  ],
+);
+
+/** Same list as the notification triggers and texts (part 08). */
+export const NOTIFICATION_KINDS = [
+  "driver_linked",
+  "tracking_started",
+  "load_completed",
+  "reward_pending",
+  "load_unproven",
+  "address_edited",
+  "driver_released",
+  "reward_available",
+] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+const NOTIFICATION_STATUSES = ["pending", "sent", "failed"] as const;
+
+/**
+ * Transactional e-mail outbox (part 08). Event triggers insert one row per recipient and event in
+ * the same transaction as the event; `dedupe_key` makes every notification happen once.
+ * `NotificationOutboxService` sends due `pending` rows, retries failed attempts with exponential
+ * backoff and marks final `failed` rows; `failed` with `attempts = 0` means the recipient was
+ * skipped at send time (deleted, banned or notifications off). Sent and failed rows are deleted
+ * after 30 days. Rows stay with the pseudonymous account after deletion.
+ */
+export const notificationOutbox = pgTable(
+  "notification_outbox",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id),
+    kind: text({ enum: NOTIFICATION_KINDS }).notNull(),
+    /** Nullable for future notifications that are not tied to a load; today every event sets it. */
+    loadId: uuid().references(() => loads.id),
+    /** Unique per event and recipient: `<kind>:<load_id>:<user_id>` (address edits add the time). */
+    dedupeKey: text().notNull(),
+    createdAt: createdAt(),
+    status: text({ enum: NOTIFICATION_STATUSES }).notNull().default("pending"),
+    /** Send attempts; 0 on a skipped recipient, at most 5 before a failed row. */
+    attempts: integer().notNull().default(0),
+    nextAttemptAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    check("notification_outbox_kind_valid", sql`${t.kind} in ${NOTIFICATION_KINDS}`.inlineParams()),
+    check(
+      "notification_outbox_status_valid",
+      sql`${t.status} in ${NOTIFICATION_STATUSES}`.inlineParams(),
+    ),
+    check(
+      "notification_outbox_dedupe_key_length",
+      sql`char_length(${t.dedupeKey}) between 1 and 200`,
+    ),
+    check("notification_outbox_attempts_valid", sql`${t.attempts} between 0 and 5`),
+    check(
+      "notification_outbox_sent_at_matches_status",
+      sql`(${t.status} = 'sent') = (${t.sentAt} is not null)`,
+    ),
+    uniqueIndex("notification_outbox_dedupe_key_unique").on(t.dedupeKey),
+    // Due pending rows, oldest first (the worker).
+    index("notification_outbox_due_idx")
+      .on(t.nextAttemptAt, t.createdAt)
+      .where(sql`${t.status} = 'pending'`),
+    // Retention of sent and failed rows (30 days).
+    index("notification_outbox_created_at_idx").on(t.createdAt),
+    index("notification_outbox_user_idx").on(t.userId),
   ],
 );

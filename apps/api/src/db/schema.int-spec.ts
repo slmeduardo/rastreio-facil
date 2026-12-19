@@ -1605,6 +1605,147 @@ describe("account deletion inventory (plan 0008, decision 11)", () => {
   });
 });
 
+describe("notification outbox (part 08)", () => {
+  const KINDS = [
+    "driver_linked",
+    "tracking_started",
+    "load_completed",
+    "reward_pending",
+    "load_unproven",
+    "address_edited",
+    "driver_released",
+    "reward_available",
+  ] as const;
+  type Outbox = typeof schema.notificationOutbox.$inferInsert;
+
+  function outbox(loadId: string, changes: Partial<Outbox> = {}): Outbox {
+    return {
+      userId: SHIPPER,
+      kind: "driver_linked",
+      loadId,
+      dedupeKey: `test:${randomUUID()}`,
+      ...changes,
+    };
+  }
+
+  it("accepts exactly the eight kinds", async () => {
+    await inRollback(async (tx) => {
+      const loadId = await insertLoad(tx, validLoad("paid"));
+      const accepted: string[] = [];
+      for (const kind of [...KINDS, "unknown"]) {
+        if ((KINDS as readonly string[]).includes(kind)) {
+          await tx
+            .insert(schema.notificationOutbox)
+            .values(outbox(loadId, { kind: kind as Outbox["kind"] }));
+          accepted.push(kind);
+        } else {
+          await expectViolation(tx, "notification_outbox_kind_valid", (sp) =>
+            sp
+              .insert(schema.notificationOutbox)
+              .values(outbox(loadId, { kind: kind as Outbox["kind"] })),
+          );
+        }
+      }
+      expect(accepted).toEqual([...KINDS]);
+    });
+  });
+
+  it.each<[string, string, Partial<Outbox>]>([
+    ["notification_outbox_status_valid", "an unknown status", { status: "skipped" as never }],
+    ["notification_outbox_dedupe_key_length", "an empty key", { dedupeKey: "" }],
+    ["notification_outbox_attempts_valid", "attempts 6", { attempts: 6 }],
+    ["notification_outbox_attempts_valid", "attempts -1", { attempts: -1 }],
+    ["notification_outbox_sent_at_matches_status", "sent without sentAt", { status: "sent" }],
+    ["notification_outbox_sent_at_matches_status", "pending with sentAt", { sentAt: new Date() }],
+    [
+      "notification_outbox_sent_at_matches_status",
+      "failed with sentAt",
+      { status: "failed", sentAt: new Date() },
+    ],
+  ])("rejects with %s: %s", async (constraint, _label, changes) => {
+    await inRollback(async (tx) => {
+      const loadId = await insertLoad(tx, validLoad("paid"));
+      await expectViolation(tx, constraint, (sp) =>
+        sp.insert(schema.notificationOutbox).values(outbox(loadId, changes)),
+      );
+    });
+  });
+
+  it("rejects a repeated dedupe key", async () => {
+    await inRollback(async (tx) => {
+      const loadId = await insertLoad(tx, validLoad("paid"));
+      const row = outbox(loadId, { dedupeKey: "driver_linked:same" });
+      await tx.insert(schema.notificationOutbox).values(row);
+      await expectViolation(tx, "notification_outbox_dedupe_key_unique", (sp) =>
+        sp.insert(schema.notificationOutbox).values(row),
+      );
+    });
+  });
+
+  it("allows the delivery transitions and rejects rewriting events or leaving a final status", async () => {
+    await inRollback(async (tx) => {
+      const loadId = await insertLoad(tx, validLoad("paid"));
+      const [row] = await tx
+        .insert(schema.notificationOutbox)
+        .values(outbox(loadId))
+        .returning({ id: schema.notificationOutbox.id });
+      if (!row) throw new Error("insert returned no row");
+      await expectViolation(tx, "notification_outbox_guard", (sp) =>
+        sp
+          .update(schema.notificationOutbox)
+          .set({ kind: "tracking_started" })
+          .where(eq(schema.notificationOutbox.id, row.id)),
+      );
+      await expectViolation(tx, "notification_outbox_guard", (sp) =>
+        sp
+          .update(schema.notificationOutbox)
+          .set({ nextAttemptAt: sql`now() + interval '1 minute'` })
+          .where(eq(schema.notificationOutbox.id, row.id)),
+      );
+      await expectViolation(tx, "notification_outbox_guard", (sp) =>
+        sp
+          .update(schema.notificationOutbox)
+          .set({ attempts: 2 })
+          .where(eq(schema.notificationOutbox.id, row.id)),
+      );
+      await tx
+        .update(schema.notificationOutbox)
+        .set({ attempts: 1, nextAttemptAt: sql`now() + interval '2 minutes'` })
+        .where(eq(schema.notificationOutbox.id, row.id));
+      await tx
+        .update(schema.notificationOutbox)
+        .set({ status: "sent", sentAt: sql`now()` })
+        .where(eq(schema.notificationOutbox.id, row.id));
+      await expectViolation(tx, "notification_outbox_guard", (sp) =>
+        sp
+          .update(schema.notificationOutbox)
+          .set({ status: "pending" })
+          .where(eq(schema.notificationOutbox.id, row.id)),
+      );
+    });
+  });
+
+  it("allows a skipped recipient (failed with attempts unchanged)", async () => {
+    await inRollback(async (tx) => {
+      const loadId = await insertLoad(tx, validLoad("paid"));
+      const [row] = await tx
+        .insert(schema.notificationOutbox)
+        .values(outbox(loadId))
+        .returning({ id: schema.notificationOutbox.id });
+      if (!row) throw new Error("insert returned no row");
+      await tx
+        .update(schema.notificationOutbox)
+        .set({ status: "failed" })
+        .where(eq(schema.notificationOutbox.id, row.id));
+      const [updated] = await tx
+        .select()
+        .from(schema.notificationOutbox)
+        .where(eq(schema.notificationOutbox.id, row.id));
+      expect(updated).toMatchObject({ status: "failed", attempts: 0, sentAt: null });
+    });
+  });
+});
+
 describe("payments (plan 0019)", () => {
   type Charge = typeof schema.pixCharges.$inferInsert;
   type Entry = typeof schema.shipperCreditEntries.$inferInsert;

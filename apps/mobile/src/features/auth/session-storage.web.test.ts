@@ -12,6 +12,7 @@ const SESSION: StoredSession = {
     email: "ana@example.com",
     role: "driver",
     emailVerified: false,
+    notifyByEmail: true,
   },
 };
 
