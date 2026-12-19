@@ -230,6 +230,24 @@ describe("notifications: events (AC-08.1)", () => {
     ]);
   });
 
+  it("AC-08.1 notifies the shipper again when a second driver links after the swap", async () => {
+    const { shipper, loadId, code } = await paidLoad();
+    const first = await newUser("driver");
+    expect((await link(first.token, code)).statusCode).toBe(200);
+    expect((await releaseDriver(shipper.token, loadId)).statusCode).toBe(200);
+
+    const [fresh] = await testApp.db
+      .select({ code: loadCodes.code })
+      .from(loadCodes)
+      .where(and(eq(loadCodes.loadId, loadId), eq(loadCodes.status, "active")));
+    if (!fresh) throw new Error("the swap must issue a new code");
+    const second = await newUser("driver");
+    expect((await link(second.token, fresh.code)).statusCode).toBe(200);
+
+    const linked = (await outboxForLoad(loadId)).filter((row) => row.kind === "driver_linked");
+    expect(linked.map(({ userId }) => userId)).toEqual([shipper.user.id, shipper.user.id]);
+  });
+
   it("AC-08.1 writes the notification in the same transaction and a repeated event does not duplicate", async () => {
     const shipper = await newUser("shipper");
     const driver = await newUser("driver");

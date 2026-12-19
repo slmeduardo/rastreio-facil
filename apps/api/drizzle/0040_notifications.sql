@@ -68,12 +68,14 @@ BEGIN
 END;
 $$;
 --> statement-breakpoint
--- Paid -> linked: the shipper learns a driver took the load.
+-- Paid -> linked: the shipper learns a driver took the load. The swap count is part of the key, so
+-- the driver who links after a swap (section 5.6) notifies again.
 CREATE FUNCTION "notify_driver_linked"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM "enqueue_notification"(
     NEW."shipper_id", 'driver_linked', NEW."id",
-    'driver_linked:' || NEW."id"::text || ':' || NEW."shipper_id"::text
+    'driver_linked:' || NEW."id"::text || ':' || NEW."shipper_id"::text || ':'
+      || NEW."driver_swaps"::text
   );
   RETURN NULL;
 END;

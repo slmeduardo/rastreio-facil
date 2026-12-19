@@ -11,16 +11,16 @@ Avisos de carga por e-mail para embarcador e motorista (parte 08; regras 5 e 6 d
 (`<kind>:<load_id>:<user_id>`; em `address_edited`, também o `created_at` da correção): repetir o
 evento não duplica o aviso.
 
-| Evento             | Gatilho                                               | Para       | Chave de dedupe                               |
-| ------------------ | ----------------------------------------------------- | ---------- | --------------------------------------------- |
-| `driver_linked`    | `loads` paga → vinculada                              | embarcador | `driver_linked:<load>:<shipper>`              |
-| `tracking_started` | `loads` vinculada → em rastreio                       | embarcador | `tracking_started:<load>:<shipper>`           |
-| `load_completed`   | `loads` → encerrada concluída                         | embarcador | `load_completed:<load>:<shipper>`             |
-| `reward_pending`   | `loads` → encerrada concluída                         | motorista  | `reward_pending:<load>:<driver>`              |
-| `load_unproven`    | `loads` → encerrada sem comprovação                   | embarcador | `load_unproven:<load>:<shipper>`              |
-| `address_edited`   | `load_address_edits` inserida com motorista vinculado | motorista  | `address_edited:<load>:<driver>:<created_at>` |
-| `driver_released`  | `load_codes` revogado com `revoked_by = 'shipper'`    | motorista  | `driver_released:<load>:<driver>`             |
-| `reward_available` | varredura horária de `driver_wallet_entries`          | motorista  | `reward_available:<load>:<driver>`            |
+| Evento             | Gatilho                                               | Para       | Chave de dedupe                                 |
+| ------------------ | ----------------------------------------------------- | ---------- | ----------------------------------------------- |
+| `driver_linked`    | `loads` paga → vinculada                              | embarcador | `driver_linked:<load>:<shipper>:<driver_swaps>` |
+| `tracking_started` | `loads` vinculada → em rastreio                       | embarcador | `tracking_started:<load>:<shipper>`             |
+| `load_completed`   | `loads` → encerrada concluída                         | embarcador | `load_completed:<load>:<shipper>`               |
+| `reward_pending`   | `loads` → encerrada concluída                         | motorista  | `reward_pending:<load>:<driver>`                |
+| `load_unproven`    | `loads` → encerrada sem comprovação                   | embarcador | `load_unproven:<load>:<shipper>`                |
+| `address_edited`   | `load_address_edits` inserida com motorista vinculado | motorista  | `address_edited:<load>:<driver>:<created_at>`   |
+| `driver_released`  | `load_codes` revogado com `revoked_by = 'shipper'`    | motorista  | `driver_released:<load>:<driver>`               |
+| `reward_available` | varredura horária de `driver_wallet_entries`          | motorista  | `reward_available:<load>:<driver>`              |
 
 O gatilho grava sempre, mesmo para conta excluída ou bloqueada; o envio é quem pula. As colunas do
 evento (`id`, `user_id`, `kind`, `load_id`, `dedupe_key`, `created_at`) são imutáveis; `status` só vai
