@@ -36,7 +36,13 @@ jest.mock("@/features/tracking/location-updates", () => ({
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),
-  currentPosition: jest.fn(async () => ({ lat: -23.9, lng: -46.3, isMocked: false })),
+  currentPosition: jest.fn(async () => ({
+    lat: -23.9,
+    lng: -46.3,
+    isMocked: false,
+    timestamp: Date.now(),
+    isLastKnown: false,
+  })),
 }));
 
 jest.mock("@/features/tracking/tracking-control", () => ({
@@ -60,7 +66,7 @@ jest.mock("@/features/tracking/tracking-store", () => ({
     add: jest.fn(async () => {}),
     oldest: jest.fn(async () => []),
     remove: jest.fn(async () => {}),
-    setReceipt: jest.fn(async () => {}),
+    setReceipt: jest.fn(async () => true),
     getReceipt: jest.fn(async () => null),
     removeReceipt: jest.fn(async () => {}),
     setReceiptRefusal: jest.fn(async () => {}),
@@ -80,7 +86,14 @@ const store = trackingStore as unknown as StoreMock;
 
 const LOAD_ID = "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d";
 const DROPOFF = { address: "Porto de Santos", lat: -23.9, lng: -46.3 };
-const POSITION = { lat: DROPOFF.lat + 0.02878, lng: DROPOFF.lng, isMocked: false };
+const POSITION_AT = new Date(2026, 11, 18, 14, 32, 0).getTime();
+const POSITION = {
+  lat: DROPOFF.lat + 0.02878,
+  lng: DROPOFF.lng,
+  isMocked: false,
+  timestamp: POSITION_AT,
+  isLastKnown: false,
+};
 
 const TRACKING_LOAD = {
   id: LOAD_ID,
@@ -188,7 +201,7 @@ describe("AC-05.6 — Viagem em tela cheia", () => {
       screen.getByText("Para continuar esta carga, ligue o rastreio de novo."),
     ).toBeOnTheScreen();
     expect(screen.queryAllByText(/Rastreio ligado/)).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Ligar rastreio" }));
     await flush();
@@ -219,16 +232,21 @@ describe("AC-05.6 — Viagem em tela cheia", () => {
 });
 
 describe("AC-23.3 — Canhoto sem 'o tempo todo'", () => {
-  it.each(["blocked", "off"] as const)(
-    "AC-23.3 shows the receipt button when tracking is %s for lack of the background permission",
-    async (state) => {
-      jest.mocked(syncTracking).mockResolvedValueOnce(state);
-      await openTracking();
-      await flush();
+  it("AC-23.3 shows the receipt button when tracking is blocked for lack of the background permission", async () => {
+    jest.mocked(syncTracking).mockResolvedValueOnce("blocked");
+    await openTracking();
+    await flush();
 
-      expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
-    },
-  );
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+  });
+
+  it("AC-23.3 hides the receipt button when tracking is off", async () => {
+    jest.mocked(syncTracking).mockResolvedValueOnce("off");
+    await openTracking();
+    await flush();
+
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
+  });
 
   it("AC-23.3 the receipt photo asks only the while-in-use location permission", async () => {
     jest.mocked(syncTracking).mockResolvedValueOnce("blocked");
@@ -244,6 +262,24 @@ describe("AC-23.3 — Canhoto sem 'o tempo todo'", () => {
 
     expect(updates.requestForegroundLocationPermission).toHaveBeenCalledTimes(1);
     expect(updates.requestLocationPermission).not.toHaveBeenCalled();
+  });
+
+  it("AC-23.2 shows the last known position's own time and keeps the receipt button even far from the dropoff", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 18, 14, 32, 0));
+    jest.mocked(updates.currentPosition).mockResolvedValueOnce({
+      lat: DROPOFF.lat + 0.1,
+      lng: DROPOFF.lng,
+      isMocked: false,
+      timestamp: new Date(2026, 11, 18, 14, 20, 0).getTime(),
+      isLastKnown: true,
+    });
+    await openTracking();
+    await flush();
+    await flush();
+
+    expect(screen.getAllByText("posição de 14:20").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
   });
 });
 
@@ -323,6 +359,7 @@ describe("AC-14.6 — Resultado na hora", () => {
       expect.anything(),
       expect.anything(),
       null,
+      false,
     );
   });
 });

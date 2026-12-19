@@ -24,7 +24,7 @@ jest.mock("@/features/tracking/tracking-store", () => ({
     add: jest.fn(async () => {}),
     oldest: jest.fn(async () => []),
     remove: jest.fn(async () => {}),
-    setReceipt: jest.fn(async () => {}),
+    setReceipt: jest.fn(async () => true),
     getReceipt: jest.fn(async () => null),
     removeReceipt: jest.fn(async () => {}),
     setReceiptRefusal: jest.fn(async () => {}),
@@ -41,7 +41,13 @@ jest.mock("@/features/tracking/location-updates", () => ({
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),
-  currentPosition: jest.fn(async () => ({ lat: -23.9, lng: -46.3, isMocked: false })),
+  currentPosition: jest.fn(async () => ({
+    lat: -23.9,
+    lng: -46.3,
+    isMocked: false,
+    timestamp: Date.now(),
+    isLastKnown: false,
+  })),
 }));
 
 const NONE: DriverActiveLoad = { load: null };
@@ -239,6 +245,80 @@ describe("AC-23.1 — Viagem sem internet", () => {
     expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText(OFFLINE_TEXT)).toBeNull();
     expect(mockSetLoadSnapshot).toHaveBeenCalledWith(DRIVER_SESSION.user.id, TRACKING_LOAD);
+  });
+
+  it("AC-23.1 uses the snapshot and keeps the 30 s retry on a 502", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", { status: 502, body: { code: "internal_error" } }, "network");
+    http.script("GET /driver/wallet", ok(WALLET));
+    mockGetActive.mockResolvedValue({
+      loadId: TRACKING_LOAD.id,
+      userId: DRIVER_SESSION.user.id,
+    });
+    mockGetLoadSnapshot.mockResolvedValue(TRACKING_LOAD);
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+    await flush();
+
+    expect(screen.getAllByText(TRACKING_LOAD.dropoff.address).length).toBeGreaterThan(0);
+    expect(screen.getByText(OFFLINE_TEXT)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+
+    await advance(29_999);
+    expect(http.callsTo("GET /driver/load")).toHaveLength(1);
+    await advance(1);
+    await flush();
+    expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("AC-23.1 does not rewrite the snapshot when a failing reload follows the end of the trip", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", ok({ load: TRACKING_LOAD }), "network");
+    http.script("GET /driver/wallet", ok(WALLET));
+    const route = `POST /driver/loads/${TRACKING_LOAD.id}/interrupt`;
+    http.script(route, ok(LAST_INTERRUPTED));
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+    await flush();
+
+    expect(mockSetLoadSnapshot).toHaveBeenCalledWith(DRIVER_SESSION.user.id, TRACKING_LOAD);
+    const persistedCalls = mockSetLoadSnapshot.mock.calls.length;
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper a viagem" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper viagem" }));
+    await flush();
+    await flush();
+
+    expect(http.callsTo(route)).toHaveLength(1);
+    expect(http.callsTo("GET /driver/load").length).toBeGreaterThanOrEqual(2);
+    expect(mockSetLoadSnapshot).toHaveBeenCalledTimes(persistedCalls);
+  });
+
+  it("AC-23.1 drops the in-memory offline trip when it ends and the reload still fails", async () => {
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", "network", "network");
+    http.script("GET /driver/wallet", ok(WALLET));
+    const route = `POST /driver/loads/${TRACKING_LOAD.id}/interrupt`;
+    http.script(route, ok(LAST_INTERRUPTED));
+    mockGetActive.mockResolvedValue({
+      loadId: TRACKING_LOAD.id,
+      userId: DRIVER_SESSION.user.id,
+    });
+    mockGetLoadSnapshot.mockResolvedValue(TRACKING_LOAD);
+    await renderWithAuth(store, { initialUrl: "/" });
+    await flush();
+    await flush();
+
+    expect(screen.getAllByText(TRACKING_LOAD.dropoff.address).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper a viagem" }));
+    await flush();
+    await fireEvent.press(screen.getByRole("button", { name: "Interromper viagem" }));
+    await flush();
+    await flush();
+
+    expect(http.callsTo(route)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
+    expect(screen.getByLabelText("Código da carga")).toBeOnTheScreen();
   });
 
   it("AC-23.1 removes the snapshot when the API answers no active load or 404", async () => {

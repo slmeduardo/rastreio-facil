@@ -40,15 +40,22 @@ const POSITION_TIMEOUT_MS = 20_000;
 /** Older last known positions are not good enough for the receipt. */
 const LAST_KNOWN_MAX_AGE_MS = 600_000;
 
-function toPosition(location: Location.LocationObject): {
+function toPosition(
+  location: Location.LocationObject,
+  isLastKnown: boolean,
+): {
   lat: number;
   lng: number;
   isMocked: boolean;
+  timestamp: number;
+  isLastKnown: boolean;
 } {
   return {
     lat: location.coords.latitude,
     lng: location.coords.longitude,
     isMocked: location.mocked ?? false,
+    timestamp: location.timestamp,
+    isLastKnown,
   };
 }
 
@@ -88,9 +95,13 @@ function withTimeout<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
  * Where the phone is now, for the receipt photo. Works without internet: waits up to 20 s for a
  * fresh fix and falls back to the last known position if it is at most 10 min old.
  */
-export async function currentPosition(
-  signal?: AbortSignal,
-): Promise<{ lat: number; lng: number; isMocked: boolean }> {
+export async function currentPosition(signal?: AbortSignal): Promise<{
+  lat: number;
+  lng: number;
+  isMocked: boolean;
+  timestamp: number;
+  isLastKnown: boolean;
+}> {
   if (signal?.aborted) {
     throw new Error("location request aborted");
   }
@@ -99,7 +110,7 @@ export async function currentPosition(
       Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
       signal,
     );
-    return toPosition(fresh);
+    return toPosition(fresh, false);
   } catch {
     if (signal?.aborted) {
       throw new Error("location request aborted");
@@ -108,7 +119,7 @@ export async function currentPosition(
     if (last === null) {
       throw new Error("no location available");
     }
-    return toPosition(last);
+    return toPosition(last, true);
   }
 }
 

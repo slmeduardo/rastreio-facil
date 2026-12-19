@@ -151,14 +151,18 @@ export const trackingStore: TrackingStore = {
   },
   async setReceipt(loadId, receipt) {
     const db = await open();
-    await db.runAsync(
+    const result = await db.runAsync(
       `INSERT OR REPLACE INTO receipt (id, body)
        SELECT 1, ? WHERE EXISTS (SELECT 1 FROM active WHERE load_id = ?)`,
       JSON.stringify(receipt),
       loadId,
     );
+    if (result.changes === 0) {
+      return false;
+    }
     // A new photo replaces the reason the previous one was refused.
     await db.execAsync("DELETE FROM receipt_refusal;");
+    return true;
   },
   async getReceipt(): Promise<ReceiptRequest | null> {
     const db = await open();

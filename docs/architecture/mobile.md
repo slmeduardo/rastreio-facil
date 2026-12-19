@@ -591,21 +591,30 @@ Cadência (60 s, 50 m) e aviso de silêncio (10 min) `[A CONFIRMAR]`.
 
 **Viagem sem internet** (parte 23, AC-23.1): o `tracking-store` (SQLite nativo; no web é no-op)
 guarda `load_snapshot`, o último `DriverLoad` respondido pela API, preso ao `userId` e apagado pelo
-mesmo cleaner (`tracking-queue`) junto com a fila. O Início do motorista regrava o retrato a cada
-resposta com carga e o apaga quando a API responde sem carga ou `404`. Quando a leitura de
-`GET /driver/load` falha com erro de rede e sem dado, a tela lê o retrato e mostra a viagem pelo
+mesmo cleaner (`tracking-queue`) junto com a fila. O Início do motorista regrava o retrato só quando
+os dados da API mudam (não a cada erro de releitura) e o apaga quando a resposta não tem carga ou
+vem `404`. Quando a leitura de `GET /driver/load` falha sem dado e o erro não é `401` nem `404`
+(rede, `5xx`, portal cativo ou resposta inesperada), a tela lê o retrato e mostra a viagem pelo
 mesmo `ActiveLoad`/`TripScreen` (com a carga vinculada também), com o `Notice` "Sem internet. O que
 você fizer fica salvo e é enviado quando houver sinal." no painel, roda o `syncTracking` a partir
 dele, permite o canhoto e tenta a API de novo a cada 30 s; quando a rede volta, a resposta da API
-substitui o retrato sozinha. Sem retrato, o estado antigo "Sua carga continua" continua valendo.
+substitui o retrato sozinha. Sem retrato, o estado antigo "Sua carga continua" continua valendo. O
+`syncTracking` com o retrato nunca apaga a fila por divergência (o retrato pode estar velho), e
+quando a viagem termina (canhoto enviado, interrupção ou `ended`) o retrato em memória também é
+limpo.
 
 **GPS do canhoto e permissão** (parte 23, AC-23.2 e AC-23.3): `currentPosition()` espera no máximo
 20 s por `getCurrentPositionAsync` e, sem resposta ou em erro, usa `getLastKnownPositionAsync` com
 `maxAge: 600_000` (10 min); sem nenhuma, lança e a câmera cai no estado de erro de GPS que já
-existe. O `ReceiptFlow` passa um `AbortSignal` e "Cancelar" e o voltar do aparelho cancelam a
-espera mesmo com `busy` (o botão não fica desabilitado). O botão do canhoto aparece com o rastreio
-`on`, `blocked` ou `off` (não só `on`), e a posição da foto pede só a permissão de localização
-"durante o uso" (`requestForegroundLocationPermission`), nunca "o tempo todo".
+existe. A resposta traz o `timestamp` e `isLastKnown` da posição; a viagem mostra o horário da
+própria posição (não o relógio atual) e não esconde o botão do canhoto por distância quando ela é
+a última conhecida. O `ReceiptFlow` passa um `AbortSignal` e "Cancelar" e o voltar do aparelho
+cancelam a espera mesmo com `busy`; a foto temporária da câmera é apagada mesmo nessa corrida, e
+"Cancelar" fica desabilitado depois que a foto foi guardada. O botão do canhoto aparece com o
+rastreio `on` ou `blocked` (não em `off`), e a posição da foto pede só a permissão de localização
+"durante o uso" (`requestForegroundLocationPermission`; na web devolve `false`), nunca "o tempo
+todo". Se `setReceipt` não guardar a foto (não há rastreio ativo no celular), o canhoto diz que não
+deu para guardar a foto e manda abrir a viagem com internet, em vez de dizer que a API recusou.
 
 **Canhoto recusado** (parte 23, AC-23.5): quando `upload-queue` apaga um canhoto recusado pela API,
 guarda só o código (`receipt_refusal`, em `tracking-store`, apagado junto com a conta) e a viagem

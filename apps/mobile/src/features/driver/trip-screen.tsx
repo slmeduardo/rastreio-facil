@@ -37,9 +37,11 @@ export type TripScreenProps = {
   reload(): void;
   /** Shown from the device snapshot because the API could not be reached. */
   offline?: boolean;
+  /** The trip ended (receipt sent, interrupted or wiped): drop any in-memory snapshot. */
+  onTripEnded?(): void;
 };
 
-type Position = { lat: number; lng: number; at: string };
+type Position = { lat: number; lng: number; at: string; isLastKnown: boolean };
 
 export type TripScreenViewProps = {
   load: DriverLoad;
@@ -85,8 +87,9 @@ export function TripScreenView({
   embeddedDialog = false,
 }: TripScreenViewProps) {
   const showTotem = trackingState === "checking" || trackingState === "on";
-  const canSendReceipt = trackingState !== "checking";
-  const distanceToDropoff = position === null ? null : distanceMeters(position, load.dropoff);
+  const canSendReceipt = trackingState === "on" || trackingState === "blocked";
+  const distanceToDropoff =
+    position === null || position.isLastKnown ? null : distanceMeters(position, load.dropoff);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -198,6 +201,7 @@ export function TripScreen({
   onRecheck,
   reload,
   offline = false,
+  onTripEnded,
 }: TripScreenProps) {
   useHideTabs(true);
   const { api, accountScope } = useAuth();
@@ -208,7 +212,10 @@ export function TripScreen({
   const [consenting, setConsenting] = useState(false);
   const interrupting = useSubmit<DriverActiveLoad>();
   const [recheckMessage, setRecheckMessage] = useState<string | null>(null);
-  const receipt = useReceipt(load, reload);
+  const receipt = useReceipt(load, () => {
+    onTripEnded?.();
+    reload();
+  });
   const refreshReceipt = receipt.refreshStored;
 
   useEffect(() => {
@@ -238,7 +245,12 @@ export function TripScreen({
       try {
         const current = await currentPosition();
         if (active) {
-          setPosition({ lat: current.lat, lng: current.lng, at: new Date().toISOString() });
+          setPosition({
+            lat: current.lat,
+            lng: current.lng,
+            at: new Date(current.timestamp).toISOString(),
+            isLastKnown: current.isLastKnown,
+          });
         }
       } catch {
         // Keep the last position.
@@ -292,6 +304,7 @@ export function TripScreen({
       } catch {
         // The queue is still cleared by the next sync; reload regardless.
       }
+      onTripEnded?.();
       reload();
       return;
     }
@@ -320,13 +333,10 @@ export function TripScreen({
     }
   }
 
+  const distanceToDropoff =
+    position === null || position.isLastKnown ? null : distanceMeters(position, load.dropoff);
   if (receipt.cameraOpen && trackingState !== "checking") {
-    return (
-      <ReceiptCamera
-        flow={receipt}
-        distanceToDropoff={position === null ? null : distanceMeters(position, load.dropoff)}
-      />
-    );
+    return <ReceiptCamera flow={receipt} distanceToDropoff={distanceToDropoff} />;
   }
   if (consenting) {
     return (

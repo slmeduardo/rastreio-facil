@@ -65,14 +65,23 @@ export function DriverHome() {
   const action = useSubmit<DriverLoadPreview | DriverActiveLoad>();
   const cancelPreview = useCallback(() => setPreview(null), []);
 
-  const needsOfflineCheck = data === null && error?.kind === "network" && userId !== null;
+  const needsOfflineCheck =
+    data === null &&
+    error !== null &&
+    !(error.kind === "api" && (error.status === 401 || error.status === 404)) &&
+    userId !== null;
   const offlineSnapshot =
     needsOfflineCheck && offlineTracking?.userId === userId ? offlineTracking.load : null;
   const offlineAnswer = useMemo<DriverActiveLoad | null>(
     () => (offlineSnapshot === null ? null : { load: offlineSnapshot }),
     [offlineSnapshot],
   );
-  const tracking = useTrackingSync(data ?? offlineAnswer);
+  const tracking = useTrackingSync(data ?? offlineAnswer, offlineAnswer !== null);
+  const clearOfflineLoad = useCallback(() => {
+    setOfflineTracking((current) =>
+      current === null ? null : { ...current, active: false, load: null },
+    );
+  }, []);
 
   useEffect(() => {
     if (!needsOfflineCheck || userId === null) {
@@ -97,21 +106,21 @@ export function DriverHome() {
   }, [needsOfflineCheck, userId]);
 
   useEffect(() => {
-    if (userId === null) {
+    if (userId === null || data === null) {
       return;
     }
-    if (data !== null) {
-      const persisted =
-        data.load === null
-          ? trackingStore.removeLoadSnapshot()
-          : trackingStore.setLoadSnapshot(userId, data.load);
-      void persisted.catch(() => {});
-      return;
-    }
+    const persisted =
+      data.load === null
+        ? trackingStore.removeLoadSnapshot()
+        : trackingStore.setLoadSnapshot(userId, data.load);
+    void persisted.catch(() => {});
+  }, [data, userId]);
+
+  useEffect(() => {
     if (error?.kind === "api" && error.status === 404) {
       void trackingStore.removeLoadSnapshot().catch(() => {});
     }
-  }, [data, error, userId]);
+  }, [error]);
 
   useEffect(() => {
     if (!needsOfflineCheck) {
@@ -136,6 +145,7 @@ export function DriverHome() {
         }}
         trackingState={tracking.state}
         onTrackingRecheck={tracking.recheck}
+        onTripEnded={clearOfflineLoad}
       />
     );
   }
@@ -171,6 +181,7 @@ export function DriverHome() {
         }}
         trackingState={tracking.state}
         onTrackingRecheck={tracking.recheck}
+        onTripEnded={clearOfflineLoad}
       />
     );
   }

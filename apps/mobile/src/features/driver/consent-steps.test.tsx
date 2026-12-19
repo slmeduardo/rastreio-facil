@@ -15,7 +15,13 @@ jest.mock("@/features/tracking/location-updates", () => ({
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),
-  currentPosition: jest.fn(async () => ({ lat: -23.9, lng: -46.3, isMocked: false })),
+  currentPosition: jest.fn(async () => ({
+    lat: -23.9,
+    lng: -46.3,
+    isMocked: false,
+    timestamp: Date.now(),
+    isLastKnown: false,
+  })),
 }));
 
 jest.mock("@/features/tracking/tracking-store", () => ({
@@ -28,7 +34,7 @@ jest.mock("@/features/tracking/tracking-store", () => ({
     add: jest.fn(async () => {}),
     oldest: jest.fn(async () => []),
     remove: jest.fn(async () => {}),
-    setReceipt: jest.fn(async () => {}),
+    setReceipt: jest.fn(async () => true),
     getReceipt: jest.fn(async () => null),
     removeReceipt: jest.fn(async () => {}),
     setReceiptRefusal: jest.fn(async () => {}),

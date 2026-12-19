@@ -64,6 +64,7 @@ export async function syncTracking(
   api: ApiClient,
   scope: AccountScope,
   load: DriverLoad | null,
+  fromSnapshot = false,
 ): Promise<DeviceTracking> {
   const active = await trackingStore.getActive();
   if (active === null) {
@@ -71,6 +72,10 @@ export async function syncTracking(
     return "off";
   }
   if (active.userId !== scope.userId || load?.id !== active.loadId || load.status !== "tracking") {
+    if (fromSnapshot) {
+      // The snapshot may be stale: never wipe a queue the API has not disowned.
+      return "off";
+    }
     await endTracking();
     return "off";
   }

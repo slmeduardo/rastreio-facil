@@ -37,6 +37,8 @@ export type ActiveLoadProps = {
   onStarted(load: DriverLoad): void;
   trackingState: TrackingState;
   onTrackingRecheck(): void;
+  /** The trip ended (receipt sent, interrupted or wiped): drop any in-memory snapshot. */
+  onTripEnded?(): void;
   /** Shown from the device snapshot because the API could not be reached. */
   offline?: boolean;
 };
@@ -48,6 +50,7 @@ export function ActiveLoad({
   onStarted,
   trackingState,
   onTrackingRecheck,
+  onTripEnded,
   offline = false,
 }: ActiveLoadProps) {
   const { api, accountScope, state } = useAuth();
@@ -124,6 +127,7 @@ export function ActiveLoad({
         onRecheck={onTrackingRecheck}
         reload={reload}
         offline={offline}
+        onTripEnded={onTripEnded}
       />
     );
   }

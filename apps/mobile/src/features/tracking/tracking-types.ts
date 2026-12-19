@@ -30,8 +30,8 @@ export type TrackingStore = {
   /** How many points are waiting to be sent. */
   count(): Promise<number>;
   remove(recordedAts: string[]): Promise<void>;
-  /** The receipt photo waiting to be sent (section 6.4). Ignored unless `loadId` is the active one. */
-  setReceipt(loadId: string, receipt: ReceiptRequest): Promise<void>;
+  /** The receipt photo waiting to be sent (section 6.4). Not stored unless `loadId` is active. */
+  setReceipt(loadId: string, receipt: ReceiptRequest): Promise<boolean>;
   getReceipt(): Promise<ReceiptRequest | null>;
   removeReceipt(): Promise<void>;
   /** The API code of a receipt refused in background, cleared by a new photo. */

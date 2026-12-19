@@ -48,6 +48,8 @@ const mockCurrentPosition = jest.fn(async (_signal?: AbortSignal) => ({
   lat: -23.9,
   lng: -46.3,
   isMocked: false,
+  timestamp: 1_767_609_600_000,
+  isLastKnown: false,
 }));
 
 jest.mock("@/features/tracking/location-updates", () => ({
@@ -62,6 +64,7 @@ jest.mock("@/features/tracking/location-updates", () => ({
 let mockStoredReceipt: ReceiptRequest | null = null;
 const mockSetReceipt = jest.fn(async (_loadId: string, receipt: ReceiptRequest) => {
   mockStoredReceipt = receipt;
+  return true;
 });
 const mockGetReceipt = jest.fn(async (): Promise<ReceiptRequest | null> => mockStoredReceipt);
 
@@ -106,6 +109,7 @@ function makeFlow(overrides: Partial<ReceiptFlow> = {}): ReceiptFlow {
     cameraRef,
     cameraOpen: false,
     queuedAt: null,
+    stored: false,
     busy: false,
     opening: false,
     problem: null,
@@ -140,7 +144,13 @@ beforeEach(() => {
   mockRequestPermission.mockResolvedValue({ granted: true });
   mockFileDelete.mockClear();
   mockTakePictureAsync.mockResolvedValue({ base64: "/9j/", uri: "file:///cache/photo.jpg" });
-  mockCurrentPosition.mockResolvedValue({ lat: -23.9, lng: -46.3, isMocked: false });
+  mockCurrentPosition.mockResolvedValue({
+    lat: -23.9,
+    lng: -46.3,
+    isMocked: false,
+    timestamp: 1_767_609_600_000,
+    isLastKnown: false,
+  });
   mockUploadPending.mockResolvedValue("sent");
   mockStoredReceipt = null;
   openSettings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
@@ -291,8 +301,20 @@ const LOAD: DriverLoad = {
   addressChanges: [],
 };
 
-const NEAR_POSITION = { lat: -23.89, lng: -46.3, isMocked: false };
-const FAR_POSITION = { lat: -23.93, lng: -46.3, isMocked: false };
+const NEAR_POSITION = {
+  lat: -23.89,
+  lng: -46.3,
+  isMocked: false,
+  timestamp: 1_767_609_600_000,
+  isLastKnown: false,
+};
+const FAR_POSITION = {
+  lat: -23.93,
+  lng: -46.3,
+  isMocked: false,
+  timestamp: 1_767_609_600_000,
+  isLastKnown: false,
+};
 
 function ReceiptHarness({ load, onSent }: { load: DriverLoad; onSent(): void }) {
   const flow = useReceipt(load, onSent);
@@ -359,7 +381,9 @@ describe("AC-05.8 — useReceipt distance check and queued photo time", () => {
     expect(mockFileDelete).toHaveBeenCalledWith("file:///cache/photo.jpg");
     expect(mockSetReceipt).toHaveBeenCalledTimes(1);
     expect(mockSetReceipt).toHaveBeenCalledWith(LOAD_ID, {
-      ...NEAR_POSITION,
+      lat: NEAR_POSITION.lat,
+      lng: NEAR_POSITION.lng,
+      isMocked: NEAR_POSITION.isMocked,
       takenAt,
       photoBase64: "/9j/",
     });
@@ -397,7 +421,9 @@ describe("AC-05.8 — useReceipt distance check and queued photo time", () => {
   it("Enviar agora says the photo is still queued when it could not be sent", async () => {
     jest.useFakeTimers();
     mockStoredReceipt = {
-      ...NEAR_POSITION,
+      lat: NEAR_POSITION.lat,
+      lng: NEAR_POSITION.lng,
+      isMocked: NEAR_POSITION.isMocked,
       takenAt: new Date(2026, 11, 18, 14, 5, 0).toISOString(),
       photoBase64: "/9j/",
     };
@@ -412,5 +438,59 @@ describe("AC-05.8 — useReceipt distance check and queued photo time", () => {
 
     expect(screen.getByText("Ainda sem internet. O canhoto continua salvo.")).toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "Enviar agora" })).toBeOnTheScreen();
+  });
+
+  it("AC-23.2 disables Cancelar once the photo is stored", async () => {
+    await renderCamera(makeFlow({ cameraOpen: true, stored: true }));
+
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+  });
+
+  it("AC-23.2 deletes the cached photo when Cancelar is pressed during capture", async () => {
+    jest.useFakeTimers();
+    let resolvePicture: (value: unknown) => void = () => {};
+    mockTakePictureAsync.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePicture = resolve;
+        }),
+    );
+    await renderHarness(LOAD);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Fotografar canhoto" }));
+    await settle();
+    await fireEvent.press(screen.getByRole("button", { name: "Tirar foto e enviar" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
+    await settle();
+    resolvePicture({ base64: "/9j/", uri: "file:///cache/photo.jpg" });
+    await settle();
+    await settle();
+
+    expect(mockFileDelete).toHaveBeenCalledWith("file:///cache/photo.jpg");
+    expect(mockSetReceipt).not.toHaveBeenCalled();
+    expect(mockUploadPending).not.toHaveBeenCalled();
+  });
+
+  it("AC-23.3 shows a save problem instead of a refused photo when the receipt is not stored", async () => {
+    jest.useFakeTimers();
+    mockSetReceipt.mockResolvedValueOnce(false);
+    const { onSent } = await renderHarness(LOAD);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Fotografar canhoto" }));
+    await settle();
+    await fireEvent.press(screen.getByRole("button", { name: "Tirar foto e enviar" }));
+    await settle();
+    await settle();
+
+    expect(screen.getByRole("header", { name: "Foto não guardada" })).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "Não deu para guardar a foto neste celular. Abra a viagem com internet e tente de novo.",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText("A foto não foi aceita. Tire outra.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeOnTheScreen();
+    expect(mockUploadPending).not.toHaveBeenCalled();
+    expect(onSent).not.toHaveBeenCalled();
   });
 });

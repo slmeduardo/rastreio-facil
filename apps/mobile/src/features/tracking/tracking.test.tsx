@@ -64,7 +64,13 @@ jest.mock("./location-updates", () => ({
   hasLocationPermission: jest.fn(async () => true),
   startLocationUpdates: jest.fn(async () => {}),
   stopLocationUpdates: jest.fn(async () => {}),
-  currentPosition: jest.fn(async () => ({ lat: 1, lng: 1, isMocked: false })),
+  currentPosition: jest.fn(async () => ({
+    lat: 1,
+    lng: 1,
+    isMocked: false,
+    timestamp: 1_767_609_600_000,
+    isLastKnown: false,
+  })),
 }));
 
 jest.mock("./tracking-store", () => {
@@ -95,9 +101,13 @@ jest.mock("./tracking-store", () => {
       remove: async (times: string[]) => {
         points = points.filter((point) => !times.includes(point.recordedAt));
       },
-      setReceipt: async (_loadId: string, next: unknown) => {
+      setReceipt: async (loadId: string, next: unknown) => {
+        if (active === null || (active as { loadId?: string }).loadId !== loadId) {
+          return false;
+        }
         receipt = next;
         refusal = null;
+        return true;
       },
       getReceipt: async () => receipt,
       removeReceipt: async () => {
@@ -244,9 +254,11 @@ it("AC-14.6 points answered 404 end tracking and wipe the queue", async () => {
 });
 
 describe("AC-23.2 — GPS que não responde", () => {
+  const LAST_KNOWN_AT = 1_767_609_540_000;
   const LAST_KNOWN = {
     coords: { latitude: -23.9, longitude: -46.3 },
     mocked: false,
+    timestamp: LAST_KNOWN_AT,
   } as unknown as Location.LocationObject;
 
   it("AC-23.2 waits at most 20 s for a fresh position and then uses the last known one up to 10 min", async () => {
@@ -271,8 +283,32 @@ describe("AC-23.2 — GPS que não responde", () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1);
     });
-    await expect(pending).resolves.toEqual({ lat: -23.9, lng: -46.3, isMocked: false });
+    await expect(pending).resolves.toEqual({
+      lat: -23.9,
+      lng: -46.3,
+      isMocked: false,
+      timestamp: LAST_KNOWN_AT,
+      isLastKnown: true,
+    });
     expect(Location.getLastKnownPositionAsync).toHaveBeenCalledWith({ maxAge: 600_000 });
+  });
+
+  it("AC-23.2 returns the fresh position's own timestamp and marks it as current", async () => {
+    const fresh = {
+      coords: { latitude: -23.8, longitude: -46.2 },
+      mocked: false,
+      timestamp: LAST_KNOWN_AT + 10_000,
+    } as unknown as Location.LocationObject;
+    jest.mocked(Location.getCurrentPositionAsync).mockResolvedValueOnce(fresh);
+    const actual = jest.requireActual<typeof import("./location-updates")>("./location-updates");
+
+    await expect(actual.currentPosition()).resolves.toEqual({
+      lat: -23.8,
+      lng: -46.2,
+      isMocked: false,
+      timestamp: LAST_KNOWN_AT + 10_000,
+      isLastKnown: false,
+    });
   });
 
   it("AC-23.2 rejects when the 20 s pass and there is no last known position", async () => {
@@ -354,6 +390,21 @@ describe("AC-23.2 — GPS que não responde", () => {
     expect(screen.getByText("Entregou? Envie o canhoto.")).toBeOnTheScreen();
     expect(await trackingStore.getReceipt()).toBeNull();
   });
+});
+
+it("AC-23.1 an offline snapshot does not wipe the queue when it does not match the active tracking", async () => {
+  const { store } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await trackingStore.add(LOAD_ID, points(2));
+  const staleLinked: DriverLoad = { ...PHOTO_LOAD, status: "linked" };
+
+  await expect(syncTracking(store.api, scope, staleLinked, true)).resolves.toBe("off");
+  expect(updates.stopLocationUpdates).not.toHaveBeenCalled();
+  expect(await trackingStore.getActive()).toEqual({ loadId: LOAD_ID, userId: DRIVER.id });
+  expect(await trackingStore.oldest(10)).toHaveLength(2);
 });
 
 it("the account cleaners stop the collection and wipe the queue", async () => {
