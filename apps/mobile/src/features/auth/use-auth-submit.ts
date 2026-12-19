@@ -12,8 +12,16 @@ export type AuthSubmitOutcome =
   | { kind: "storeFailed" } // account/session valid on the API, not written here
   | { kind: "failed"; error: ClientError };
 
+export type AuthSubmitOptions = {
+  /** Runs with the accepted response, just before the session is stored. */
+  beforeSignIn?: (response: AuthResponse) => void;
+};
+
 export type AuthSubmit = {
-  submitAndSignIn(request: () => Promise<ApiResult<AuthResponse>>): Promise<AuthSubmitOutcome>;
+  submitAndSignIn(
+    request: () => Promise<ApiResult<AuthResponse>>,
+    options?: AuthSubmitOptions,
+  ): Promise<AuthSubmitOutcome>;
   busy: boolean;
   coolingDown: boolean;
   /** Whole seconds left in the wait after a `429`/`503` (0 when not cooling down). */
@@ -37,13 +45,17 @@ export function useAuthSubmit(): AuthSubmit {
   const [storeFailed, setStoreFailed] = useState(false);
 
   const submitAndSignIn = useCallback(
-    async (request: () => Promise<ApiResult<AuthResponse>>): Promise<AuthSubmitOutcome> => {
+    async (
+      request: () => Promise<ApiResult<AuthResponse>>,
+      options?: AuthSubmitOptions,
+    ): Promise<AuthSubmitOutcome> => {
       let signInFailed = false;
       const result = await submit(async () => {
         // Inside the action: an ignored submit (busy or cooling down) keeps the current text.
         setStoreFailed(false);
         const response = await request();
         if (response.ok) {
+          options?.beforeSignIn?.(response.data);
           signInFailed = !(await signIn(response.data)).ok;
         }
         return response;

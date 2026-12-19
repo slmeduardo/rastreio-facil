@@ -6,10 +6,13 @@ import {
   type PartialState,
   type Route,
 } from "expo-router/react-navigation";
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { TopMenu, type TopMenuItem } from "@/components/ui/top-menu";
 import { useAuth } from "@/features/auth/auth-context";
+import { LOGIN_NEXT } from "@/features/auth/login-next";
+import { clearPendingLoginNext, consumePendingLoginNext } from "@/features/auth/login-next-pending";
+import { LoginNextLandingContext } from "./login-next-landing";
 import { APP_GROUP, APP_HOME, APP_TABS } from "./route-names";
 import { sectionForPath } from "./sections";
 import { appStackHeader } from "./stack-header";
@@ -97,9 +100,44 @@ function ShipperTopMenu() {
 export function AccountStack() {
   const { state } = useAuth();
   const rootNavigation = useNavigation("/"); // the root stack, where "(app)" keeps its state
+  const pathname = usePathname();
   const wideWeb = useWideWeb();
   const userId = state.status === "signedIn" ? state.user.id : null;
   const [shownFor, setShownFor] = useState(userId);
+  // The /delete-account opened by a login with `?next=delete-account` (part 19): the home is below.
+  const [loginLandingPath, setLoginLandingPath] = useState<string | null>(null);
+  const seenLoginLanding = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (userId === null) {
+      clearPendingLoginNext();
+      return;
+    }
+    const next = consumePendingLoginNext(userId);
+    if (next !== null) {
+      const target = LOGIN_NEXT[next];
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- opens the pending destination once the guard switches
+      setLoginLandingPath(target);
+      router.push(target);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (loginLandingPath === null) {
+      return;
+    }
+    if (pathname === loginLandingPath) {
+      seenLoginLanding.current = loginLandingPath;
+      return;
+    }
+    if (seenLoginLanding.current === loginLandingPath) {
+      seenLoginLanding.current = null;
+      setLoginLandingPath(null);
+    }
+  }, [loginLandingPath, pathname]);
+
+  // A pending destination never outlives the signed-in area (logout, account switch, unmount).
+  useEffect(() => () => clearPendingLoginNext(), []);
   useLayoutEffect(() => {
     if (userId !== null && userId !== shownFor) {
       // The router ignores a partial RESET (with a warning): the payload is the whole root state.
@@ -115,15 +153,18 @@ export function AccountStack() {
     return null; // never draws a route of the previous account for the new one
   }
   const wideShipper = wideWeb && state.status === "signedIn" && state.user.role === "shipper";
+  const landingFromLogin = loginLandingPath !== null && pathname === loginLandingPath;
   return (
-    <View style={{ flex: 1 }}>
-      {wideShipper ? <ShipperTopMenu /> : null}
+    <LoginNextLandingContext.Provider value={landingFromLogin}>
       <View style={{ flex: 1 }}>
-        <Stack key={userId} screenOptions={{ header: appStackHeader }}>
-          {/* The tabs draw their own AppBar (or, on the wide site, the page title). */}
-          <Stack.Screen name={APP_TABS} options={{ headerShown: false }} />
-        </Stack>
+        {wideShipper ? <ShipperTopMenu /> : null}
+        <View style={{ flex: 1 }}>
+          <Stack key={userId} screenOptions={{ header: appStackHeader }}>
+            {/* The tabs draw their own AppBar (or, on the wide site, the page title). */}
+            <Stack.Screen name={APP_TABS} options={{ headerShown: false }} />
+          </Stack>
+        </View>
       </View>
-    </View>
+    </LoginNextLandingContext.Provider>
   );
 }
