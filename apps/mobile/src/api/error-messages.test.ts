@@ -62,7 +62,7 @@ describe("messageForError", () => {
 
   it("AC-09.7 maps the new ban texts and the paused withdrawal text", () => {
     expect(messageForError(apiError("account_banned", null, 403))).toBe(
-      "Sua conta foi bloqueada. Fale com o suporte.",
+      "Este acesso está bloqueado. Se acha que é um engano, fale com o suporte.",
     );
     expect(messageForError(apiError("cpf_banned", null, 409))).toBe(
       "Este CPF não pode receber saques. Fale com o suporte.",

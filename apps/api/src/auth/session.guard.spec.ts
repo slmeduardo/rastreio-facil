@@ -10,6 +10,7 @@ import type { AuthUser } from "@rastreio/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnyRole, Public, Roles } from "./access.decorators.js";
 import type { AuthenticatedRequest } from "./current-auth.decorator.js";
+import type { DeviceService } from "./device.service.js";
 import { SessionGuard } from "./session.guard.js";
 import type { FoundSession, SessionService } from "./session.service.js";
 
@@ -64,13 +65,19 @@ const sessions = {
     events.push("renewed");
   }),
 };
-const guard = new SessionGuard(new Reflector(), sessions as unknown as SessionService);
+const devices = { recordOnRequest: vi.fn(async () => {}) };
+const guard = new SessionGuard(
+  new Reflector(),
+  sessions as unknown as SessionService,
+  devices as unknown as DeviceService,
+);
 
 beforeEach(() => {
   found = { sessionId: "session-1", needsRenewal: false, banned: false, user: DRIVER };
   events = [];
   sessions.find.mockClear();
   sessions.renew.mockClear();
+  devices.recordOnRequest.mockClear();
 });
 
 afterEach(() => {
@@ -141,6 +148,36 @@ describe("SessionGuard: session", () => {
 
     expect(sessions.renew).toHaveBeenCalledWith("session-1");
     expect(events).toEqual(["renewed", "allowed"]);
+  });
+
+  it("AC-17.1 records the device headers of an authenticated request", async () => {
+    const installationId = "2b3c4d5e-6f7a-4b8c-9d0e-2f3a4b5c6d7e";
+    const request: AuthenticatedRequest = {
+      headers: {
+        authorization: `Bearer ${TOKEN}`,
+        "x-installation-id": installationId,
+        "x-app-platform": "ios",
+        "x-app-version": "1.2.3",
+        "x-os-version": "17.4",
+      },
+    };
+
+    await expect(guard.canActivate(contextFor("anyone", request))).resolves.toBe(true);
+    expect(devices.recordOnRequest).toHaveBeenCalledWith(DRIVER.id, {
+      installationId,
+      platform: "ios",
+      appVersion: "1.2.3",
+      osVersion: "17.4",
+    });
+  });
+
+  it("AC-17.1 does not record anything when the headers are absent or invalid", async () => {
+    const request: AuthenticatedRequest = {
+      headers: { authorization: `Bearer ${TOKEN}`, "x-installation-id": "not-a-uuid" },
+    };
+
+    await expect(guard.canActivate(contextFor("anyone", request))).resolves.toBe(true);
+    expect(devices.recordOnRequest).toHaveBeenCalledWith(DRIVER.id, null);
   });
 
   it("answers 403 account_banned for a banned account without renewing", async () => {

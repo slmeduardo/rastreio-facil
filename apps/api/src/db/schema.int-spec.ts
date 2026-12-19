@@ -2516,6 +2516,125 @@ describe("payments (plan 0019)", () => {
   });
 });
 
+describe("device info (part 17)", () => {
+  const INSTALLATION_ID = "11111111-1111-4111-8111-111111111111";
+
+  it("AC-17.1 validates user_devices and keeps one row per account and installation", async () => {
+    await inRollback(async (tx) => {
+      const device = (changes: Partial<typeof schema.userDevices.$inferInsert> = {}) => ({
+        userId: DRIVER,
+        installationId: INSTALLATION_ID,
+        platform: "ios" as const,
+        appVersion: "1.2.3",
+        osVersion: "17.4",
+        ...changes,
+      });
+      await tx.insert(schema.userDevices).values(device());
+      await expectViolation(tx, "user_devices_user_installation_unique", (sp) =>
+        sp.insert(schema.userDevices).values(device()),
+      );
+      await expectViolation(tx, "user_devices_platform_valid", (sp) =>
+        sp
+          .insert(schema.userDevices)
+          .values(device({ userId: SHIPPER, platform: "windows" as never })),
+      );
+      await expectViolation(tx, "user_devices_app_version_format", (sp) =>
+        sp
+          .insert(schema.userDevices)
+          .values(device({ userId: SHIPPER, appVersion: "bad version" })),
+      );
+      await expectViolation(tx, "user_devices_os_version_format", (sp) =>
+        sp
+          .insert(schema.userDevices)
+          .values(device({ userId: SHIPPER, osVersion: "x".repeat(33) })),
+      );
+      await expectViolation(tx, "user_devices_seen_order", (sp) =>
+        sp.insert(schema.userDevices).values(
+          device({
+            userId: SHIPPER,
+            firstSeenAt: new Date(),
+            lastSeenAt: new Date(Date.now() - 3_600_000),
+          }),
+        ),
+      );
+      // The same installation can belong to another account; null optional fields are valid.
+      await tx
+        .insert(schema.userDevices)
+        .values(device({ userId: SHIPPER, platform: null, appVersion: null, osVersion: null }));
+      await deleteAccount(tx, DRIVER);
+      await expectViolation(tx, "user_devices_user_active", (sp) =>
+        sp.insert(schema.userDevices).values(device({ installationId: randomUUID() })),
+      );
+    });
+  });
+
+  it("AC-17.2 accepts repeated banned installations and keeps them append-only", async () => {
+    await inRollback(async (tx) => {
+      await tx
+        .insert(schema.bannedInstallations)
+        .values({ installationId: INSTALLATION_ID, sourceUserId: DRIVER });
+      // A later account ban re-bans the same installation: no unique index on installation_id.
+      await tx
+        .insert(schema.bannedInstallations)
+        .values({ installationId: INSTALLATION_ID, sourceUserId: SHIPPER });
+      await expectViolation(tx, "banned_installations_append_only", (sp) =>
+        sp
+          .update(schema.bannedInstallations)
+          .set({ sourceUserId: SHIPPER })
+          .where(eq(schema.bannedInstallations.installationId, INSTALLATION_ID)),
+      );
+      await expectViolation(tx, "banned_installations_append_only", (sp) =>
+        sp
+          .delete(schema.bannedInstallations)
+          .where(eq(schema.bannedInstallations.installationId, INSTALLATION_ID)),
+      );
+      await expectViolation(tx, "banned_installations_no_truncate", (sp) =>
+        sp.execute(sql`truncate banned_installations cascade`),
+      );
+    });
+  });
+
+  it("AC-17.2 validates installation ban lifts and keeps them append-only", async () => {
+    await inRollback(async (tx) => {
+      const [admin] = await tx
+        .insert(schema.admins)
+        .values({
+          email: `device-admin-${randomUUID()}@example.com`,
+          passwordHash: "hash",
+          role: "superadmin",
+        })
+        .returning({ id: schema.admins.id });
+      if (!admin) throw new Error("admin insert returned no row");
+      const lift = (reason: string) => ({
+        installationId: INSTALLATION_ID,
+        liftedBy: admin.id,
+        reason,
+      });
+      await expectViolation(tx, "installation_ban_lifts_reason_length", (sp) =>
+        sp.insert(schema.installationBanLifts).values(lift("")),
+      );
+      await expectViolation(tx, "installation_ban_lifts_reason_length", (sp) =>
+        sp.insert(schema.installationBanLifts).values(lift("x".repeat(501))),
+      );
+      await tx.insert(schema.installationBanLifts).values(lift("Engano confirmado"));
+      await expectViolation(tx, "installation_ban_lifts_append_only", (sp) =>
+        sp
+          .update(schema.installationBanLifts)
+          .set({ reason: "changed" })
+          .where(eq(schema.installationBanLifts.installationId, INSTALLATION_ID)),
+      );
+      await expectViolation(tx, "installation_ban_lifts_append_only", (sp) =>
+        sp
+          .delete(schema.installationBanLifts)
+          .where(eq(schema.installationBanLifts.installationId, INSTALLATION_ID)),
+      );
+      await expectViolation(tx, "installation_ban_lifts_no_truncate", (sp) =>
+        sp.execute(sql`truncate installation_ban_lifts cascade`),
+      );
+    });
+  });
+});
+
 describe("bans and fraud flags (part 09)", () => {
   const HASH = "b".repeat(64);
 
@@ -2609,6 +2728,7 @@ describe("bans and fraud flags (part 09)", () => {
         "short_trip",
         "repeated_pair",
         "many_releases",
+        "shared_device",
       ];
       for (const [index, kind] of kinds.entries()) {
         await tx.insert(schema.fraudFlags).values(valid(kind, index));

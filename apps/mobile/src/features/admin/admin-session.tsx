@@ -2,6 +2,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import * as adminApi from "@/api/admin-api";
 import { type ApiClient, createApiClient } from "@/api/client";
+import { deviceHeaders } from "@/api/device-headers";
 import { API_BASE_URL } from "@/config/api-url";
 import type { AdminSession } from "./admin-session-format";
 import { clearAdminSession, readAdminSession, writeAdminSession } from "./admin-session-storage";
@@ -34,6 +35,7 @@ export function AdminSessionProvider({ children }: { children: ReactNode }) {
         baseUrl: API_BASE_URL,
         fetch: expoFetch,
         getToken: () => null,
+        getDeviceHeaders: deviceHeaders,
         onSessionExpired: () => {},
         onAdminSessionExpired: expire,
       }),

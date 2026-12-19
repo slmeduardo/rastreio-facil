@@ -69,11 +69,11 @@ docs/architecture/payments.md, CHANGELOG.md alterar
 // Qualquer rota autenticada com conta bloqueada: 403 { code: "account_banned" }.
 ```
 
-| Onde            | Texto                                                                        |
-| --------------- | ---------------------------------------------------------------------------- |
-| Saque pausado   | "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde." |
-| Conta bloqueada | "Sua conta foi bloqueada. Fale com o suporte."                               |
-| CPF bloqueado   | "Este CPF não pode receber saques. Fale com o suporte."                      |
+| Onde             | Texto                                                                        |
+| ---------------- | ---------------------------------------------------------------------------- |
+| Saque pausado    | "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde." |
+| Acesso bloqueado | "Este acesso está bloqueado. Se acha que é um engano, fale com o suporte."   |
+| CPF bloqueado    | "Este CPF não pode receber saques. Fale com o suporte."                      |
 
 ## Etapas
 

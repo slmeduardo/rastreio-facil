@@ -23,6 +23,7 @@ import {
 import { CapacityExceededError } from "../common/http-errors.js";
 import {
   bannedCpfs,
+  bannedInstallations,
   deliveryReceipts,
   driverPayoutProfiles,
   emailTokens,
@@ -31,6 +32,7 @@ import {
   loads,
   sessions,
   termsAcceptances,
+  userDevices,
   users,
   withdrawals,
 } from "../db/schema.js";
@@ -296,6 +298,18 @@ async function fullAccount() {
   // Fraud records (part 09): a banned CPF hash and one flag of each user column, kept after deletion.
   await db.insert(bannedCpfs).values({
     cpfHash: `${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}`,
+    sourceUserId: userId,
+  });
+  // Device records (part 17): one device and one banned installation of the account.
+  await db.insert(userDevices).values({
+    userId,
+    installationId: randomUUID(),
+    platform: "ios",
+    appVersion: "1.2.3",
+    osVersion: "17.4",
+  });
+  await db.insert(bannedInstallations).values({
+    installationId: randomUUID(),
     sourceUserId: userId,
   });
   await db.insert(fraudFlags).values([

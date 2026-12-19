@@ -1,6 +1,7 @@
 import {
   type AdminRevealField,
   type AdminUserDetailResponse,
+  type AdminUserDevice,
   type AdminWallet,
   formatCents,
   type ShipperCredits,
@@ -24,6 +25,7 @@ import {
   adminLoadStatusLabel,
   adminLoadTitle,
   CREDIT_ENTRY_LABEL,
+  devicePlatformLabel,
   formatDateTime,
   USER_ROLE_LABEL,
   WALLET_ENTRY_LABEL,
@@ -130,6 +132,7 @@ function LoadedUser({
   const [revealTarget, setRevealTarget] = useState<AdminRevealField | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [banOpen, setBanOpen] = useState(false);
+  const [unbanTarget, setUnbanTarget] = useState<AdminUserDevice | null>(null);
   const [feedback, setFeedback] = useState<{ title: string; message: string } | null>(null);
 
   if (session === null) {
@@ -205,6 +208,7 @@ function LoadedUser({
           <Button label="Bloquear conta" variant="danger" onPress={() => setBanOpen(true)} />
         ) : null}
       </View>
+      <DevicesSection devices={data.devices} canUnban={superadmin} onUnban={setUnbanTarget} />
       <View style={{ gap: spacing.md }}>
         <AdminSectionHeading title="Cargas" />
         {data.loads.length === 0 ? (
@@ -279,6 +283,8 @@ function LoadedUser({
             replace({
               ...data,
               user: { ...data.user, bannedAt: result.bannedAt, banReason: result.banReason },
+              // The ban blocks every device seen in the last 90 days, which is the whole list.
+              devices: data.devices.map((device) => ({ ...device, banned: true })),
             });
             setFeedback({
               title: "Conta bloqueada",
@@ -287,7 +293,102 @@ function LoadedUser({
           }}
         />
       ) : null}
+      {unbanTarget === null ? null : (
+        <ReasonDialog
+          title="Desbloquear aparelho"
+          message="O aparelho deixa de ser recusado no cadastro e no login. O desbloqueio fica registrado."
+          confirmLabel="Desbloquear aparelho"
+          busyLabel="Desbloqueando…"
+          onCancel={() => setUnbanTarget(null)}
+          onSubmit={(reason) =>
+            adminApi.unbanDevice(api, session.token, id, unbanTarget.installationIdShort, {
+              reason,
+            })
+          }
+          onDone={() => {
+            const target = unbanTarget;
+            setUnbanTarget(null);
+            replace({
+              ...data,
+              devices: data.devices.map((device) =>
+                device.installationIdShort === target.installationIdShort
+                  ? { ...device, banned: false }
+                  : device,
+              ),
+            });
+            setFeedback({
+              title: "Aparelho desbloqueado",
+              message: "O aparelho pode entrar de novo.",
+            });
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function DevicesSection({
+  devices,
+  canUnban,
+  onUnban,
+}: {
+  devices: AdminUserDetailResponse["devices"];
+  canUnban: boolean;
+  onUnban(device: AdminUserDevice): void;
+}) {
+  return (
+    <View style={{ gap: spacing.md }}>
+      <AdminSectionHeading title="Aparelhos" />
+      {devices.length === 0 ? (
+        <Text style={[type.body, { color: colors.secondaryLabel }]}>
+          Nenhum aparelho visto nos últimos 90 dias.
+        </Text>
+      ) : (
+        <Card padded={false}>
+          {devices.map((device, index) => (
+            <View
+              key={`${device.installationIdShort}-${device.firstSeenAt}`}
+              style={{
+                gap: spacing.xxs,
+                paddingVertical: spacing.md - 4,
+                paddingHorizontal: spacing.md - 2,
+                borderTopWidth: index > 0 ? 1 : 0,
+                borderTopColor: colors.separator,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: spacing.sm,
+                }}
+              >
+                <Text style={[type.callout, { color: colors.label, fontWeight: "700" }]}>
+                  {`${devicePlatformLabel(device.platform)} · ${device.installationIdShort}`}
+                </Text>
+                {device.banned ? <Chip label="Bloqueado" tone="pending" /> : null}
+              </View>
+              <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
+                {`Sistema: ${device.osVersion ?? "—"} · App: ${device.appVersion ?? "—"}`}
+              </Text>
+              <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
+                {`Primeira vez: ${formatDateTime(device.firstSeenAt)} · Última vez: ${formatDateTime(device.lastSeenAt)}`}
+              </Text>
+              {device.banned && canUnban ? (
+                <View style={{ flexDirection: "row", paddingTop: spacing.xs }}>
+                  <Button
+                    label="Desbloquear aparelho"
+                    variant="secondary"
+                    onPress={() => onUnban(device)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ))}
+        </Card>
+      )}
+    </View>
   );
 }
 

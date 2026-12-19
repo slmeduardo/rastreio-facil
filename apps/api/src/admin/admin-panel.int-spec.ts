@@ -866,3 +866,44 @@ describe("support panel fraud flags, cash and reset link (AC-12.7)", () => {
     expect(mailsTo(testApp.app, banned.email)).toEqual([]);
   });
 });
+
+describe("shared device flags in the panel (AC-17.3)", () => {
+  it("AC-17.3 shows a shared_device flag on every involved account and masks all their emails", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const accounts = await Promise.all([newUser("shipper"), newUser("driver"), newUser("shipper")]);
+    const ids = accounts.map((account) => account.user.id).sort();
+    const installationId = randomUUID();
+    const dedupeKey = `shared_device:${randomUUID()}:${randomUUID()}`;
+    await testApp.db.insert(fraudFlags).values({
+      kind: "shared_device",
+      dedupeKey,
+      userId: ids[0] ?? null,
+      otherUserId: null,
+      details: {
+        accounts: ids.length,
+        userIds: ids.join(","),
+        installationIdShort: installationId.slice(0, 8),
+      },
+    });
+
+    const flagsRes = await adminCall(session.token, "GET", "/admin/fraud-flags");
+    expect(flagsRes.statusCode).toBe(200);
+    const flag = adminFraudFlagsResponseSchema
+      .parse(JSON.parse(flagsRes.body))
+      .flags.find((candidate) => candidate.dedupeKey === dedupeKey);
+    expect(flag).toBeDefined();
+    const emailsById = new Map(accounts.map((account) => [account.user.id, account.email]));
+    expect(flag?.involvedEmails).toEqual(ids.map((id) => maskAdminEmail(emailsById.get(id) ?? "")));
+    for (const account of accounts) {
+      expect(flagsRes.body).not.toContain(account.email);
+    }
+
+    for (const account of accounts) {
+      const detailRes = await adminCall(session.token, "GET", `/admin/users/${account.user.id}`);
+      expect(detailRes.statusCode).toBe(200);
+      const detail = adminUserDetailResponseSchema.parse(JSON.parse(detailRes.body));
+      expect(detail.fraudFlags.some((candidate) => candidate.dedupeKey === dedupeKey)).toBe(true);
+    }
+  });
+});

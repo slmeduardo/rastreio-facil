@@ -36,6 +36,15 @@ IP do socket) ou lista de IPs, CIDRs e `loopback`/`linklocal`/`uniquelocal`. Nú
 mais largo que /8 (IPv4) ou /7 (IPv6), como `0.0.0.0/0`, são recusados no boot: no Fastify instalado o número ignora o `X-Forwarded-For` (todos os clientes
 cairiam no IP do proxy) e o `true` deixa o cliente escolher o próprio IP.
 
+## Cabeçalhos do aparelho
+
+**Cabeçalhos do aparelho (parte 17):** o app manda em toda requisição, todos opcionais,
+`x-installation-id` (UUID v4), `x-app-platform` (`ios`, `android` ou `web`), `x-app-version` e
+`x-os-version` (até 32 caracteres de `[0-9A-Za-z.+-]`); os nomes e formatos ficam em
+`packages/shared/src/device.ts`. Cabeçalho ausente ou fora do formato é ignorado, nunca recusa a
+requisição (versões antigas do app). Os quatro estão em `allowedHeaders` do CORS (`app-setup.ts`). O
+que a API grava e como usa o aparelho está em [auth.md](auth.md#aparelho-e-versão-do-app).
+
 ## Variáveis de ambiente
 
 **Env validado uma vez, a partir do valor cru:** `src/load-env.ts` (importado logo depois do

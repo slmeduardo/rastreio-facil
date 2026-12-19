@@ -1,4 +1,4 @@
-import { Body, Controller, Header, HttpCode, Ip, Post } from "@nestjs/common";
+import { Body, Controller, Header, Headers, HttpCode, Ip, Post } from "@nestjs/common";
 import {
   type AuthResponse,
   type PasswordResetConfirm,
@@ -8,6 +8,7 @@ import {
 } from "@rastreio/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Public } from "./access.decorators.js";
+import { readDeviceInfo } from "./device-info.js";
 import { PasswordResetService } from "./password-reset.service.js";
 
 /**
@@ -38,7 +39,8 @@ export class PasswordResetController {
   confirm(
     @Body(new ZodValidationPipe(passwordResetConfirmSchema)) body: PasswordResetConfirm,
     @Ip() ip: string,
+    @Headers() headers: Record<string, string | string[] | undefined>,
   ): Promise<AuthResponse> {
-    return this.passwordReset.confirm(body, ip);
+    return this.passwordReset.confirm(body, ip, readDeviceInfo(headers));
   }
 }

@@ -50,6 +50,7 @@ function exportFor(session: AuthResponse): AccountExport {
     },
     consents: [{ kind: "terms" as const, version: "draft", at: "2026-12-01T12:00:00.000Z" }],
     loads: [],
+    devices: [],
   };
   return session.user.role === "driver"
     ? { ...base, wallet: { entries: [], withdrawals: [] } }

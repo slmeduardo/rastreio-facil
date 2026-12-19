@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Ip, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Get, Header, Headers, HttpCode, Ip, Patch, Post } from "@nestjs/common";
 import {
   type AuthResponse,
   type LoginRequest,
@@ -13,6 +13,7 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { AnyRole, Public } from "./access.decorators.js";
 import { AuthService } from "./auth.service.js";
 import { type AuthContext, CurrentAuth } from "./current-auth.decorator.js";
+import { readDeviceInfo } from "./device-info.js";
 import { SessionService } from "./session.service.js";
 
 /**
@@ -32,8 +33,9 @@ export class AuthController {
   signup(
     @Body(new ZodValidationPipe(signupRequestSchema)) body: SignupRequest,
     @Ip() ip: string,
+    @Headers() headers: Record<string, string | string[] | undefined>,
   ): Promise<AuthResponse> {
-    return this.auth.signup(body, ip);
+    return this.auth.signup(body, ip, readDeviceInfo(headers));
   }
 
   @Public()
@@ -43,8 +45,9 @@ export class AuthController {
   login(
     @Body(new ZodValidationPipe(loginRequestSchema)) body: LoginRequest,
     @Ip() ip: string,
+    @Headers() headers: Record<string, string | string[] | undefined>,
   ): Promise<AuthResponse> {
-    return this.auth.login(body, ip);
+    return this.auth.login(body, ip, readDeviceInfo(headers));
   }
 
   @AnyRole()

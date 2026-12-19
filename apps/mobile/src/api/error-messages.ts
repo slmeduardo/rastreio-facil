@@ -148,7 +148,7 @@ function defaultMessage(code: ApiErrorCode): string {
     case "withdrawals_paused":
       return "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde.";
     case "account_banned":
-      return "Sua conta foi bloqueada. Fale com o suporte.";
+      return "Este acesso está bloqueado. Se acha que é um engano, fale com o suporte.";
     case "cpf_banned":
       return "Este CPF não pode receber saques. Fale com o suporte.";
     case "insufficient_balance":

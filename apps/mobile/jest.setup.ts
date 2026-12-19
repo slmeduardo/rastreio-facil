@@ -1,6 +1,13 @@
 // Any test that imports the default session store needs a valid API URL at module load.
 process.env.EXPO_PUBLIC_API_URL = "http://localhost:3000";
 
+// expo-constants reads app.config.ts (which needs EXPO_PUBLIC_API_URL) when transformed; tests that
+// need another value override this mock locally.
+jest.mock("expo-constants", () => ({
+  __esModule: true,
+  default: { expoConfig: { extra: {}, version: "1.0.0" } },
+}));
+
 // The camera cache file only needs a best-effort delete in tests.
 jest.mock("expo-file-system", () => ({
   File: class {

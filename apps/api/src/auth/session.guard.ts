@@ -11,6 +11,8 @@ import { Reflector } from "@nestjs/core";
 import type { ApiError, UserRole } from "@rastreio/shared";
 import { ADMIN_ROUTE_KEY, ANY_ROLE_KEY, PUBLIC_KEY, ROLES_KEY } from "./access.decorators.js";
 import type { AuthenticatedRequest } from "./current-auth.decorator.js";
+import { DeviceService } from "./device.service.js";
+import { readDeviceInfo } from "./device-info.js";
 import { SessionService } from "./session.service.js";
 import { isWellFormedToken } from "./session-token.js";
 
@@ -29,6 +31,7 @@ export class SessionGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly sessions: SessionService,
+    private readonly devices: DeviceService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -69,6 +72,9 @@ export class SessionGuard implements CanActivate {
       const body: ApiError = { code: "forbidden" };
       throw new ForbiddenException(body);
     }
+
+    // At most one write per hour per account and installation; a failure never fails the request.
+    await this.devices.recordOnRequest(session.user.id, readDeviceInfo(request.headers));
 
     request.auth = { sessionId: session.sessionId, user: session.user };
     return true;

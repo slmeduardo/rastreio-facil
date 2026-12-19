@@ -149,7 +149,15 @@ export function configureApp(app: NestFastifyApplication, env: Pick<Env, "CORS_O
   app.enableCors({
     origin: env.CORS_ORIGINS,
     methods: ["GET", "HEAD", "POST", "PATCH", "DELETE"],
-    allowedHeaders: ["Authorization", "Content-Type", "x-admin-session"],
+    allowedHeaders: [
+      "Authorization",
+      "Content-Type",
+      "x-admin-session",
+      "x-installation-id",
+      "x-app-platform",
+      "x-app-version",
+      "x-os-version",
+    ],
     exposedHeaders: ["Retry-After"],
     maxAge: 600,
     credentials: false,

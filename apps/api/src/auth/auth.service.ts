@@ -22,6 +22,8 @@ import { DatabaseService } from "../db/database.service.js";
 import { termsAcceptances, users } from "../db/schema.js";
 import { type ThrottleScope, USERS_EMAIL_UNIQUE } from "./auth.constants.js";
 import { toAuthUser } from "./auth-user.js";
+import { DeviceService } from "./device.service.js";
+import type { DeviceInfo } from "./device-info.js";
 import { getDummyHash, hashPassword, verifyPassword } from "./password.js";
 import { refundOnCapacity } from "./refund-on-capacity.js";
 import { SessionService } from "./session.service.js";
@@ -55,6 +57,7 @@ export class AuthService implements OnModuleInit {
     private readonly database: DatabaseService,
     private readonly sessions: SessionService,
     private readonly throttle: ThrottleService,
+    private readonly devices: DeviceService,
   ) {}
 
   /** Computes the dummy hash at boot, so the first login with an unknown email is not slower. */
@@ -67,19 +70,32 @@ export class AuthService implements OnModuleInit {
    * A repeated email is caught by the unique index, which also covers two simultaneous signups.
    * Every signup counts towards `signup_ip`, including the ones that end in 409.
    */
-  async signup(input: SignupRequest, ip: string): Promise<AuthResponse> {
+  async signup(
+    input: SignupRequest,
+    ip: string,
+    device: DeviceInfo | null = null,
+  ): Promise<AuthResponse> {
     const subject: ThrottleSubject = { email: input.email, ip };
     await this.throttle.hit("signup_ip", subject);
     // Before the hash, so an outdated app is turned away cheaply.
     if (input.acceptedTermsVersion !== CURRENT_TERMS_VERSION) {
       throw conflict({ code: "terms_outdated" });
     }
+    // Before the insert and independent of the email: a banned installation gets 403 even when the
+    // email is already taken, so the answer never reveals which emails exist (part 17).
+    if (
+      device !== null &&
+      (await this.devices.isInstallationBanned(this.database.db, device.installationId))
+    ) {
+      throw accountBanned();
+    }
     const passwordHash = await refundOnCapacity(this.throttle, ["signup_ip"], subject, () =>
       hashPassword(input.password),
     );
 
+    let response: AuthResponse;
     try {
-      return await this.database.db.transaction(async (tx) => {
+      response = await this.database.db.transaction(async (tx) => {
         const [user] = await tx
           .insert(users)
           .values({ name: input.name, email: input.email, passwordHash, role: input.role })
@@ -97,6 +113,8 @@ export class AuthService implements OnModuleInit {
       }
       throw error;
     }
+    await this.devices.recordBestEffort(response.user.id, device);
+    return response;
   }
 
   /**
@@ -119,7 +137,11 @@ export class AuthService implements OnModuleInit {
    * A deleted account (plan 0008) is never found: its email falls into the dummy hash, and a deletion
    * that commits during the hash leaves no row with that hash and `deleted_at IS NULL`.
    */
-  async login(input: LoginRequest, ip: string): Promise<AuthResponse> {
+  async login(
+    input: LoginRequest,
+    ip: string,
+    device: DeviceInfo | null = null,
+  ): Promise<AuthResponse> {
     const subject: ThrottleSubject = { email: input.email, ip };
     await this.throttle.hitAll(LOGIN_SCOPES, subject);
 
@@ -157,11 +179,17 @@ export class AuthService implements OnModuleInit {
         .for("share");
       if (!current) return { kind: "invalid" as const };
       if (current.bannedAt !== null) return { kind: "banned" as const };
+      // Same shape as a banned account: only a valid password reaches this check, so a wrong
+      // password or unknown email stays 401 (no email enumeration from a banned installation).
+      if (device !== null && (await this.devices.isInstallationBanned(tx, device.installationId))) {
+        return { kind: "banned" as const };
+      }
       return { kind: "ok" as const, token: await this.sessions.create(tx, user.id) };
     });
     if (created.kind === "invalid") throw invalidCredentials();
     if (created.kind === "banned") throw accountBanned();
     const token = created.token;
+    await this.devices.recordBestEffort(user.id, device);
 
     await this.throttle.refund("login_ip", subject);
     await this.throttle.clear("login_email_ip", subject);

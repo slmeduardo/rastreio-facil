@@ -12,6 +12,7 @@ import {
   shipperCreditEntries,
   termsAcceptances,
   trackingPoints,
+  userDevices,
   users,
   withdrawals,
 } from "../db/schema.js";
@@ -82,7 +83,7 @@ export class AccountExportService {
       .filter((load) => load.driverId === account.id)
       .map((load) => load.id);
 
-    const [termRows, editRows, receiptRows, pointRows] = await Promise.all([
+    const [termRows, editRows, receiptRows, pointRows, deviceRows] = await Promise.all([
       db
         .select({
           version: termsAcceptances.termsVersion,
@@ -108,6 +109,11 @@ export class AccountExportService {
             .from(trackingPoints)
             .where(inArray(trackingPoints.loadId, drovenLoadIds))
             .orderBy(asc(trackingPoints.loadId), asc(trackingPoints.recordedAt)),
+      db
+        .select()
+        .from(userDevices)
+        .where(eq(userDevices.userId, account.id))
+        .orderBy(asc(userDevices.firstSeenAt), asc(userDevices.id)),
     ]);
 
     const editsByLoad = new Map<string, ExportedLoad["addressEdits"]>();
@@ -201,6 +207,14 @@ export class AccountExportService {
       },
       consents,
       loads: exportedLoads,
+      devices: deviceRows.map((device) => ({
+        installationId: device.installationId,
+        platform: device.platform,
+        osVersion: device.osVersion,
+        appVersion: device.appVersion,
+        firstSeenAt: device.firstSeenAt.toISOString(),
+        lastSeenAt: device.lastSeenAt.toISOString(),
+      })),
       ...roleData,
     };
   }
