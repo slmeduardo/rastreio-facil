@@ -55,8 +55,10 @@ encerradas antes da parte 14). As colunas novas são imutáveis por gatilho (`dr
 
 **Rastreio na API** (0026): `POST /driver/loads/:id/tracking` (consentimento: versão e hora em
 `loads`, imutáveis) e `POST /driver/loads/:id/points` (lotes de até 500, 128 KiB, 120 envios em
-10 min `[A CONFIRMAR]`; repetição não duplica; pontos de antes do início ou do futuro, com 5 min de
-folga, são descartados). `GET /loads/:id/tracking`: só o embarcador dono e só em `tracking` (`404`
+10 min `[A CONFIRMAR]`; `recordedAt` é arredondado para baixo num múltiplo de 10 s
+(`TRACKING_POINT_STEP_MS`) antes de gravar, então a chave primária `(load_id, recorded_at)` guarda no
+máximo um ponto a cada 10 s por carga — o primeiro que chegar — e repetição não duplica (parte 22);
+pontos de antes do início ou do futuro, com 5 min de folga, são descartados). `GET /loads/:id/tracking`: só o embarcador dono e só em `tracking` (`404`
 fora disso), até os 5000 pontos mais novos. **Coordenada nunca vai para log nem para erro.**
 
 **Números ao vivo** (parte 04, `live-numbers.ts`): o rastreio e a lista trazem `remainingKm` (linha reta do último
