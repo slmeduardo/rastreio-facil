@@ -62,13 +62,16 @@ site estático estão prontos na parte 16; o passo a passo está em
 
 ## 5. Lojas
 
+Rascunho das respostas no [kit das lojas](store-kit.md).
+
 - [ ] Nome, descrição, ícone, capturas de tela, classificação etária e e-mail de suporte.
 - [ ] Formulários de privacidade (App Privacy da Apple e Segurança dos dados do Google), iguais ao texto
       publicado.
 - [ ] Justificativa da localização em segundo plano (o Google Play pede declaração e vídeo).
 - [ ] Conta de teste para a revisão, com uma carga que o revisor consiga rastrear.
 - [ ] Link para exclusão de conta pela web (exigido pelo Google Play): `https://<site>/account-deletion`.
-- [ ] Respostas sobre criptografia (export compliance) no App Store Connect.
+- [ ] Respostas sobre criptografia (export compliance) no App Store Connect: o `app.config.ts` já declara
+      `ITSAppUsesNonExemptEncryption: false`; confirmar no primeiro envio.
 - [ ] Conferir as regras atuais de cada loja antes de enviar `[A CONFIRMAR na doc]`.
 
 ## 6. Pré-requisitos do primeiro deploy

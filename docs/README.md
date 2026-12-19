@@ -2,14 +2,14 @@
 
 Cada pasta responde uma pergunta. Para entender o projeto, leia nesta ordem.
 
-| Pergunta                                               | Onde                            | Comece por                                                                                                                   |
-| ------------------------------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Por quê?** Para quem é e que problema resolve        | [PRODUCT.md](../PRODUCT.md)     | o arquivo todo                                                                                                               |
-| **O quê?** Regras, escopo e publicação                 | `product/`                      | [business-rules.md](product/business-rules.md), [mvp.md](product/mvp.md), [launch-checklist.md](product/launch-checklist.md) |
-| **Como?** O código e quem importa quem                 | `architecture/`                 | [overview.md](architecture/overview.md)                                                                                      |
-| **Por que assim?** As decisões e as que esperam o dono | `decisions/`                    | [README.md](decisions/README.md)                                                                                             |
-| **O que vem?** A única lista de trabalho               | `roadmap/`                      | [ROADMAP.md](roadmap/ROADMAP.md)                                                                                             |
-| **O que mudou?** Uma entrada por parte                 | [CHANGELOG.md](../CHANGELOG.md) | a mais recente                                                                                                               |
+| Pergunta                                               | Onde                            | Comece por                                                                                                                                                         |
+| ------------------------------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Por quê?** Para quem é e que problema resolve        | [PRODUCT.md](../PRODUCT.md)     | o arquivo todo                                                                                                                                                     |
+| **O quê?** Regras, escopo e publicação                 | `product/`                      | [business-rules.md](product/business-rules.md), [mvp.md](product/mvp.md), [launch-checklist.md](product/launch-checklist.md), [store-kit.md](product/store-kit.md) |
+| **Como?** O código e quem importa quem                 | `architecture/`                 | [overview.md](architecture/overview.md)                                                                                                                            |
+| **Por que assim?** As decisões e as que esperam o dono | `decisions/`                    | [README.md](decisions/README.md)                                                                                                                                   |
+| **O que vem?** A única lista de trabalho               | `roadmap/`                      | [ROADMAP.md](roadmap/ROADMAP.md)                                                                                                                                   |
+| **O que mudou?** Uma entrada por parte                 | [CHANGELOG.md](../CHANGELOG.md) | a mais recente                                                                                                                                                     |
 
 Para trabalhar: [Definição de Pronto](quality/definition-of-done.md), [lint](quality/lint.md),
 [testes](quality/testing.md) e o contrato visual em [DESIGN.md](../DESIGN.md), com o
