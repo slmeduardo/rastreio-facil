@@ -49,7 +49,9 @@ para código inexistente, usado ou devolvido. O código vai no corpo, nunca na U
 comprovada, com `loads.interrupted_at`. A troca de motorista grava `load_codes.revoked_at` e
 `revoked_by`. `lastResult` junta cargas encerradas e códigos revogados, e o fim mais novo vence:
 `completed`, `unproven_delivery`, `interrupted`, `released`, `cancelled` ou `low_coverage` (só cargas
-encerradas antes da parte 14). As colunas novas são imutáveis por gatilho (`drizzle/0028`).
+encerradas antes da parte 14). Num `released`, `dropoffAddress` é o endereço de entrega como estava na
+liberação: se houve correção de entrega depois, vale o `fromAddress` da primeira correção posterior
+(parte 22). As colunas novas são imutáveis por gatilho (`drizzle/0028`).
 
 ## Rastreio
 

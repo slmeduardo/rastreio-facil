@@ -1,6 +1,6 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common";
 import type { AccountExport, ApiError, AuthUser, ExportedLoad, LoadPlace } from "@rastreio/shared";
-import { and, asc, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
 import {
   deliveryReceipts,
@@ -22,13 +22,23 @@ const exportedAt = () => new Date().toISOString();
 
 const place = (address: string, lat: number, lng: number): LoadPlace => ({ address, lat, lng });
 
+type ExportedAddressEdit = {
+  field: "pickup" | "dropoff";
+  from: LoadPlace;
+  to: LoadPlace;
+  at: string;
+};
+
 /**
  * Builds the account data export (`GET /auth/account/export`, rule 13). Only the requesting
  * account's own data: never a password hash, session, token, load code or another account's name,
  * email or id. A shipper exports their own loads, Pix charges and credit ledger; a driver exports the
  * loads they drove (current `loads.driver_id` or a `load_codes.used_by`, which keeps past loads after
  * a swap only for the driver who drove them), their wallet and withdrawals, and the points still
- * stored for those loads. Receipts carry metadata only, never the photo.
+ * stored for those loads. A load a driver was released from (code revoked by `shipper` or `idle`)
+ * carries only its id and link/release dates (part 22). Tracking consent is exported only by the
+ * driver who drove the load to the end, never by the shipper nor for a load released before them.
+ * Receipts carry metadata only, never the photo.
  */
 @Injectable()
 export class AccountExportService {
@@ -77,6 +87,46 @@ export class AccountExportService {
       )
       .orderBy(desc(loads.createdAt), desc(loads.id));
     const loadIds = loadRows.map((load) => load.id);
+    // A driver released before tracking keeps the load in the export as only id and dates (part
+    // 22); a release where the same driver later drove it to the end is a full load.
+    const releaseRows =
+      account.role === "driver"
+        ? await db
+            .select({
+              loadId: loadCodes.loadId,
+              linkedAt: loadCodes.usedAt,
+              releasedAt: loadCodes.revokedAt,
+            })
+            .from(loadCodes)
+            .where(
+              and(
+                eq(loadCodes.usedBy, account.id),
+                eq(loadCodes.status, "revoked"),
+                inArray(loadCodes.revokedBy, ["shipper", "idle"]),
+                isNotNull(loadCodes.usedAt),
+                isNotNull(loadCodes.revokedAt),
+              ),
+            )
+            .orderBy(desc(loadCodes.revokedAt), desc(loadCodes.id))
+        : [];
+    const releasedByLoad = new Map<string, { linkedAt: Date; releasedAt: Date }>();
+    for (const row of releaseRows) {
+      if (row.linkedAt === null || row.releasedAt === null) continue;
+      if (!releasedByLoad.has(row.loadId)) {
+        releasedByLoad.set(row.loadId, { linkedAt: row.linkedAt, releasedAt: row.releasedAt });
+      }
+    }
+    const releasedLoadIds = new Set(
+      loadRows
+        .filter(
+          (load) =>
+            account.role === "driver" &&
+            load.driverId !== account.id &&
+            releasedByLoad.has(load.id),
+        )
+        .map((load) => load.id),
+    );
+    const fullLoadIds = loadIds.filter((id) => !releasedLoadIds.has(id));
     // A driver released before tracking keeps the load in the export, but never the receipt or the
     // points of the driver who took it after them: only loads they drove carry those.
     const drovenLoadIds = loadRows
@@ -92,16 +142,16 @@ export class AccountExportService {
         .from(termsAcceptances)
         .where(eq(termsAcceptances.userId, account.id))
         .orderBy(asc(termsAcceptances.acceptedAt), asc(termsAcceptances.id)),
-      loadIds.length === 0
+      fullLoadIds.length === 0
         ? Promise.resolve([])
         : db
             .select()
             .from(loadAddressEdits)
-            .where(inArray(loadAddressEdits.loadId, loadIds))
+            .where(inArray(loadAddressEdits.loadId, fullLoadIds))
             .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id)),
-      loadIds.length === 0
+      fullLoadIds.length === 0
         ? Promise.resolve([])
-        : db.select().from(deliveryReceipts).where(inArray(deliveryReceipts.loadId, loadIds)),
+        : db.select().from(deliveryReceipts).where(inArray(deliveryReceipts.loadId, fullLoadIds)),
       account.role !== "driver" || drovenLoadIds.length === 0
         ? Promise.resolve([])
         : db
@@ -116,7 +166,7 @@ export class AccountExportService {
         .orderBy(asc(userDevices.firstSeenAt), asc(userDevices.id)),
     ]);
 
-    const editsByLoad = new Map<string, ExportedLoad["addressEdits"]>();
+    const editsByLoad = new Map<string, ExportedAddressEdit[]>();
     for (const edit of editRows) {
       const edits = editsByLoad.get(edit.loadId) ?? [];
       edits.push({
@@ -141,6 +191,15 @@ export class AccountExportService {
     }
 
     const exportedLoads: ExportedLoad[] = loadRows.map((load) => {
+      if (releasedLoadIds.has(load.id)) {
+        const released = releasedByLoad.get(load.id);
+        if (!released) throw new Error("released load without release dates");
+        return {
+          id: load.id,
+          linkedAt: released.linkedAt.toISOString(),
+          releasedAt: released.releasedAt.toISOString(),
+        };
+      }
       const receipt =
         account.role === "driver" && load.driverId !== account.id
           ? undefined
@@ -176,17 +235,21 @@ export class AccountExportService {
         version: term.version,
         at: term.at.toISOString(),
       })),
-      ...loadRows.flatMap((load) =>
-        load.trackingConsentAt && load.trackingConsentVersion
-          ? [
-              {
-                kind: "tracking" as const,
-                version: load.trackingConsentVersion,
-                at: load.trackingConsentAt.toISOString(),
-              },
-            ]
-          : [],
-      ),
+      // Only the driver who drove the load to the end exports its tracking consent (part 22): the
+      // shipper never does, nor a released or withdrawn driver for the next driver's consent.
+      ...(account.role === "driver"
+        ? loadRows.flatMap((load) =>
+            load.driverId === account.id && load.trackingConsentAt && load.trackingConsentVersion
+              ? [
+                  {
+                    kind: "tracking" as const,
+                    version: load.trackingConsentVersion,
+                    at: load.trackingConsentAt.toISOString(),
+                  },
+                ]
+              : [],
+          )
+        : []),
     ].sort((a, b) => a.at.localeCompare(b.at));
 
     const roleData =

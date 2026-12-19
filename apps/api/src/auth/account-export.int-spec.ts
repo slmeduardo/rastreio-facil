@@ -4,6 +4,7 @@ import {
   CODE_ALPHABET,
   CURRENT_TERMS_VERSION,
   CURRENT_TRACKING_CONSENT_VERSION,
+  type ExportedLoad,
   isValidCpf,
   type LoadPlace,
   RULES,
@@ -56,6 +57,11 @@ function syntheticCpf(): string {
     if (isValidCpf(cpf)) return cpf;
   }
   throw new Error("no check digits");
+}
+
+function fullLoad(load: ExportedLoad | undefined) {
+  if (load === undefined || !("status" in load)) throw new Error("expected a full load");
+  return load;
 }
 
 /** A shipper and a driver with one closed load between them, money, wallet and consent history. */
@@ -173,16 +179,11 @@ describe("GET /auth/account/export (rule 13)", () => {
       emailVerifiedAt: null,
       notifyByEmail: true,
     });
-    expect(shipperExport.consents).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ kind: "terms", version: CURRENT_TERMS_VERSION }),
-        expect.objectContaining({
-          kind: "tracking",
-          version: CURRENT_TRACKING_CONSENT_VERSION,
-        }),
-      ]),
-    );
-    const shipperLoad = shipperExport.loads.find((load) => load.id === loadId);
+    // The shipper export never carries the driver's tracking consent (part 22).
+    expect(shipperExport.consents).toEqual([
+      expect.objectContaining({ kind: "terms", version: CURRENT_TERMS_VERSION }),
+    ]);
+    const shipperLoad = fullLoad(shipperExport.loads.find((load) => load.id === loadId));
     expect(shipperLoad).toMatchObject({
       id: loadId,
       status: "closed",
@@ -201,10 +202,10 @@ describe("GET /auth/account/export (rule 13)", () => {
         },
       ],
     });
-    expect(shipperLoad?.closedAt).not.toBeNull();
-    expect(shipperLoad?.trackingStartedAt).not.toBeNull();
-    expect(shipperLoad?.receipt?.takenAt).toEqual(expect.any(String));
-    expect(shipperLoad && "points" in shipperLoad).toBe(false);
+    expect(shipperLoad.closedAt).not.toBeNull();
+    expect(shipperLoad.trackingStartedAt).not.toBeNull();
+    expect(shipperLoad.receipt?.takenAt).toEqual(expect.any(String));
+    expect("points" in shipperLoad).toBe(false);
     expect(shipperExport.loads.some((load) => load.id === cancelledLoadId)).toBe(true);
     expect(shipperExport.payments).toEqual(
       expect.arrayContaining([
@@ -249,7 +250,7 @@ describe("GET /auth/account/export (rule 13)", () => {
         }),
       ]),
     );
-    const driverLoad = driverExport.loads.find((load) => load.id === loadId);
+    const driverLoad = fullLoad(driverExport.loads.find((load) => load.id === loadId));
     expect(driverLoad).toMatchObject({
       id: loadId,
       status: "closed",
@@ -378,17 +379,122 @@ describe("GET /auth/account/export (rule 13)", () => {
     expect(response.statusCode).toBe(200);
     const data = accountExportSchema.parse(response.json());
     const load = data.loads.find(({ id }) => id === loadId);
-    expect(load).toBeDefined();
-    expect(load?.receipt).toBeNull();
-    expect(load?.points).toEqual([]);
+    expect(load).toEqual({
+      id: loadId,
+      linkedAt: expect.any(String),
+      releasedAt: expect.any(String),
+    });
+    expect(data.consents.some((consent) => consent.kind === "tracking")).toBe(false);
     expect(JSON.stringify(data)).not.toContain(next.user.email);
 
     const own = accountExportSchema.parse(
       (await call(next.token, "GET", "/auth/account/export")).json(),
     );
-    const driven = own.loads.find(({ id }) => id === loadId);
-    expect(driven?.receipt).not.toBeNull();
-    expect(driven?.points).toHaveLength(1);
+    const driven = fullLoad(own.loads.find(({ id }) => id === loadId));
+    expect(driven.receipt).not.toBeNull();
+    expect(driven.points).toHaveLength(1);
+  });
+
+  it("AC-22.4 exports a released load with only id and dates, hides the next driver's consent and keeps the release address in lastResult", async () => {
+    const shipper = await newUser("shipper");
+    const released = await newUser("driver");
+    const next = await newUser("driver");
+    const loadId = await insertLoad(testApp.db, { shipperId: shipper.user.id, status: "paid" });
+    const firstCode = randomCode();
+    await testApp.db.insert(loadCodes).values({
+      loadId,
+      code: firstCode,
+      expiresAt: sql`now() + interval '1 day'`,
+    });
+    expect(
+      (await call(released.token, "POST", "/driver/load", { code: firstCode })).statusCode,
+    ).toBe(200);
+    expect((await call(shipper.token, "POST", `/loads/${loadId}/release-driver`)).statusCode).toBe(
+      200,
+    );
+    const [releaseCode] = await testApp.db
+      .select({
+        usedAt: loadCodes.usedAt,
+        revokedAt: loadCodes.revokedAt,
+      })
+      .from(loadCodes)
+      .where(and(eq(loadCodes.loadId, loadId), eq(loadCodes.usedBy, released.user.id)));
+    if (!releaseCode?.usedAt || !releaseCode.revokedAt) {
+      throw new Error("released code without dates");
+    }
+
+    // Two dropoff corrections after the release: the first one's fromAddress is what the released
+    // driver saw; the current load address is the second one.
+    const secondDropoff: LoadPlace = { address: "Rua D, 4", lat: -22.99, lng: -43.29 };
+    expect(
+      (
+        await call(shipper.token, "PATCH", `/loads/${loadId}/addresses`, {
+          dropoff: NEW_DROPOFF,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call(shipper.token, "PATCH", `/loads/${loadId}/addresses`, {
+          dropoff: secondDropoff,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const [activeCode] = await testApp.db
+      .select({ code: loadCodes.code })
+      .from(loadCodes)
+      .where(and(eq(loadCodes.loadId, loadId), eq(loadCodes.status, "active")));
+    if (!activeCode) throw new Error("no new code after the release");
+    expect(
+      (await call(next.token, "POST", "/driver/load", { code: activeCode.code })).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call(next.token, "POST", `/driver/loads/${loadId}/tracking`, {
+          consentVersion: CURRENT_TRACKING_CONSENT_VERSION,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const exportRes = await call(released.token, "GET", "/auth/account/export");
+    expect(exportRes.statusCode).toBe(200);
+    const data = accountExportSchema.parse(exportRes.json());
+    const load = data.loads.find(({ id }) => id === loadId);
+    expect(load).toEqual({
+      id: loadId,
+      linkedAt: releaseCode.usedAt.toISOString(),
+      releasedAt: releaseCode.revokedAt.toISOString(),
+    });
+    expect(data.consents.some((consent) => consent.kind === "tracking")).toBe(false);
+    const exportedText = JSON.stringify(data);
+    for (const secret of [
+      OLD_DROPOFF.address,
+      NEW_DROPOFF.address,
+      secondDropoff.address,
+      next.user.email,
+      shipper.email,
+    ]) {
+      expect(exportedText).not.toContain(secret);
+    }
+
+    const activeRes = await call(released.token, "GET", "/driver/load");
+    expect(activeRes.statusCode).toBe(200);
+    const active = activeRes.json<{
+      load: null;
+      lastResult?: { loadId: string; outcome: string; dropoffAddress: string };
+    }>();
+    expect(active.load).toBeNull();
+    expect(active.lastResult).toMatchObject({
+      loadId,
+      outcome: "released",
+      dropoffAddress: OLD_DROPOFF.address,
+    });
+
+    const shipperExport = accountExportSchema.parse(
+      (await call(shipper.token, "GET", "/auth/account/export")).json(),
+    );
+    expect(shipperExport.consents.some((consent) => consent.kind === "tracking")).toBe(false);
   });
 
   it("AC-10.2 refuses the 6th export in an hour with 429 and Retry-After", async () => {

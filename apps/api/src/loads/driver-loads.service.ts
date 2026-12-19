@@ -76,18 +76,35 @@ export class DriverLoadsService {
       .orderBy(desc(loadCodes.revokedAt), desc(loadCodes.id))
       .limit(1);
     const fromLoad = last ? await this.resultFromLoad(last) : null;
-    const fromRelease: { endedAt: Date; result: DriverLoadResult } | null = released?.endedAt
-      ? {
-          endedAt: released.endedAt,
-          result: {
-            loadId: released.loadId,
-            outcome: "released",
-            endedAt: released.endedAt.toISOString(),
-            rewardCents: 0,
-            dropoffAddress: released.dropoffAddress,
-          },
-        }
-      : null;
+    let fromRelease: { endedAt: Date; result: DriverLoadResult } | null = null;
+    if (released?.endedAt) {
+      // The address as it was on release (part 22): a later dropoff correction's `fromAddress`
+      // is the address right before that correction, i.e. the one the released driver saw.
+      let dropoffAddress = released.dropoffAddress;
+      const [correction] = await db
+        .select({ fromAddress: loadAddressEdits.fromAddress })
+        .from(loadAddressEdits)
+        .where(
+          and(
+            eq(loadAddressEdits.loadId, released.loadId),
+            eq(loadAddressEdits.field, "dropoff"),
+            gt(loadAddressEdits.createdAt, released.endedAt),
+          ),
+        )
+        .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id))
+        .limit(1);
+      if (correction) dropoffAddress = correction.fromAddress;
+      fromRelease = {
+        endedAt: released.endedAt,
+        result: {
+          loadId: released.loadId,
+          outcome: "released",
+          endedAt: released.endedAt.toISOString(),
+          rewardCents: 0,
+          dropoffAddress,
+        },
+      };
+    }
     const chosen =
       fromLoad && fromRelease
         ? fromLoad.endedAt.getTime() >= fromRelease.endedAt.getTime()
