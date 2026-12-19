@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                                                                      | Entrega                                                                                             | Regras |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------ |
-| [19 Página pública para excluir a conta](parts/19-web-account-deletion.md) | `/account-deletion` sem login, que leva à exclusão depois de entrar (link exigido pelo Google Play) | 3, 13  |
+Nada em execução: a próxima parte sai de "Depois".
 
 ## Próximo
 
@@ -28,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [19 Página pública para excluir a conta](parts/19-web-account-deletion.md)                                    | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [18 Restaurar backup sem trazer contas excluídas](parts/18-restore-deletions.md)                              | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [17 Aparelho e versão do app](parts/17-device-info.md)                                                        | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [16 Pronto para o deploy](parts/16-deploy-ready.md)                                                           | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |

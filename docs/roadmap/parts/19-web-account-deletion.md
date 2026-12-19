@@ -1,6 +1,6 @@
 # 19 — Página pública para excluir a conta
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/web-account-deletion`
 - **Regras:** 3 e 13 de [business-rules.md](../../product/business-rules.md)
 
@@ -131,3 +131,5 @@ Só o que a spec não previa.
 
 - **Tela pública sem depender de `features/auth`:** `features/legal` não pode importar `features/auth` pelas fronteiras do ESLint; a rota `src/app/account-deletion.tsx` lê `useAuth` e passa `signedIn` para `AccountDeletionScreen`.
 - **Intenção do login só em memória e presa à conta:** `features/auth/login-next-pending.ts` guarda o destino junto com o `user.id` da resposta aceita; o `AccountStack` consome uma vez depois do guarda trocar, descarta se a conta não for a mesma e limpa ao sair ou desmontar. O contexto `navigation/login-next-landing.ts` faz o "Voltar" do cabeçalho ir ao Início só nessa chegada; aberta normalmente, "Excluir conta" continua voltando à Conta.
+- **Botão de link sem estilo no site (bug anterior):** no navegador, o botão "Entrar e excluir a conta" aparecia como texto. O `LinkButton` passava um estilo em função, e o `Link asChild` (um `Slot` do Radix) junta estilos espalhando objetos, então a função sumia. Isso valia para todo `LinkButton` no site ("Nova carga", "Ver cargas", "Ir para a carteira"). Agora o estado "pressionado" fica num `useState` e o estilo é um objeto; o teste do AC-19.1 confere a cor de fundo do botão.
+- **Títulos das seções:** "O que é apagado" e "O que fica" são títulos de nível 2.
