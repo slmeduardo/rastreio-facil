@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                   | Entrega                                                                                                                                | Spec                                    |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| 16 Pronto para o deploy | Imagem Docker, migrations de produção, usuário de banco sem poder de desligar travas, cabeçalhos de segurança, site estático e roteiro | [em execução](parts/16-deploy-ready.md) |
+Nada em execução: a próxima parte sai de "Depois".
 
 ## Próximo
 
@@ -28,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [16 Pronto para o deploy](parts/16-deploy-ready.md)                                                           | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [15 E-mail e fotos reais](parts/15-real-mail-storage.md)                                                      | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [08 Notificações](parts/08-notifications.md)                                                                  | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [12 Painel de suporte](parts/12-support-admin.md)                                                             | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |

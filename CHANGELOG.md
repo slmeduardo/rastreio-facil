@@ -3,6 +3,25 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 16 — Pronto para o deploy (2026-12-19)
+
+O primeiro deploy vira seguir um roteiro: [deploy.md](docs/architecture/deploy.md).
+
+### Adicionado
+
+- Imagem Docker da API (337 MB), sem root e sem `.env`, e o comando de migrations de produção
+  (`node dist/db/migrate.js`).
+- Usuário `rastreio_app` para a API: lê e escreve, mas não desliga gatilho, não apaga o registro do painel, não cria
+  tabela nem objeto temporário.
+- Cabeçalhos de segurança em toda resposta, e HSTS em produção.
+- Site do embarcador como arquivos estáticos (`pnpm --filter @rastreio/mobile build:web`).
+- Job `image` no CI: constrói, migra, cria o usuário, sobe e confere tudo.
+
+### Mudado
+
+- Toda função do banco tem o `search_path` fixo (migration 0042).
+- As dicas de segredo usam `openssl rand -hex 32`.
+
 ## Parte 15 — E-mail e fotos em provedores reais (2026-12-19)
 
 A API manda e-mail e guarda a foto do canhoto num provedor de verdade; trocar de provedor é só preencher variáveis.
