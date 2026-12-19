@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                                                                  | Entrega                                                                              | Regras             |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------ |
+| [20 Correções da auditoria de dinheiro](parts/20-audit-money-fixes.md) | Pix pago no prazo nunca vira atrasado; Pix devolvido não é vinculado; nome na prévia | 2.3, 4.2, 4.4, 5.1 |
 
 ## Próximo
 
