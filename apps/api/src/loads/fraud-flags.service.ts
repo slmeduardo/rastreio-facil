@@ -16,6 +16,7 @@ import {
   loads,
   routeSummaries,
   trackingPoints,
+  userDevices,
 } from "../db/schema.js";
 
 const FRAUD_FLAGS_EVERY_MS = 24 * 60 * 60_000;
@@ -39,8 +40,9 @@ interface PointRow {
 /**
  * Daily anti-fraud signals (part 09; sections 4.2 and 11). Append-only records for support; never
  * changes money. Each signal is recorded once thanks to `dedupe_key` (ON CONFLICT DO NOTHING):
- * load signals by load, and repeated pairs / many releases once per ISO week of the run. Only
- * recent data is scanned (loads closed in the last 10 days, pairs in 30 days, releases in 7 days).
+ * load signals by load, repeated pairs / many releases once per ISO week of the run, and shared
+ * devices once per installation per month. Only recent data is scanned (loads closed in the last
+ * 10 days, pairs and shared devices in 30 days, releases in 7 days).
  */
 @Injectable()
 export class FraudFlagsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -59,12 +61,13 @@ export class FraudFlagsService implements OnApplicationBootstrap, BeforeApplicat
 
   async run(): Promise<void> {
     await this.database.db.transaction(async (tx) => {
-      const [clock] = await tx.execute<{ week: string }>(
-        sql`select to_char(date_trunc('week', now()), 'YYYY-MM-DD') as week`,
+      const [clock] = await tx.execute<{ week: string; month: string }>(
+        sql`select to_char(date_trunc('week', now()), 'YYYY-MM-DD') as week, to_char(date_trunc('month', now()), 'YYYY-MM') as month`,
       );
       const week = clock?.week;
-      if (week === undefined) throw new Error("query returned no row");
-      const flags = await this.collect(tx, week);
+      const month = clock?.month;
+      if (week === undefined || month === undefined) throw new Error("query returned no row");
+      const flags = await this.collect(tx, week, month);
       if (flags.length > 0) {
         await tx
           .insert(fraudFlags)
@@ -74,7 +77,7 @@ export class FraudFlagsService implements OnApplicationBootstrap, BeforeApplicat
     });
   }
 
-  private async collect(tx: DbExecutor, week: string): Promise<FraudFlagInsert[]> {
+  private async collect(tx: DbExecutor, week: string, month: string): Promise<FraudFlagInsert[]> {
     const flags: FraudFlagInsert[] = [];
     const recent = await tx
       .select({
@@ -270,6 +273,36 @@ export class FraudFlagsService implements OnApplicationBootstrap, BeforeApplicat
         loadId: null,
         userId: release.driverId,
         details: { releases: release.count },
+      });
+    }
+
+    // Shared device: N accounts seen on the same installation in the last 30 days, once per
+    // installation per month. Every account id goes in details (comma-separated), deterministic.
+    const seen = await tx
+      .select({ installationId: userDevices.installationId, userId: userDevices.userId })
+      .from(userDevices)
+      .where(
+        gte(
+          userDevices.lastSeenAt,
+          sql`now() - make_interval(days => ${RULES.FRAUD_SHARED_DEVICE_DAYS})`,
+        ),
+      );
+    const accountsByInstallation = new Map<string, Set<string>>();
+    for (const row of seen) {
+      const accounts = accountsByInstallation.get(row.installationId) ?? new Set<string>();
+      accounts.add(row.userId);
+      accountsByInstallation.set(row.installationId, accounts);
+    }
+    for (const [installationId, accounts] of accountsByInstallation) {
+      if (accounts.size < RULES.FRAUD_SHARED_DEVICE_ACCOUNTS) continue;
+      const userIds = [...accounts].sort();
+      flags.push({
+        kind: "shared_device",
+        dedupeKey: `shared_device:${installationId}:${month}`,
+        loadId: null,
+        userId: userIds[0] ?? null,
+        otherUserId: null,
+        details: { accounts: userIds.length, userIds: userIds.join(",") },
       });
     }
 

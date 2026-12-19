@@ -14,6 +14,7 @@ const DATA: AccountExport = {
   },
   consents: [{ kind: "terms", version: "draft", at: "2026-12-01T12:00:00.000Z" }],
   loads: [],
+  devices: [],
   payments: [],
   credits: [],
 };

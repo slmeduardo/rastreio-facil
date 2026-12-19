@@ -302,6 +302,13 @@
       "when": 1797661619854,
       "tag": "0042_pin_function_search_path",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797663164865,
+      "tag": "0043_device_info",
+      "breakpoints": true
     }
   ]
 }

@@ -156,4 +156,22 @@ devices: { installationId: string; platform: string | null; osVersion: string | 
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+- O alerta `shared_device` não cabe nas duas colunas de conta de `fraud_flags`: `userId` recebe a
+  primeira conta em ordem de id, `otherUserId` fica nulo e `details` leva `accounts` (contagem) e
+  `userIds` (ids separados por vírgula), sem mudar o contrato de `details`.
+- No login de aparelho bloqueado a senha é conferida antes do `403 account_banned` (senha errada e
+  e-mail desconhecido continuam `401 invalid_credentials`), como no bloqueio de conta; no cadastro a
+  recusa vem depois do limite e dos termos e antes do hash e do `INSERT`, então e-mail novo e
+  já cadastrado recebem o mesmo `403 account_banned` (nunca `email_taken`).
+- A gravação no cadastro e no login é melhor esforço depois da transação (falha só é logada com
+  `describeError`); a requisição autenticada usa o upsert único com a condição de uma hora já
+  descrita na spec.
+- O id do aparelho usa `crypto.getRandomValues` em `shared/device.ts` quando existe, com o mesmo
+  sorteio de reserva `Math.random` do `request-id.ts` (o app nativo não tem `crypto.randomUUID`).
+- No site, a versão do sistema vem do `userAgent`/`navigator.platform` e, quando não dá para ler,
+  usa `unknown`; a versão do app vem de `Constants.expoConfig.version`, também com `unknown` de
+  reserva. O mesmo vale para o nativo sem configuração (testes).
+- O painel lista os aparelhos do mais recentemente visto para o mais antigo, com os rótulos
+  "Sistema", "App", "Primeira vez" e "Última vez".
+- A limpeza de aparelhos roda no boot e depois a cada 24 h (`PeriodicTask`), como a do canhoto;
+  `DeviceService` é exportado do `AuthModule` para o painel.

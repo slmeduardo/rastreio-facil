@@ -1,6 +1,6 @@
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { CODE_ALPHABET, RULES } from "@rastreio/shared";
-import { asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   driverWalletEntries,
@@ -12,6 +12,7 @@ import {
   shipperCreditBalances,
   shipperCreditEntries,
   trackingPoints,
+  userDevices,
   withdrawals,
 } from "../db/schema.js";
 import { createUserWithSession, inject, insertLoad } from "../test/auth-fixtures.js";
@@ -302,5 +303,79 @@ describe("daily fraud signals (AC-09.6)", () => {
         details: { trackedMeters: 0, reason: "no_points" },
       },
     ]);
+  });
+
+  it("AC-17.3 records one shared_device alert for three accounts on one device, once per month", async () => {
+    const installationId = randomUUID();
+    const accounts = await Promise.all([newUser("shipper"), newUser("shipper"), newUser("driver")]);
+    for (const account of accounts) {
+      await testApp.db.insert(userDevices).values({
+        userId: account.user.id,
+        installationId,
+        platform: "web",
+        appVersion: "1.2.3",
+        osVersion: "web",
+      });
+    }
+
+    const twoAccountsInstallation = randomUUID();
+    const twoAccounts = await Promise.all([newUser("shipper"), newUser("driver")]);
+    for (const account of twoAccounts) {
+      await testApp.db.insert(userDevices).values({
+        userId: account.user.id,
+        installationId: twoAccountsInstallation,
+      });
+    }
+
+    // Three accounts, but one was last seen more than 30 days ago: below the window.
+    const staleInstallation = randomUUID();
+    const staleAccounts = await Promise.all([
+      newUser("shipper"),
+      newUser("driver"),
+      newUser("driver"),
+    ]);
+    for (const [index, account] of staleAccounts.entries()) {
+      const old = new Date(Date.now() - (index === 0 ? 31 : 1) * 24 * 60 * 60_000);
+      await testApp.db.insert(userDevices).values({
+        userId: account.user.id,
+        installationId: staleInstallation,
+        firstSeenAt: old,
+        lastSeenAt: old,
+      });
+    }
+
+    const service = testApp.app.get(FraudFlagsService);
+    await service.run();
+    await service.run();
+
+    const sharedFlags = await testApp.db
+      .select()
+      .from(fraudFlags)
+      .where(
+        and(
+          eq(fraudFlags.kind, "shared_device"),
+          inArray(fraudFlags.userId, [
+            ...accounts.map((account) => account.user.id),
+            ...twoAccounts.map((account) => account.user.id),
+            ...staleAccounts.map((account) => account.user.id),
+          ]),
+        ),
+      );
+    expect(sharedFlags).toHaveLength(1);
+    expect(sharedFlags[0]).toMatchObject({
+      kind: "shared_device",
+      loadId: null,
+      otherUserId: null,
+      dedupeKey: expect.stringMatching(
+        new RegExp(`^shared_device:${installationId}:\\d{4}-\\d{2}$`),
+      ),
+      details: {
+        accounts: 3,
+        userIds: accounts
+          .map((account) => account.user.id)
+          .sort()
+          .join(","),
+      },
+    });
   });
 });

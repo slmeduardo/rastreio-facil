@@ -7,6 +7,7 @@ import { AccountExportService } from "./account-export.service.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { BanService } from "./ban.service.js";
+import { DeviceService } from "./device.service.js";
 import { EmailTokenService } from "./email-token.service.js";
 import { EmailVerificationController } from "./email-verification.controller.js";
 import { EmailVerificationService } from "./email-verification.service.js";
@@ -32,6 +33,7 @@ import { ThrottleService } from "./throttle.service.js";
   providers: [
     AuthService,
     BanService,
+    DeviceService,
     SessionService,
     ThrottleService,
     EmailTokenService,
@@ -48,6 +50,7 @@ import { ThrottleService } from "./throttle.service.js";
     EmailVerificationService,
     AccountDeletionService,
     BanService,
+    DeviceService,
   ],
 })
 export class AuthModule {}

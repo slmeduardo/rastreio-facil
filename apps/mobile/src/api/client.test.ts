@@ -364,6 +364,35 @@ describe("createApiClient", () => {
     });
   });
 
+  it("AC-17.5 sends the device headers on every request, with or without auth", async () => {
+    const calls: { url: string; init: FetchInit }[] = [];
+    const deviceHeaderValues = {
+      "x-installation-id": "2b3c4d5e-6f7a-4b8c-9d0e-2f3a4b5c6d7e",
+      "x-app-platform": "web",
+      "x-app-version": "1.2.3",
+      "x-os-version": "17.4",
+    };
+    const getDeviceHeaders = jest.fn(async () => deviceHeaderValues);
+    const client = createApiClient({
+      baseUrl: "http://localhost:3000",
+      fetch: (url, init) => {
+        calls.push({ url, init });
+        return Promise.resolve(respond(204, ""));
+      },
+      getToken: () => TOKEN,
+      onSessionExpired: jest.fn(),
+      getDeviceHeaders,
+    });
+    await client.request({ method: "POST", path: "/auth/login", response: null, auth: false });
+    await client.request({ method: "GET", path: "/auth/me", response: null, auth: true });
+
+    expect(calls[0]?.init.headers).toMatchObject(deviceHeaderValues);
+    expect(calls[0]?.init.headers.Authorization).toBeUndefined();
+    expect(calls[1]?.init.headers).toMatchObject(deviceHeaderValues);
+    expect(calls[1]?.init.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(getDeviceHeaders).toHaveBeenCalledTimes(2);
+  });
+
   it("never logs (rules 2.6 and 13)", async () => {
     const spies = (["log", "warn", "error", "info", "debug"] as const).map((method) =>
       jest.spyOn(console, method).mockImplementation(() => {}),

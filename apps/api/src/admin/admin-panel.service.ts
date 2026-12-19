@@ -31,6 +31,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 import { BanService } from "../auth/ban.service.js";
+import { DeviceService } from "../auth/device.service.js";
 import { PasswordResetService } from "../auth/password-reset.service.js";
 import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService } from "../db/database.service.js";
@@ -87,6 +88,7 @@ export class AdminPanelService {
     private readonly bans: BanService,
     private readonly passwordReset: PasswordResetService,
     private readonly throttle: ThrottleService,
+    private readonly devices: DeviceService,
   ) {}
 
   /**
@@ -158,7 +160,7 @@ export class AdminPanelService {
     const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!user) throw notFound();
 
-    const [profile, loadRows, flagRows] = await Promise.all([
+    const [profile, loadRows, flagRows, deviceRows] = await Promise.all([
       db
         .select()
         .from(driverPayoutProfiles)
@@ -200,6 +202,7 @@ export class AdminPanelService {
         .where(or(eq(fraudFlags.userId, userId), eq(fraudFlags.otherUserId, userId)))
         .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
         .limit(LIST_LIMIT),
+      this.devices.listForUser(userId),
     ]);
 
     const payout =
@@ -276,6 +279,15 @@ export class AdminPanelService {
       })),
       wallet,
       credit,
+      devices: deviceRows.map((device) => ({
+        installationIdShort: device.installationId.slice(0, 8),
+        platform: device.platform,
+        osVersion: device.osVersion,
+        appVersion: device.appVersion,
+        firstSeenAt: device.firstSeenAt.toISOString(),
+        lastSeenAt: device.lastSeenAt.toISOString(),
+        banned: device.banned,
+      })),
       fraudFlags: await this.withMaskedEmails(flagRows),
     };
 

@@ -24,6 +24,7 @@ import {
   adminLoadStatusLabel,
   adminLoadTitle,
   CREDIT_ENTRY_LABEL,
+  devicePlatformLabel,
   formatDateTime,
   USER_ROLE_LABEL,
   WALLET_ENTRY_LABEL,
@@ -205,6 +206,7 @@ function LoadedUser({
           <Button label="Bloquear conta" variant="danger" onPress={() => setBanOpen(true)} />
         ) : null}
       </View>
+      <DevicesSection devices={data.devices} />
       <View style={{ gap: spacing.md }}>
         <AdminSectionHeading title="Cargas" />
         {data.loads.length === 0 ? (
@@ -288,6 +290,54 @@ function LoadedUser({
         />
       ) : null}
     </>
+  );
+}
+
+function DevicesSection({ devices }: { devices: AdminUserDetailResponse["devices"] }) {
+  return (
+    <View style={{ gap: spacing.md }}>
+      <AdminSectionHeading title="Aparelhos" />
+      {devices.length === 0 ? (
+        <Text style={[type.body, { color: colors.secondaryLabel }]}>
+          Nenhum aparelho visto nos últimos 90 dias.
+        </Text>
+      ) : (
+        <Card padded={false}>
+          {devices.map((device, index) => (
+            <View
+              key={`${device.installationIdShort}-${device.firstSeenAt}`}
+              style={{
+                gap: spacing.xxs,
+                paddingVertical: spacing.md - 4,
+                paddingHorizontal: spacing.md - 2,
+                borderTopWidth: index > 0 ? 1 : 0,
+                borderTopColor: colors.separator,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: spacing.sm,
+                }}
+              >
+                <Text style={[type.callout, { color: colors.label, fontWeight: "700" }]}>
+                  {`${devicePlatformLabel(device.platform)} · ${device.installationIdShort}`}
+                </Text>
+                {device.banned ? <Chip label="Bloqueado" tone="pending" /> : null}
+              </View>
+              <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
+                {`Sistema: ${device.osVersion ?? "—"} · App: ${device.appVersion ?? "—"}`}
+              </Text>
+              <Text style={[type.footnote, { color: colors.secondaryLabel }]}>
+                {`Primeira vez: ${formatDateTime(device.firstSeenAt)} · Última vez: ${formatDateTime(device.lastSeenAt)}`}
+              </Text>
+            </View>
+          ))}
+        </Card>
+      )}
+    </View>
   );
 }
 

@@ -193,6 +193,16 @@ const exportedLoadSchema = z.strictObject({
 });
 export type ExportedLoad = z.infer<typeof exportedLoadSchema>;
 
+const exportedDeviceSchema = z.strictObject({
+  installationId: z.uuid(),
+  platform: z.string().nullable(),
+  osVersion: z.string().nullable(),
+  appVersion: z.string().nullable(),
+  firstSeenAt: z.string(),
+  lastSeenAt: z.string(),
+});
+export type ExportedDevice = z.infer<typeof exportedDeviceSchema>;
+
 /** `GET /auth/account/export`: everything the account holds about itself (plan 0010, rule 13). */
 export const accountExportSchema = z.strictObject({
   exportedAt: z.string(),
@@ -213,6 +223,7 @@ export const accountExportSchema = z.strictObject({
     }),
   ),
   loads: z.array(exportedLoadSchema),
+  devices: z.array(exportedDeviceSchema),
   payments: z
     .array(
       z.strictObject({

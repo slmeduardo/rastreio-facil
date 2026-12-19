@@ -72,6 +72,8 @@ export type ApiClientOptions = {
   onSessionExpired: (sentToken: string) => void;
   /** Receives the admin token of a failed support panel request; the caller decides. */
   onAdminSessionExpired?: (sentToken: string) => void;
+  /** Device headers (part 17) sent on every request, authenticated or not. */
+  getDeviceHeaders?: () => Promise<Record<string, string>>;
   timeoutMs?: number;
   now?: () => number;
 };
@@ -87,6 +89,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getToken,
     onSessionExpired,
     onAdminSessionExpired,
+    getDeviceHeaders,
     timeoutMs = 15_000,
   } = options;
   const now = options.now ?? Date.now;
@@ -101,6 +104,13 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const sentAdminToken = req.adminToken ?? null;
     const controller = new AbortController();
     const headers: Record<string, string> = {};
+    if (getDeviceHeaders !== undefined) {
+      try {
+        Object.assign(headers, await getDeviceHeaders());
+      } catch {
+        // Device headers are optional: a failure never blocks the request.
+      }
+    }
     const init: FetchInit = {
       method: req.method,
       headers,

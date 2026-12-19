@@ -71,5 +71,8 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "fraud_flags.other_user_id": { onDelete: "kept", guard: false },
     // Notification outbox (part 08): written by event triggers; the worker skips a deleted account.
     "notification_outbox.user_id": { onDelete: "kept", guard: false },
+    // Device info (part 17): devices of the account are deleted; the banned installations stay.
+    "user_devices.user_id": { onDelete: "deleted", guard: true },
+    "banned_installations.source_user_id": { onDelete: "kept", guard: false },
   },
 } as const satisfies AccountDeletionInventory;

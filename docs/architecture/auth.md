@@ -44,6 +44,24 @@ vale só para os avisos de carga ([notifications.md](notifications.md)); os e-ma
 **Senha mínima:** cadastro e nova senha exigem 10 caracteres (`PASSWORD_MIN_LENGTH`, ADR 0055); o login
 continua sem mínimo, para as senhas antigas de 8 seguirem funcionando.
 
+## Aparelho e versão do app
+
+**Aparelho e versão do app (parte 17):** o app manda em toda requisição, todos opcionais,
+`x-installation-id` (UUID v4 sorteado na primeira abertura e guardado no `SecureStore` no celular ou
+no `localStorage` no site; some ao reinstalar), `x-app-platform` (`ios`, `android` ou `web`),
+`x-app-version` e `x-os-version` (até 32 caracteres de `[0-9A-Za-z.+-]`). Cabeçalho ausente ou fora
+do formato é ignorado, nunca recusa a requisição (versões antigas do app); nada de modelo, nome ou
+número do aparelho. Os nomes e formatos ficam em `packages/shared/src/device.ts`, os quatro
+cabeçalhos estão no CORS (`app-setup.ts`) e `auth/device-info.ts` os lê. `auth/device.service.ts`
+grava em `user_devices` (uma linha por conta e aparelho, com plataforma, versões, primeira e última
+vez visto): no cadastro e no login o upsert grava sempre; numa requisição autenticada, o
+`SessionGuard` faz um único upsert com `ON CONFLICT (user_id, installation_id) DO UPDATE … WHERE
+last_seen_at < now() - interval '1 hour'`, que nunca falha a requisição (falha só é logada com
+`describeError`). Aparelho não visto há 90 dias é apagado pela tarefa diária (`PeriodicTask`), o
+mesmo prazo dos pontos, e a exclusão da conta apaga os `user_devices`. O id de instalação não é dado
+da conta: não é limpo no logout nem na exclusão (só some ao reinstalar) e fica como exceção no teste
+de guarda local.
+
 ## Prazos da sessão
 
 **Prazos:** a sessão vale 30 dias desde o último uso (renovada no máximo uma vez por dia) e nunca
@@ -230,7 +248,8 @@ canhoto só com hora/lugar/`photoDeletedAt`
 (nunca a foto) e, para o papel: o embarcador leva as próprias cargas, cobranças Pix e créditos; o
 motorista leva as cargas em que foi motorista (`loads.driver_id` ou `load_codes.used_by`, o que mantém
 cargas antigas depois de uma troca só para quem usou o código), carteira, saques e os pontos ainda
-guardados dessas cargas. Nunca traz nome, e-mail ou id de outra conta além dos ids de carga. Limite:
+guardados dessas cargas; os dois papéis levam os aparelhos da própria conta (`devices`, com o id de
+instalação completo). Nunca traz nome, e-mail ou id de outra conta além dos ids de carga. Limite:
 5 por hora por conta no `auth_throttles` (`export_account_email`, chave e-mail) → `429 too_many_attempts`
 com `Retry-After`; a exclusão de conta limpa esse contador junto com os demais de e-mail.
 
@@ -245,9 +264,16 @@ não loga o motivo nem o CPF: numa transação, trava a linha de `users` (`FOR U
 relógio do banco e o motivo, apaga **todas** as `sessions` do usuário e, se ele já tiver `driver_payout_profiles`,
 grava `HMAC-SHA256(CPF_HASH_SECRET, "cpf\0" + cpf)` em `banned_cpfs` (só o hash, nunca o CPF; segredo
 próprio, separado de `THROTTLE_KEY_SECRET` — girar `CPF_HASH_SECRET` sem recalcular os hashes invalida os
-hashes guardados). Repetir o bloqueio
-de uma conta já bloqueada não muda nada; conta excluída ou inexistente é recusada. `banned_cpfs` é só de inclusão
-(gatilhos recusam mudar, apagar e `TRUNCATE`) e fica apontando para o pseudônimo depois da exclusão.
+hashes guardados). Na mesma transação, os aparelhos vistos na conta nos últimos 90 dias entram em
+`banned_installations` (id de instalação e `source_user_id`, só de inclusão como `banned_cpfs`).
+Repetir o bloqueio
+de uma conta já bloqueada não muda nada; conta excluída ou inexistente é recusada. `banned_cpfs` e
+`banned_installations` são só de inclusão
+(gatilhos recusam mudar, apagar e `TRUNCATE`) e ficam apontando para o pseudônimo depois da exclusão.
+Cadastro ou login de um aparelho bloqueado responde `403 account_banned`; no login a senha é conferida
+primeiro (senha errada ou e-mail desconhecido continua `401 invalid_credentials`), e no cadastro a
+recusa vem antes de olhar o e-mail (um e-mail já cadastrado também recebe `403 account_banned`, nunca
+`email_taken`). Um aparelho de outra pessoa continua entrando.
 
 **Login de conta bloqueada:** a senha é conferida primeiro e só então `403 account_banned`; senha errada (e
 e-mail inexistente ou excluído) continua `401 invalid_credentials`, para a resposta não revelar quais e-mails
@@ -270,7 +296,7 @@ o pedido; `403` e não `401`, para o app não deslogar quem errou a senha); `409
 `loadStatus`; `429` com `Retry-After`; `503` sem gastar tentativa. Ordem: `delete_account_email`
 → hash lido fora da transação → `verifyPassword` → transação que **começa por `users`** (`SELECT …
 FOR UPDATE` com `deleted_at IS NULL` e o mesmo hash; o e-mail usado depois é o lido aqui) →
-`findBlocker` → `DELETE email_tokens` → `DELETE sessions` (todas) → `anonymize`. Depois do commit,
+`findBlocker` → `DELETE email_tokens` → `DELETE sessions` (todas) → `DELETE user_devices` → `anonymize`. Depois do commit,
 melhor esforço: log `account deleted <uuid>` (só o id), `clear` dos escopos com e-mail e aviso por
 e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlocker` são públicos
 (painel do suporte, planos de dinheiro, restauração de backup).
@@ -350,6 +376,8 @@ e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlock
   | `banned_cpfs` (HMAC do CPF), `fraud_flags` (sinais, sem coordenadas nem dado pessoal) | mantidos apontando para o pseudônimo; só de inclusão                                                                                                                                                                                                                                                                                                                                                                                   | art. 7 VI e art. 16 I                           | 5 anos `[A CONFIRMAR]`                                                                                                  | parte 09                  |
   | `users.notify_by_email`                                                               | mantido (preferência sem dado pessoal)                                                                                                                                                                                                                                                                                                                                                                                                 | —                                               | junto com a conta                                                                                                       | 08                        |
   | `notification_outbox` (destinatário, tipo e chave única)                              | linhas mantidas apontando para o pseudônimo; o envio pula conta excluída; a limpeza diária apaga enviadas e falhadas com 30 dias                                                                                                                                                                                                                                                                                                       | art. 7 VI                                       | até 30 dias depois de enviada ou falhada                                                                                | 0040                      |
+  | `user_devices` (id de instalação, plataforma, versões, primeira e última vez)         | apagados na hora (e pela tarefa diária após 90 dias sem uso)                                                                                                                                                                                                                                                                                                                                                                           | art. 7 VI (suporte e antifraude)                | 90 dias desde a última vez visto                                                                                        | 0043                      |
+  | `banned_installations` (id de instalação de conta banida)                             | mantidos apontando para o pseudônimo; só de inclusão                                                                                                                                                                                                                                                                                                                                                                                   | art. 7 VI e art. 16 I                           | 5 anos `[A CONFIRMAR]`                                                                                                  | 0043                      |
   | Provedor de e-mail                                                                    | nada a apagar hoje; o plano do provedor decide apagar o contato e avisar (art. 18 §6)                                                                                                                                                                                                                                                                                                                                                  | art. 7 V                                        | retenção do provedor                                                                                                    | plano do provedor         |
   | PSP (provedor do Pix), envio                                                          | **nada da conta é enviado**: a cobrança leva só `txid`, valor, prazo e a descrição fixa "Rastreio Fácil - carga"                                                                                                                                                                                                                                                                                                                       | art. 16 I (do lado do PSP)                      | retenção do PSP                                                                                                         | 0019 / plano do provedor  |
   | PSP, envio do saque (simulado hoje)                                                   | chave Pix e CPF do motorista, para pagar e conferir o titular                                                                                                                                                                                                                                                                                                                                                                          | art. 7 V                                        | com o provedor `[A CONFIRMAR]`                                                                                          | 0030                      |
@@ -366,5 +394,5 @@ e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlock
   um cleaner a `LOCAL_DATA_CLEANERS` (`apps/mobile/src/features/auth/local-data.ts`), com escopo (e
   `stop` se coleta em segundo plano), e a linha no teste de guarda (`local-data-coverage.test.ts`);
   ver [mobile.md](mobile.md#limpeza-dos-dados-locais). **Restauração de backup:** o roteiro lê as linhas `account
-  deleted <uuid>` do log posteriores ao ponto restaurado e, para cada uma, apaga `email_tokens` e
-  `sessions` e chama `anonymize`, **antes** de abrir a API ao público.
+  deleted <uuid>` do log posteriores ao ponto restaurado e, para cada uma, apaga `email_tokens`,
+  `sessions` e `user_devices` e chama `anonymize`, **antes** de abrir a API ao público.

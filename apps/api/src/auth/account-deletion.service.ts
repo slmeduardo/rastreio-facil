@@ -17,7 +17,7 @@ import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { describeError } from "../common/safe-exception.filter.js";
 import type { Env } from "../config/env.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
-import { emailTokens, loads, sessions, users } from "../db/schema.js";
+import { emailTokens, loads, sessions, userDevices, users } from "../db/schema.js";
 import { Mailer } from "../mail/mailer.js";
 import { sendInBackground } from "../mail/send-in-background.js";
 import { DriverWalletService } from "../payments/driver-wallet.service.js";
@@ -149,6 +149,7 @@ export class AccountDeletionService {
       await this.wallet.closeOnAccountDeletion(tx, user.id);
       await tx.delete(emailTokens).where(eq(emailTokens.userId, user.id));
       await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      await tx.delete(userDevices).where(eq(userDevices.userId, user.id));
       const deletedAt = await this.anonymize(tx, user.id);
       return { kind: "deleted", email: locked.email, deletedAt };
     });

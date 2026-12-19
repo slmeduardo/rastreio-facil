@@ -2,6 +2,7 @@ import type { AuthResponse, AuthUser } from "@rastreio/shared";
 import { fetch as expoFetch } from "expo/fetch";
 import * as authApi from "@/api/auth-api";
 import { type ApiClient, createApiClient, type FetchLike, type RequestScope } from "@/api/client";
+import { deviceHeaders } from "@/api/device-headers";
 import { API_BASE_URL } from "@/config/api-url";
 import { createCoalescedRunner } from "./coalesced-runner";
 import { type InstallMarker, installMarker } from "./install-marker";
@@ -95,6 +96,8 @@ export type SessionStoreOptions = {
   fetch: FetchLike;
   baseUrl: string;
   installMarker: InstallMarker;
+  /** Device headers of the installation (part 17); tests may omit or pass a stub. */
+  deviceHeaders?: () => Promise<Record<string, string>>;
   /** Web: hears other tabs (plan 0013). Native and most tests: absent or `null`. */
   tabSync?: TabSync | null;
 };
@@ -202,6 +205,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     baseUrl: options.baseUrl,
     fetch: options.fetch,
     getToken: () => currentToken,
+    ...(options.deviceHeaders === undefined ? {} : { getDeviceHeaders: options.deviceHeaders }),
     onSessionExpired: (sentToken) => {
       // A 401 of a request sent with a previous token never ends the current session.
       if (sentToken === currentToken) {
@@ -658,5 +662,6 @@ export const sessionStore: SessionStore = createSessionStore({
   fetch: expoFetch,
   baseUrl: API_BASE_URL,
   installMarker,
+  deviceHeaders,
   tabSync,
 });

@@ -52,7 +52,7 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
       `Canhoto: a foto, o horário, o local em que foi tirada, o tamanho do arquivo e se a posição é simulada. A foto é apagada ${RULES.RECEIPT_PHOTO_RETENTION_DAYS} dias depois do fim da carga; ficam guardados o horário, o local e o tamanho da foto, que provam a entrega e o pagamento.`,
       "Saque: CPF e chave Pix.",
       "Segurança: contadores de tentativas ligados ao e-mail e ao endereço IP, guardados de forma embaralhada.",
-      "Não guardamos o modelo do aparelho nem a versão do app.",
+      "Aparelho: plataforma (iOS, Android ou web), versão do sistema e versão do app, junto com um id de instalação sorteado no aparelho, guardados por 90 dias, para suporte e antifraude. Não guardamos o modelo nem o nome do aparelho.",
     ],
   },
   {
@@ -71,6 +71,7 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
       `Os pontos de GPS são apagados ${RULES.POINTS_RETENTION_DAYS} dias após o fim da carga. Fica um resumo da rota, com posições aproximadas (cerca de 1 km), sem prazo para apagar [A CONFIRMAR].`,
       "Registros de cobrança Pix e de crédito: 5 anos [A CONFIRMAR].",
       `As fotos de canhoto são apagadas ${RULES.RECEIPT_PHOTO_RETENTION_DAYS} dias depois do fim da carga; ficam a hora, o lugar e o tamanho da foto, que provam a entrega e o pagamento.`,
+      `O id de instalação, a plataforma e as versões do aparelho são apagados ${RULES.DEVICE_RETENTION_DAYS} dias após o último uso.`,
       "Cargas e endereços, carteira, saques e aceite dos termos: ainda não há apagamento automático; prazo [A CONFIRMAR].",
       "Cópias de segurança e registros do servidor: [A CONFIRMAR].",
     ],

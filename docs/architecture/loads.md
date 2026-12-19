@@ -132,7 +132,10 @@ um alerta por par (embarcador + motorista) ou por motorista por semana:
 - `repeated_pair`: mesmo embarcador e motorista com `RULES.FRAUD_REPEATED_PAIR_LOADS` ou mais cargas concluídas em
   `RULES.FRAUD_REPEATED_PAIR_DAYS` dias; `details` leva a contagem;
 - `many_releases`: motorista com `RULES.FRAUD_RELEASES` ou mais códigos revogados em `RULES.FRAUD_RELEASES_DAYS`
-  dias (liberação pelo embarcador, desistência do motorista ou prazo ocioso).
+  dias (liberação pelo embarcador, desistência do motorista ou prazo ocioso);
+- `shared_device`: `RULES.FRAUD_SHARED_DEVICE_ACCOUNTS` ou mais contas vistas no mesmo aparelho em
+  `RULES.FRAUD_SHARED_DEVICE_DAYS` dias, uma vez por aparelho por mês (`details.accounts` e `details.userIds`
+  com os ids das contas separados por vírgula; `userId` é a primeira em ordem).
 
 `details` guarda só contagens e medidas (nunca coordenadas). O suporte decide na parte 12; nenhum sinal bloqueia
 uma conta sozinho.

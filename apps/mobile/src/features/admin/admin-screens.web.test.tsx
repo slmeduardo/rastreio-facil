@@ -50,7 +50,7 @@ function adminSession(role: AdminRole): AdminVerifyResponse {
   return { token: ADMIN_TOKEN, admin: { email: ADMIN_EMAIL, role } };
 }
 
-function userDetail(): AdminUserDetailResponse {
+function userDetail(devices: AdminUserDetailResponse["devices"] = []): AdminUserDetailResponse {
   return {
     user: {
       id: USER_ID,
@@ -70,6 +70,7 @@ function userDetail(): AdminUserDetailResponse {
     loads: [],
     wallet: null,
     credit: null,
+    devices,
     fraudFlags: [],
   };
 }
@@ -316,5 +317,62 @@ describe("AC-12.8 — Site do painel de suporte", () => {
     });
     await waitFor(() => (text().includes("Conta bloqueada") ? true : null), "the ban confirmation");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe("AC-17.6 — Aparelhos no painel", () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.mocked(adminApi.getUser).mockResolvedValue({ ok: true, data: userDetail() });
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+  });
+
+  it("AC-17.6 shows two devices with platform, versions, dates and Bloqueado on the banned one", async () => {
+    jest.mocked(adminApi.getUser).mockResolvedValue({
+      ok: true,
+      data: userDetail([
+        {
+          installationIdShort: "2b3c4d5e",
+          platform: "ios",
+          osVersion: "17.4",
+          appVersion: "1.2.3",
+          firstSeenAt: CREATED_AT,
+          lastSeenAt: CREATED_AT,
+          banned: false,
+        },
+        {
+          installationIdShort: "9f8e7d6c",
+          platform: "android",
+          osVersion: "14",
+          appVersion: "1.2.4",
+          firstSeenAt: CREATED_AT,
+          lastSeenAt: CREATED_AT,
+          banned: true,
+        },
+      ]),
+    });
+    await openAdmin(`/admin/users/${USER_ID}`);
+
+    await waitFor(() => (text().includes("Aparelhos") ? true : null), "the devices section");
+    expect(text()).toContain("2b3c4d5e");
+    expect(text()).toContain("9f8e7d6c");
+    expect(text()).toContain("iOS");
+    expect(text()).toContain("Android");
+    expect(text()).toContain("17.4");
+    expect(text()).toContain("14");
+    expect(text()).toContain("1.2.3");
+    expect(text()).toContain("1.2.4");
+    expect(text()).toContain("Primeira vez");
+    expect(text()).toContain("Última vez");
+    expect(text()).toContain("Bloqueado");
+    expect(text()).not.toContain("Nenhum aparelho visto nos últimos 90 dias.");
+  });
+
+  it("AC-17.6 shows the empty text when the account has no devices", async () => {
+    await openAdmin(`/admin/users/${USER_ID}`);
+
+    await waitFor(() => (text().includes("Aparelhos") ? true : null), "the devices section");
+    expect(text()).toContain("Nenhum aparelho visto nos últimos 90 dias.");
+    expect(text()).not.toContain("Bloqueado");
   });
 });

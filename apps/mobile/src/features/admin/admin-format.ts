@@ -1,14 +1,35 @@
 import type {
+  AdminFraudFlag,
   AdminFraudFlagKind,
   AdminLoadOutcome,
   AdminLoadStatus,
   AdminLoadSummary,
   AdminRole,
+  AdminUserDevice,
   AdminWallet,
+  AppPlatform,
   LoadTimelineEvent,
   ShipperCredits,
   UserRole,
 } from "@rastreio/shared";
+
+export const DEVICE_PLATFORM_LABEL: Record<AppPlatform, string> = {
+  ios: "iOS",
+  android: "Android",
+  web: "Web",
+};
+
+export function devicePlatformLabel(platform: AdminUserDevice["platform"]): string {
+  return platform === null ? "Plataforma desconhecida" : DEVICE_PLATFORM_LABEL[platform];
+}
+
+export function fraudFlagTitle(flag: Pick<AdminFraudFlag, "kind" | "details">): string {
+  if (flag.kind === "shared_device") {
+    const accounts = typeof flag.details.accounts === "number" ? flag.details.accounts : 0;
+    return `Mesmo aparelho em ${accounts} contas`;
+  }
+  return FRAUD_KIND_LABEL[flag.kind];
+}
 
 export const ADMIN_ROLE_LABEL: Record<AdminRole, string> = {
   superadmin: "Superadmin",
@@ -26,6 +47,7 @@ export const FRAUD_KIND_LABEL: Record<AdminFraudFlagKind, string> = {
   short_trip: "Viagem curta demais",
   repeated_pair: "Par repetido",
   many_releases: "Muitas liberações",
+  shared_device: "Mesmo aparelho",
 };
 
 const LOAD_STATUS_LABEL: Record<Exclude<AdminLoadStatus, "closed">, string> = {

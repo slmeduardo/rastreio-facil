@@ -5,6 +5,7 @@ import type { Env } from "../config/env.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { bannedCpfs, driverPayoutProfiles, sessions, users } from "../db/schema.js";
 import { cpfHash, resolveCpfHashSecret } from "./cpf-hash.js";
+import { DeviceService } from "./device.service.js";
 
 /** Same limit as `users_ban_reason_length`. */
 export const BAN_REASON_MAX_LENGTH = 500;
@@ -21,6 +22,7 @@ export class BanService {
 
   constructor(
     private readonly database: DatabaseService,
+    private readonly devices: DeviceService,
     config: ConfigService<Env, true>,
   ) {
     this.secret = resolveCpfHashSecret(config.get("CPF_HASH_SECRET", { infer: true }), (message) =>
@@ -72,6 +74,8 @@ export class BanService {
         .values({ cpfHash: this.hashCpf(profile.cpf), sourceUserId: userId })
         .onConflictDoNothing({ target: bannedCpfs.cpfHash });
     }
+    // Devices seen on the account in the last 90 days are banned with it, in the same transaction.
+    await this.devices.banForUser(executor, userId);
     return true;
   }
 

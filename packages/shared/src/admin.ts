@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { emailSchema, opaqueTokenSchema, PASSWORD_MAX_LENGTH, userRoleSchema } from "./auth.ts";
 import { shipperCreditsSchema } from "./credits.ts";
+import { appPlatformSchema } from "./device.ts";
 import { loadPlaceSchema, loadTimelineEventSchema } from "./load.ts";
 import { PIX_KEY_TYPES, WITHDRAWAL_STATUSES, walletEntrySchema } from "./wallet.ts";
 
@@ -88,6 +89,7 @@ export const adminFraudFlagKinds = [
   "short_trip",
   "repeated_pair",
   "many_releases",
+  "shared_device",
 ] as const;
 export const adminFraudFlagKindSchema = z.enum(adminFraudFlagKinds);
 export type AdminFraudFlagKind = z.infer<typeof adminFraudFlagKindSchema>;
@@ -202,12 +204,24 @@ export const adminFraudFlagSchema = z.strictObject({
 });
 export type AdminFraudFlag = z.infer<typeof adminFraudFlagSchema>;
 
+export const adminUserDeviceSchema = z.strictObject({
+  installationIdShort: z.string().length(8),
+  platform: appPlatformSchema.nullable(),
+  osVersion: z.string().nullable(),
+  appVersion: z.string().nullable(),
+  firstSeenAt: z.string(),
+  lastSeenAt: z.string(),
+  banned: z.boolean(),
+});
+export type AdminUserDevice = z.infer<typeof adminUserDeviceSchema>;
+
 export const adminUserDetailResponseSchema = z.strictObject({
   user: adminUserDetailSchema,
   payout: adminPayoutProfileSchema,
   loads: z.array(adminLoadSummarySchema),
   wallet: adminWalletSchema.nullable(),
   credit: shipperCreditsSchema.nullable(),
+  devices: z.array(adminUserDeviceSchema),
   fraudFlags: z.array(adminFraudFlagSchema),
 });
 export type AdminUserDetailResponse = z.infer<typeof adminUserDetailResponseSchema>;

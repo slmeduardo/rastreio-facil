@@ -4,7 +4,7 @@ import { Text } from "react-native";
 import { Card } from "@/components/card";
 import { ListRow } from "@/components/ui/list-row";
 import { colors, type } from "@/theme";
-import { FRAUD_KIND_LABEL, formatDateTime } from "./admin-format";
+import { formatDateTime, fraudFlagTitle } from "./admin-format";
 
 function flagDetail(flag: AdminFraudFlag): string {
   const emails = [flag.userEmail, flag.otherUserEmail].filter(
@@ -32,7 +32,7 @@ export function FraudFlagsList({
         return (
           <ListRow
             key={flag.id}
-            title={FRAUD_KIND_LABEL[flag.kind]}
+            title={fraudFlagTitle(flag)}
             detail={flagDetail(flag)}
             action={loadId === null ? undefined : "Ver carga"}
             divided={index > 0}
