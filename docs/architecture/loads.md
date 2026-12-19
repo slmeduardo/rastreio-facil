@@ -59,7 +59,8 @@ liberação: se houve correção de entrega depois, vale o `fromAddress` da prim
 `loads`, imutáveis) e `POST /driver/loads/:id/points` (lotes de até 500, 128 KiB, 120 envios em
 10 min `[A CONFIRMAR]`; `recordedAt` é arredondado para baixo num múltiplo de 10 s
 (`TRACKING_POINT_STEP_MS`) antes de gravar, então a chave primária `(load_id, recorded_at)` guarda no
-máximo um ponto a cada 10 s por carga — o primeiro que chegar — e repetição não duplica (parte 22);
+máximo um ponto a cada 10 s por carga — o primeiro que chegar — e repetição não duplica (parte 22). Efeito
+aceito: no fechamento pelo canhoto, um ponto até 10 s depois da foto pode ficar, arredondado para antes dela;
 pontos de antes do início ou do futuro, com 5 min de folga, são descartados). `GET /loads/:id/tracking`: só o embarcador dono e só em `tracking` (`404`
 fora disso), até os 5000 pontos mais novos. **Coordenada nunca vai para log nem para erro.**
 

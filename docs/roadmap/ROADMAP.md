@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                                                                 | Entrega                                                                                                        | Regras          |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------- |
-| [22 Correções da auditoria de acesso](parts/22-audit-access-fixes.md) | Um ponto a cada 10 s por carga; liberar CPF usado por outro; liberado não vê a carga; busca do painel por POST | 6.3, 11, 12, 13 |
+Nada em execução: a próxima parte sai de "Depois".
 
 ## Próximo
 
@@ -28,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [22 Correções da auditoria de acesso](parts/22-audit-access-fixes.md)                                         | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [21 Celular com relógio errado](parts/21-phone-clock.md)                                                      | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [20 Correções da auditoria de dinheiro](parts/20-audit-money-fixes.md)                                        | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [19 Página pública para excluir a conta](parts/19-web-account-deletion.md)                                    | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |

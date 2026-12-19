@@ -750,7 +750,7 @@ export class AdminPanelService {
   /**
    * Releases the CPF and Pix key of a driver who never had a withdrawal (part 22; superadmin only
    * at the route): deletes the payout profile row and records `release_cpf` in `admin_actions`, in
-   * the same transaction. Any withdrawal row (paid, processing or failed) refuses with
+   * the same transaction. A paid or processing withdrawal refuses with
    * `409 cpf_has_withdrawals`; an account that is not a driver with a payout profile is
    * `404 not_found`. The CPF is never stored in the audit log.
    */
@@ -776,10 +776,17 @@ export class AdminPanelService {
         .where(eq(driverPayoutProfiles.driverId, userId))
         .for("update");
       if (!profile) throw notFound();
+      // A failed withdrawal (e.g. the provider refused a CPF that is not the holder's) does not
+      // keep the CPF; a paid or processing one does.
       const [withdrawal] = await tx
         .select({ id: withdrawals.id })
         .from(withdrawals)
-        .where(eq(withdrawals.driverId, userId))
+        .where(
+          and(
+            eq(withdrawals.driverId, userId),
+            inArray(withdrawals.status, ["paid", "processing"]),
+          ),
+        )
         .limit(1);
       if (withdrawal) throw conflict("cpf_has_withdrawals");
       await tx.delete(driverPayoutProfiles).where(eq(driverPayoutProfiles.driverId, userId));

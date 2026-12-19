@@ -45,7 +45,7 @@ const REVEAL_FIELD_LABEL: Record<AdminRevealField, string> = {
 
 const BAN_MESSAGE = "A pessoa sai na hora e não entra mais. Não dá para desfazer pelo painel.";
 const RELEASE_CPF_MESSAGE =
-  "Apaga o CPF e a chave Pix desta conta para outra pessoa poder cadastrar o CPF. Só funciona se a conta nunca teve saque.";
+  "Apaga o CPF e a chave Pix desta conta para outra pessoa poder cadastrar o CPF. Não funciona se a conta já teve saque pago ou em andamento.";
 
 /** `/admin/users/[id]`: masked account, loads, money, fraud flags and the panel actions. */
 export function AdminUserScreen() {

@@ -36,7 +36,7 @@ type ExportedAddressEdit = {
  * loads they drove (current `loads.driver_id` or a `load_codes.used_by`, which keeps past loads after
  * a swap only for the driver who drove them), their wallet and withdrawals, and the points still
  * stored for those loads. A load a driver was released from (code revoked by `shipper` or `idle`)
- * carries only its id and link/release dates (part 22). Tracking consent is exported only by the
+ * carries only its id and link/release dates (part 22), and so does one the driver gave up. Tracking consent is exported only by the
  * driver who drove the load to the end, never by the shipper nor for a load released before them.
  * Receipts carry metadata only, never the photo.
  */
@@ -102,7 +102,8 @@ export class AccountExportService {
               and(
                 eq(loadCodes.usedBy, account.id),
                 eq(loadCodes.status, "revoked"),
-                inArray(loadCodes.revokedBy, ["shipper", "idle"]),
+                // Released by the shipper or the idle rule, or given up by the driver.
+                inArray(loadCodes.revokedBy, ["shipper", "idle", "driver"]),
                 isNotNull(loadCodes.usedAt),
                 isNotNull(loadCodes.revokedAt),
               ),

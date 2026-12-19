@@ -27,8 +27,11 @@ import {
   routeSummaries,
   trackingPoints,
   users,
+  withdrawals,
 } from "../db/schema.js";
 import { assertDefaultInjectIpUnused } from "../db/test-database.js";
+import { FakePayoutProvider } from "../payments/fake-payout-provider.js";
+import { PayoutProvider } from "../payments/payout-provider.js";
 import { createAdmin, loginAdmin } from "../test/admin-fixtures.js";
 import {
   createUserWithSession,
@@ -142,7 +145,7 @@ async function ensureWithdrawalsUnpaused(): Promise<void> {
   }
 }
 
-async function driverWithPaidWithdrawal() {
+async function driverWithPaidWithdrawal(failure?: "rejected") {
   const shipper = await newUser("shipper");
   const driver = await newUser("driver");
   await testApp.db
@@ -164,6 +167,7 @@ async function driverWithPaidWithdrawal() {
   expect(key.statusCode).toBe(200);
   await passPeriods(driver.user.id);
   await ensureWithdrawalsUnpaused();
+  if (failure) testApp.app.get<FakePayoutProvider>(PayoutProvider).failNext(failure);
   const withdrawn = await userCall(driver.token, "POST", "/driver/wallet/withdrawals", {
     requestId: randomUUID(),
     amountCents: 700,
@@ -897,6 +901,33 @@ describe("support panel CPF release (AC-22.3)", () => {
         and(eq(adminActions.action, "release_cpf"), eq(adminActions.targetId, driver.user.id)),
       );
     expect(logs).toEqual([]);
+  });
+});
+
+describe("support panel CPF release after a failed withdrawal (AC-22.3)", () => {
+  it("AC-22.3 releases a CPF whose only withdrawal failed", async () => {
+    const superadmin = await createAdmin(testApp.app, "superadmin");
+    const superadminSession = await loginAdmin(testApp.app, superadmin.admin);
+    const driver = await driverWithPaidWithdrawal("rejected");
+    const [withdrawal] = await testApp.db
+      .select({ status: withdrawals.status })
+      .from(withdrawals)
+      .where(eq(withdrawals.driverId, driver.user.id));
+    expect(withdrawal?.status).toBe("failed");
+
+    const released = await adminCall(
+      superadminSession.token,
+      "POST",
+      `/admin/users/${driver.user.id}/release-cpf`,
+      { reason: "Provedor recusou: CPF de outra pessoa" },
+    );
+
+    expect(released.statusCode).toBe(204);
+    const profiles = await testApp.db
+      .select()
+      .from(driverPayoutProfiles)
+      .where(eq(driverPayoutProfiles.driverId, driver.user.id));
+    expect(profiles).toEqual([]);
   });
 });
 

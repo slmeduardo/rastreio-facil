@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Env } from "../config/env.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { bannedCpfs, driverPayoutProfiles, sessions, users, withdrawals } from "../db/schema.js";
@@ -96,6 +96,23 @@ export class BanService {
       throw new Error(`ban reason must have 1 to ${BAN_REASON_MAX_LENGTH} characters`);
     }
     return trimmed;
+  }
+
+  /**
+   * Records the CPF of an already banned driver in `banned_cpfs` (part 22): used when a payout that
+   * was in flight at the ban is paid, since the ban only records a CPF that received money.
+   */
+  async banCpfIfBanned(executor: DbExecutor, userId: string): Promise<void> {
+    const [row] = await executor
+      .select({ cpf: driverPayoutProfiles.cpf })
+      .from(driverPayoutProfiles)
+      .innerJoin(users, eq(users.id, driverPayoutProfiles.driverId))
+      .where(and(eq(driverPayoutProfiles.driverId, userId), isNotNull(users.bannedAt)));
+    if (!row) return;
+    await executor
+      .insert(bannedCpfs)
+      .values({ cpfHash: this.hashCpf(row.cpf), sourceUserId: userId })
+      .onConflictDoNothing({ target: bannedCpfs.cpfHash });
   }
 
   /** True when the CPF (11 digits) is in `banned_cpfs`; the executor may be a transaction. */

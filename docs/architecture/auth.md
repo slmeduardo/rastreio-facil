@@ -280,7 +280,7 @@ relógio do banco e o motivo, apaga **todas** as `sessions` do usuário e, se el
 próprio, separado de `THROTTLE_KEY_SECRET` — girar `CPF_HASH_SECRET` sem recalcular os hashes invalida os
 hashes guardados). Sem saque pago o CPF não é banido: pode ter sido cadastrado por engano em outra
 conta, e o superadmin libera o perfil pelo painel (`release-cpf`, que apaga o perfil e responde
-`409 cpf_has_withdrawals` se houve qualquer saque; ver [admin.md](admin.md)). Na mesma transação, os aparelhos vistos na conta nos últimos 90 dias entram em
+`409 cpf_has_withdrawals` se houve saque pago ou em andamento; ver [admin.md](admin.md)). Na mesma transação, os aparelhos vistos na conta nos últimos 90 dias entram em
 `banned_installations` (id de instalação e `source_user_id`) num único `INSERT ... SELECT ... ON
 CONFLICT DO NOTHING`, sem parâmetros por linha; não há índice único em `installation_id`, então um
 bloqueio posterior a um desbloqueio insere uma nova linha. Repetir o bloqueio

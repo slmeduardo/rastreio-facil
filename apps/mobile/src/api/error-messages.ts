@@ -160,7 +160,7 @@ function defaultMessage(code: ApiErrorCode): string {
     case "cpf_locked":
       return "O CPF da conta não pode ser trocado.";
     case "cpf_has_withdrawals":
-      return "Esta conta já teve saque: o CPF não pode ser liberado.";
+      return "Esta conta já teve saque pago ou em andamento: o CPF não pode ser liberado.";
     case "not_found":
     case "payload_too_large":
     case "bad_request":

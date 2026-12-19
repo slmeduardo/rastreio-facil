@@ -395,6 +395,36 @@ describe("GET /auth/account/export (rule 13)", () => {
     expect(driven.points).toHaveLength(1);
   });
 
+  it("AC-22.4 exports a load the driver gave up with only id and dates", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const loadId = await insertLoad(testApp.db, { shipperId: shipper.user.id, status: "paid" });
+    const code = randomCode();
+    await testApp.db.insert(loadCodes).values({
+      loadId,
+      code,
+      expiresAt: sql`now() + interval '1 day'`,
+    });
+    expect((await call(driver.token, "POST", "/driver/load", { code })).statusCode).toBe(200);
+    expect((await call(driver.token, "POST", `/driver/loads/${loadId}/withdraw`)).statusCode).toBe(
+      200,
+    );
+    expect(
+      (
+        await call(shipper.token, "PATCH", `/loads/${loadId}/addresses`, {
+          dropoff: NEW_DROPOFF,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const exportRes = await call(driver.token, "GET", "/auth/account/export");
+    expect(exportRes.statusCode).toBe(200);
+    const data = accountExportSchema.parse(exportRes.json());
+    const load = data.loads.find(({ id }) => id === loadId);
+    expect(Object.keys(load ?? {}).sort()).toEqual(["id", "linkedAt", "releasedAt"]);
+    expect(JSON.stringify(data)).not.toContain(NEW_DROPOFF.address);
+  });
+
   it("AC-22.4 exports a released load with only id and dates, hides the next driver's consent and keeps the release address in lastResult", async () => {
     const shipper = await newUser("shipper");
     const released = await newUser("driver");

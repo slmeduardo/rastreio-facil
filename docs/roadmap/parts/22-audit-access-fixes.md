@@ -1,6 +1,6 @@
 # 22 — Correções da auditoria de acesso e dados
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `fix/audit-access`
 - **Regras:** 6.3, 11, 12 e 13 de [business-rules.md](../../product/business-rules.md)
 
@@ -125,5 +125,13 @@ Só o que a spec não previa.
   `before/after` só com `{ hasPayoutProfile }`, sem o CPF. O `403` para `support` reaproveita o guard do
   painel (`admin_forbidden`), como nas demais rotas só de `superadmin`.
 - **Exportação de carga liberada:** o contrato mínimo usa `{ id, linkedAt, releasedAt }`, com as datas do
-  código revogado por `shipper`/`idle`. Se o mesmo motorista voltou a dirigir a carga até o fim, vale a
+  código revogado por `shipper`/`idle`, e também por `driver` (quem desistiu da carga; revisão). Se o mesmo motorista voltou a dirigir a carga até o fim, vale a
   carga completa. Conta excluída não tem perfil liberado (`404`).
+- **Saque que falhou não trava o CPF (revisão):** a liberação só é recusada com saque `paid` ou `processing`. Um saque
+  `failed` (o provedor recusou um CPF que não é do titular) é o caso mais provável de CPF alheio e não deve travar a
+  liberação.
+- **Saque pago depois do banimento (revisão):** um saque em andamento no banimento que vira `paid` grava o CPF em
+  `banned_cpfs` na mesma transação do `settle`.
+- **Aceitos sem mudança (revisão):** o arredondamento pode manter um ponto até 10 s depois da foto do canhoto; um ponto
+  logo após o início pode cair antes do início e sair da cobertura; o e-mail "você foi liberado" de carga sem nome mostra
+  a cidade de entrega atual.
