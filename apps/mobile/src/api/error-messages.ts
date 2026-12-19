@@ -139,6 +139,8 @@ function defaultMessage(code: ApiErrorCode): string {
       return "Cadastre o CPF e a chave Pix antes de sacar.";
     case "withdrawal_blocked":
       return "O saque está bloqueado por um tempo depois da troca de senha ou de chave Pix.";
+    case "withdrawals_paused":
+      return "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde.";
     case "insufficient_balance":
       return "Saldo disponível insuficiente.";
     case "withdrawal_pending":

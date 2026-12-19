@@ -11,8 +11,14 @@ describe("RULES", () => {
       RULES.LOAD_PRICE_CENTS,
       RULES.DRIVER_REWARD_CENTS,
       RULES.PLATFORM_SHARE_CENTS,
+      RULES.RESERVE_FUND_CENTS_PER_LOAD,
     ]) {
       expect(Number.isInteger(cents)).toBe(true);
     }
+  });
+
+  it("keeps the reserve fund inside the platform share", () => {
+    expect(RULES.RESERVE_FUND_CENTS_PER_LOAD).toBe(80);
+    expect(RULES.RESERVE_FUND_CENTS_PER_LOAD).toBeLessThanOrEqual(RULES.PLATFORM_SHARE_CENTS);
   });
 });

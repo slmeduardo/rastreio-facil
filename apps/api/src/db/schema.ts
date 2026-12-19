@@ -34,7 +34,8 @@ import {
  * drizzle/0022_wallet_guards.sql; the tracking limit guards in drizzle/0026_tracking_limit_guards.sql;
  * the driver trip end guards in drizzle/0028_driver_trip_end.sql; the pay-on-arrival closing guards
  * in drizzle/0031_pay_on_arrival.sql; the receipt photo retention guard in
- * drizzle/0033_receipt_retention.sql.
+ * drizzle/0033_receipt_retention.sql; the reserve fund and cash reconciliation guards in
+ * drizzle/0034_money_antifraud.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -941,5 +942,70 @@ export const driverWalletEntries = pgTable(
       .on(t.driverId)
       .where(sql`${t.kind} = 'account_deleted_forfeit'`),
     index("driver_wallet_entries_driver_idx").on(t.driverId, t.createdAt),
+  ],
+);
+
+/**
+ * Reserve fund of the platform (ADR 0038): R$ 0,80 per completed load, append-only. The database
+ * writes the entry when a load becomes `closed` + `completed` (`drizzle/0034`); only support uses
+ * the fund. Its sum is part of what the platform owes (rule 11).
+ */
+export const reserveFundEntries = pgTable(
+  "reserve_fund_entries",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    loadId: uuid()
+      .notNull()
+      .references(() => loads.id),
+    /** One completion sets aside one entry; the trigger writes 80 = RULES.RESERVE_FUND_CENTS_PER_LOAD. */
+    amountCents: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("reserve_fund_entries_amount_positive", sql`${t.amountCents} > 0`),
+    uniqueIndex("reserve_fund_entries_load_unique").on(t.loadId),
+  ],
+);
+
+/**
+ * Daily cash reconciliation (rule 11; plan 09): append-only snapshots of what the provider holds
+ * against what the platform owes. `ok` is false when there is a shortfall or a shipper credit
+ * balance differs from its ledger; new withdrawals are paused while the latest row is not ok.
+ */
+export const cashReconciliations = pgTable(
+  "cash_reconciliations",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    ranAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** `PixProvider.balanceCents()`. */
+    providerBalanceCents: integer().notNull(),
+    /** Sum of `shipper_credit_balances.balance_cents`. */
+    shipperCreditsCents: integer().notNull(),
+    /** Sum of `loads.driver_reward_cents` of loads in `paid`, `linked` or `tracking`. */
+    activeRewardsCents: integer().notNull(),
+    /** Sum of `driver_wallet_entries.amount_cents` (pending plus available, not yet withdrawn). */
+    driverBalancesCents: integer().notNull(),
+    /** Sum of `withdrawals.amount_cents` with status `processing`. */
+    withdrawalsInFlightCents: integer().notNull(),
+    /** Sum of `reserve_fund_entries.amount_cents`. */
+    reserveFundCents: integer().notNull(),
+    /** Count of balances that differ from their shipper credit ledger (`findCreditBalanceMismatches`). */
+    creditMismatches: integer().notNull(),
+    /** `max(0, owed - provider balance)`, where `owed` is the five liability columns. */
+    shortfallCents: integer().notNull(),
+    ok: boolean().notNull(),
+  },
+  (t) => [
+    check("cash_reconciliations_shortfall_non_negative", sql`${t.shortfallCents} >= 0`),
+    check("cash_reconciliations_credit_mismatches_non_negative", sql`${t.creditMismatches} >= 0`),
+    check(
+      "cash_reconciliations_parts_non_negative",
+      sql`${t.shipperCreditsCents} >= 0 and ${t.activeRewardsCents} >= 0 and ${t.driverBalancesCents} >= 0 and ${t.withdrawalsInFlightCents} >= 0 and ${t.reserveFundCents} >= 0`,
+    ),
+    check(
+      "cash_reconciliations_ok_matches",
+      sql`${t.ok} = (${t.shortfallCents} = 0 and ${t.creditMismatches} = 0)`,
+    ),
+    index("cash_reconciliations_ran_at_idx").on(t.ranAt.desc()),
   ],
 );

@@ -12,6 +12,8 @@ export const RULES = {
   DRIVER_REWARD_CENTS: 700,
   /** Platform share on a successful load: R$ 8,00. */
   PLATFORM_SHARE_CENTS: 800,
+  /** Reserve fund set aside from the platform share for each completed load (ADR 0038): R$ 0,80. */
+  RESERVE_FUND_CENTS_PER_LOAD: 80,
   /** Radius that arms automatic tracking around the pickup point (section 6.1). */
   PICKUP_GEOFENCE_METERS: 500,
   /** Max distance from destination to accept the delivery receipt photo (section 6.4). */

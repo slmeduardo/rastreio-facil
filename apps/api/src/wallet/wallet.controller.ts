@@ -40,8 +40,8 @@ export class WalletController {
   }
 
   /**
-   * `409 email_not_verified` / `pix_key_required` / `withdrawal_blocked` / `quote_changed` /
-   * `withdrawal_pending` / `insufficient_balance`.
+   * `503 withdrawals_paused`, `409 email_not_verified` / `pix_key_required` / `withdrawal_blocked` /
+   * `quote_changed` / `withdrawal_pending` / `insufficient_balance`.
    */
   @Post("withdrawals")
   @HttpCode(200)

@@ -37,6 +37,7 @@ export const API_ERROR_CODES = [
   "email_not_verified",
   "pix_key_required",
   "withdrawal_blocked",
+  "withdrawals_paused",
   "insufficient_balance",
   "withdrawal_pending",
   "cpf_in_use",

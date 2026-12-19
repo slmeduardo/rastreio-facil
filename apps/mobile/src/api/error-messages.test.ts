@@ -45,6 +45,10 @@ describe("messageForError", () => {
     // One source: the literal is checked with the link texts (link-messages.test.ts).
     ["invalid_token", INVALID_TOKEN_MESSAGE],
     ["service_unavailable", "O serviço está ocupado. Tente de novo em alguns segundos."],
+    [
+      "withdrawals_paused",
+      "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde.",
+    ],
     ["active_load", "Você tem uma carga em andamento."],
     ["not_found", SOMETHING_WRONG],
     ["payload_too_large", SOMETHING_WRONG],

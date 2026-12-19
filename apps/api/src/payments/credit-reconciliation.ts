@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Database } from "../db/database.service.js";
+import type { DbExecutor } from "../db/database.service.js";
 
 export interface CreditBalanceMismatch {
   shipperId: string;
@@ -11,8 +11,10 @@ export interface CreditBalanceMismatch {
  * Shippers whose stored credit balance differs from the sum of their ledger (rule 11, cash
  * reconciliation). Must always be empty.
  */
-export async function findCreditBalanceMismatches(db: Database): Promise<CreditBalanceMismatch[]> {
-  const rows = await db.execute<{ shipper_id: string; balance: string; entries: string }>(sql`
+export async function findCreditBalanceMismatches(
+  executor: DbExecutor,
+): Promise<CreditBalanceMismatch[]> {
+  const rows = await executor.execute<{ shipper_id: string; balance: string; entries: string }>(sql`
     select shipper_id, coalesce(b.balance_cents, 0) as balance, coalesce(e.total, 0) as entries
     from shipper_credit_balances b
     full join (

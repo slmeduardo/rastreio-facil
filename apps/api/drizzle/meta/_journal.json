@@ -239,6 +239,13 @@
       "when": 1797636621209,
       "tag": "0033_receipt_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797638393644,
+      "tag": "0034_money_antifraud",
+      "breakpoints": true
     }
   ]
 }

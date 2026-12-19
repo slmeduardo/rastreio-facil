@@ -72,4 +72,10 @@ export abstract class PixProvider {
 
   /** Null for a charge the provider does not know. */
   abstract getCharge(providerChargeId: string): Promise<PixChargeState | null>;
+
+  /**
+   * What the provider holds for the platform in cents: money received minus money paid out and the
+   * fees it keeps. Used by the cash reconciliation (rule 11) to compare with what the platform owes.
+   */
+  abstract balanceCents(): Promise<number>;
 }

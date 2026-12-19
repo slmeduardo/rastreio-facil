@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Logger } from "@nestjs/common";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Env, FAKE_PIX_REQUIRES_LOCAL_DEV, isLocalDev } from "../config/env.js";
+import type { Database } from "../db/database.service.js";
 import {
   PixProviderRejectedError,
   PixProviderUnavailableError,
@@ -47,12 +49,20 @@ export class FakePixProvider extends PixProvider {
   private nextFailure: "unavailable" | "rejected" | undefined;
   /** It signs and verifies itself, so the secret never leaves the process. */
   private readonly webhookSecret = randomBytes(32);
+  private readonly database: Database | undefined;
+  /** Tests only: shifts `balanceCents()` to force a shortfall in the reconciliation. */
+  private balanceOffsetCents = 0;
 
-  constructor(options: { nodeEnv: Env["NODE_ENV"]; databaseUrl: string }) {
+  constructor(options: {
+    nodeEnv: Env["NODE_ENV"];
+    databaseUrl: string;
+    database?: Database;
+  }) {
     super();
     if (!isLocalDev(options.nodeEnv, options.databaseUrl)) {
       throw new Error(FAKE_PIX_REQUIRES_LOCAL_DEV);
     }
+    this.database = options.database;
     new Logger(FakePixProvider.name).warn(
       "PIX_PROVIDER=fake: payments are simulated; no real money moves",
     );
@@ -165,6 +175,41 @@ export class FakePixProvider extends PixProvider {
         [PIX_SIGNATURE_HEADER]: signPixWebhook(this.webhookSecret, rawBody, atSeconds),
       },
     };
+  }
+
+  /**
+   * Derived from the same money flows that created the liabilities, so a healthy database always
+   * covers what the platform owes:
+   * - net Pix received: `price_cents - credit_applied_cents` of every load that was paid (`paid`,
+   *   `linked`, `tracking` or `closed`), which is the base of its charge after the provider keeps
+   *   the inbound fee. Reading the load rather than the charge also survives the retention purge;
+   * - minus `amount_cents` of every `paid` withdrawal: the driver gets `amount_cents - fee_cents`
+   *   and the provider keeps the payout fee (`fee_cents`).
+   * The platform share stays in the provider account, so the balance normally exceeds the debts.
+   */
+  async balanceCents(): Promise<number> {
+    const database = this.database;
+    if (!database) throw new Error("FakePixProvider needs the database to compute its balance");
+    const rows = await database.execute<{ balance: string }>(sql`
+      select (
+        coalesce((
+          select sum("price_cents" - "credit_applied_cents")
+          from "loads"
+          where "status" in ('paid', 'linked', 'tracking', 'closed')
+        ), 0)
+        - coalesce((
+          select sum("amount_cents")
+          from "withdrawals"
+          where "status" = 'paid'
+        ), 0)
+      )::bigint as balance
+    `);
+    return Number(rows[0]?.balance ?? 0) + this.balanceOffsetCents;
+  }
+
+  /** Tests only: shifts the reported balance (negative values force a shortfall). */
+  setBalanceOffsetCents(cents: number): void {
+    this.balanceOffsetCents = cents;
   }
 
   /** Tests only: makes the next `createCharge` fail. */

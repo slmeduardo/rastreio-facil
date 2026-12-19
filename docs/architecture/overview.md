@@ -49,7 +49,7 @@ sempre permitida, e testes podem importar tudo. Mudou aqui, mude lá.
 | `config/`   | Validação do ambiente                                                             | nada                                         |
 | `db/`       | Conexão, schema e testes das invariantes                                          | `config`                                     |
 | `mail/`     | Porta `Mailer`, transportes de dev e teste, link do app                           | `common`, `config`                           |
-| `payments/` | Pix, crédito, carteira e as portas `PixProvider` e `PayoutProvider`               | `common`, `config`, `db`                     |
+| `payments/` | Pix, crédito, carteira e as portas `PixProvider` e `PayoutProvider`               | `common`, `config`, `db`, `mail`             |
 | `auth/`     | Contas, sessões, guarda global, links de e-mail, limite de tentativas             | `common`, `config`, `db`, `mail`, `payments` |
 | `health/`   | Rota de saúde                                                                     | `auth`, `db`                                 |
 | `places/`   | Busca de endereço, porta `Geocoder`                                               | `auth`, `common`, `config`                   |

@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   type OnModuleInit,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import {
@@ -33,6 +34,7 @@ import {
   users,
   withdrawals,
 } from "../db/schema.js";
+import { CashReconciliationService } from "../payments/cash-reconciliation.service.js";
 import { DriverWalletService } from "../payments/driver-wallet.service.js";
 import { PayoutProvider } from "../payments/payout-provider.js";
 import { maskCpf, maskPixKey } from "./mask.js";
@@ -80,6 +82,7 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
     private readonly ledger: DriverWalletService,
     private readonly provider: PayoutProvider,
     private readonly throttle: ThrottleService,
+    private readonly reconciliation: CashReconciliationService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -227,6 +230,12 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
       if (existing) {
         if (existing.amountCents !== request.amountCents) throw conflict("quote_changed");
         return existing.id;
+      }
+      // Read inside this transaction, like the other checks: the latest daily reconciliation
+      // pauses only new withdrawals. An empty table (first boot) allows them.
+      if (await this.reconciliation.withdrawalsPaused(tx)) {
+        const body: ApiError = { code: "withdrawals_paused" };
+        throw new ServiceUnavailableException(body);
       }
       if (!user.emailVerifiedAt) throw conflict("email_not_verified");
       const [state] = await tx
