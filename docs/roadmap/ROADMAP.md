@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                   | Entrega                                                                             | Spec                                         |
-| ----------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------- |
-| 15 E-mail e fotos reais | SMTP e armazenamento compatível com S3: trocar de provedor é só preencher variáveis | [em execução](parts/15-real-mail-storage.md) |
+Nada em execução: a próxima parte sai de "Depois".
 
 ## Próximo
 
@@ -28,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [15 E-mail e fotos reais](parts/15-real-mail-storage.md)                                                      | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [08 Notificações](parts/08-notifications.md)                                                                  | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [12 Painel de suporte](parts/12-support-admin.md)                                                             | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [09 Dinheiro e antifraude](parts/09-money-antifraud.md)                                                       | 2026-12-18              | [CHANGELOG](../../CHANGELOG.md)                                         |
@@ -46,4 +45,5 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 - **Dependências da parte 01 sem aprovação:** `react-native-reanimated`, `react-native-worklets`,
   `react-native-gesture-handler`, `expo-haptics`, um pacote de ícones e a biblioteca do MapLibre.
+- **Dependências da parte 15 sem aprovação:** `nodemailer`, `aws4fetch` e, só nos testes, `smtp-server`.
 - **Tema escuro na web:** fora do MVP pela [0030](../decisions/0030-luz-de-posto-identity.md).

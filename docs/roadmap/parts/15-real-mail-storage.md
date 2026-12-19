@@ -1,6 +1,6 @@
 # 15 — E-mail e fotos em provedores reais, por padrão aberto
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/real-mail-storage`
 - **Regras:** 12 e 13 de [business-rules.md](../../product/business-rules.md);
   [0044](../../decisions/0044-real-providers.md)
@@ -184,3 +184,6 @@ Só o que a spec não previa.
 | A fila de e-mail sobe sem aguardar a primeira varredura e para no primeiro erro de transporte       | O boot não prende num SMTP lento; um lote com falha não prende o desligamento nem repete tudo                                      |
 | O limite de envio da fila é 45 s                                                                    | Cobre o pior caso do SMTP (conexão de até 10 s + resposta de até 20 s) sem desistir de uma mensagem que o pool ainda pode entregar |
 | O pool SMTP fecha em `onApplicationShutdown`                                                        | O HTTP ainda pode aceitar e-mail depois do `beforeApplicationShutdown`                                                             |
+| O certificado do servidor SMTP dos testes é gerado a cada execução com `openssl`                    | Nenhuma chave privada entra no repositório, que é público                                                                          |
+| Testes que simulam falha de envio falham só para o destinatário testado                             | A fila da parte 08 agora roda em segundo plano e pode enviar outro e-mail no meio do teste                                         |
+| `@types/smtp-server` não entrou                                                                     | O `smtp-server` já traz os tipos                                                                                                   |

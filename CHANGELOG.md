@@ -3,6 +3,22 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 15 — E-mail e fotos em provedores reais (2026-12-19)
+
+A API manda e-mail e guarda a foto do canhoto num provedor de verdade; trocar de provedor é só preencher variáveis.
+
+### Adicionado
+
+- `MAIL_TRANSPORT=smtp`: e-mail por SMTP com TLS (porta 465 direta ou STARTTLS exigido), certificado conferido,
+  limite de tempo e conexão reaproveitada. Serve para Resend, Amazon SES, Brevo e outros.
+- `RECEIPT_STORAGE=s3`: fotos num armazenamento compatível com S3 (Amazon S3, Cloudflare R2, Backblaze B2, MinIO),
+  privado, sem sobrescrever e sem seguir redirecionamento.
+
+### Mudado
+
+- A fila de e-mail da parte 08 não segura mais a subida da API e para no primeiro erro de envio.
+- Um envio de foto que falha apaga o que possa ter ficado no armazenamento.
+
 ## Parte 08 — Notificações (2026-12-18)
 
 Embarcador e motorista recebem um e-mail nos momentos que importam da carga, sem abrir o app.
