@@ -400,6 +400,46 @@ describe("AC-17.6 — Aparelhos no painel", () => {
     expect(supportButton).toBeUndefined();
   });
 
+  it("AC-17.6 banning the account shows its devices as Bloqueado right away", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getUser).mockResolvedValue({
+      ok: true,
+      data: userDetail([
+        {
+          installationIdShort: "2b3c4d5e",
+          platform: "android",
+          osVersion: "15",
+          appVersion: "1.0.0",
+          firstSeenAt: CREATED_AT,
+          lastSeenAt: CREATED_AT,
+          banned: false,
+        },
+      ]),
+    });
+    jest.mocked(adminApi.banUser).mockResolvedValue({
+      ok: true,
+      data: { bannedAt: CREATED_AT, banReason: "Fraude confirmada" },
+    });
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("2b3c4d5e") ? true : null), "the device");
+    expect(text()).not.toContain("Bloqueado");
+
+    await click(buttonByText(document, "Bloquear conta"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the ban dialog",
+    );
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Fraude confirmada");
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No ban dialog");
+    }
+    await click(buttonByText(dialog, "Bloquear conta"));
+
+    await waitFor(() => (text().includes("Bloqueado") ? true : null), "the banned device");
+    expect(buttonByText(document, "Desbloquear aparelho")).not.toBeNull();
+  });
+
   it("AC-17.6 superadmin lifts a banned device with a reason", async () => {
     const bannedDevice = {
       installationIdShort: "9f8e7d6c",

@@ -283,6 +283,8 @@ function LoadedUser({
             replace({
               ...data,
               user: { ...data.user, bannedAt: result.bannedAt, banReason: result.banReason },
+              // The ban blocks every device seen in the last 90 days, which is the whole list.
+              devices: data.devices.map((device) => ({ ...device, banned: true })),
             });
             setFeedback({
               title: "Conta bloqueada",
