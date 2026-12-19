@@ -9,5 +9,6 @@ import { WalletService } from "./wallet.service.js";
   imports: [AuthModule, PaymentsModule],
   controllers: [WalletController],
   providers: [WalletService],
+  exports: [WalletService],
 })
 export class WalletModule {}

@@ -260,6 +260,27 @@
       "when": 1797640107431,
       "tag": "0036_money_review_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797641519399,
+      "tag": "0037_support_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797642559367,
+      "tag": "0038_admin_reveal_throttle",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797644493660,
+      "tag": "0039_narrow_sentry",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,103 @@
+import type {
+  AdminFraudFlagKind,
+  AdminLoadOutcome,
+  AdminLoadStatus,
+  AdminLoadSummary,
+  AdminRole,
+  AdminWallet,
+  LoadTimelineEvent,
+  ShipperCredits,
+  UserRole,
+} from "@rastreio/shared";
+
+export const ADMIN_ROLE_LABEL: Record<AdminRole, string> = {
+  superadmin: "Superadmin",
+  support: "Suporte",
+};
+
+export const USER_ROLE_LABEL: Record<UserRole, string> = {
+  driver: "Motorista",
+  shipper: "Embarcador",
+};
+
+export const FRAUD_KIND_LABEL: Record<AdminFraudFlagKind, string> = {
+  mocked_location: "Localização simulada",
+  fast_receipt: "Canhoto rápido demais",
+  short_trip: "Viagem curta demais",
+  repeated_pair: "Par repetido",
+  many_releases: "Muitas liberações",
+};
+
+const LOAD_STATUS_LABEL: Record<Exclude<AdminLoadStatus, "closed">, string> = {
+  awaiting_payment: "Aguardando pagamento",
+  payment_expired: "Pix vencido",
+  paid: "Paga",
+  linked: "Motorista vinculado",
+  tracking: "Em rastreio",
+};
+
+const LOAD_OUTCOME_LABEL: Record<AdminLoadOutcome, string> = {
+  completed: "Concluída",
+  cancelled: "Cancelada",
+  code_expired: "Código vencido",
+  low_coverage: "Cobertura baixa",
+  unproven_delivery: "Entrega não comprovada",
+};
+
+export const TIMELINE_LABEL: Record<Exclude<LoadTimelineEvent["kind"], "closed">, string> = {
+  created: "Carga criada",
+  paid: "Pagamento confirmado",
+  driver_linked: "Motorista vinculado",
+  driver_released: "Motorista saiu da carga",
+  address_edited: "Endereço corrigido",
+  tracking_started: "Rastreio iniciado",
+  shipper_closed: "Encerrada pelo embarcador",
+  receipt_sent: "Canhoto enviado",
+};
+
+export const WALLET_ENTRY_LABEL: Record<AdminWallet["entries"][number]["kind"], string> = {
+  reward: "Prêmio",
+  withdrawal: "Saque",
+  withdrawal_reversal: "Estorno de saque",
+  account_deleted_forfeit: "Saldo perdido na exclusão",
+};
+
+export const WITHDRAWAL_STATUS_LABEL: Record<AdminWallet["withdrawals"][number]["status"], string> =
+  {
+    processing: "Em processamento",
+    paid: "Pago",
+    failed: "Falhou",
+  };
+
+export const CREDIT_ENTRY_LABEL: Record<ShipperCredits["entries"][number]["kind"], string> = {
+  cancelled: "Carga cancelada",
+  code_expired: "Código vencido",
+  applied_to_load: "Usado em carga",
+  released_from_load: "Devolvido da carga",
+  account_deleted_forfeit: "Perdido na exclusão",
+};
+
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function adminLoadStatusLabel(load: {
+  status: AdminLoadStatus;
+  outcome: AdminLoadOutcome | null;
+}): string {
+  if (load.status !== "closed") {
+    return LOAD_STATUS_LABEL[load.status];
+  }
+  return load.outcome === null ? "Encerrada" : LOAD_OUTCOME_LABEL[load.outcome];
+}
+
+export function adminLoadTitle(load: AdminLoadSummary): string {
+  const name = load.name?.trim() ?? "";
+  return name.length > 0 ? name : `${load.pickup.address} → ${load.dropoff.address}`;
+}

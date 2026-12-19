@@ -30,40 +30,57 @@ export class BanService {
 
   /**
    * Sets `banned_at` and the reason, deletes every session and records the HMAC of the account's
-   * CPF (if it already has a payout profile) in `banned_cpfs`, all in one transaction. Repeating
-   * for an already banned account is a no-op; a deleted or unknown account is refused. Never log
-   * the reason or the CPF.
+   * CPF (if it already has a payout profile) in `banned_cpfs`, all in one transaction. Returns
+   * whether the ban changed the row: repeating for an already banned account is a no-op and
+   * answers `false`; a deleted or unknown account is refused. Never log the reason or the CPF.
    */
-  async ban(userId: string, reason: string): Promise<void> {
+  async ban(userId: string, reason: string): Promise<boolean> {
+    const trimmed = this.checkReason(reason);
+    return this.database.db.transaction((tx) => this.banInTx(tx, userId, trimmed));
+  }
+
+  /**
+   * Bans inside the caller's transaction (`ban` uses this too), locking the user row with
+   * `FOR UPDATE` so a concurrent ban waits and then sees `banned_at` already set. Returns whether
+   * this call changed the row; `false` means it was already banned. The caller can record its
+   * audit row in the same transaction, so the ban and its record commit or roll back together.
+   */
+  async banInTx(executor: DbExecutor, userId: string, reason: string): Promise<boolean> {
+    const trimmed = this.checkReason(reason);
+    const [user] = await executor
+      .select({ id: users.id, bannedAt: users.bannedAt, deletedAt: users.deletedAt })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
+    if (!user) throw new Error("account not found");
+    if (user.bannedAt !== null) return false;
+    if (user.deletedAt !== null) throw new Error("cannot ban a deleted account");
+    const updated = await executor
+      .update(users)
+      .set({ bannedAt: sql`now()`, banReason: trimmed })
+      .where(and(eq(users.id, userId), isNull(users.bannedAt)))
+      .returning({ id: users.id });
+    if (updated.length === 0) return false;
+    await executor.delete(sessions).where(eq(sessions.userId, userId));
+    const [profile] = await executor
+      .select({ cpf: driverPayoutProfiles.cpf })
+      .from(driverPayoutProfiles)
+      .where(eq(driverPayoutProfiles.driverId, userId));
+    if (profile) {
+      await executor
+        .insert(bannedCpfs)
+        .values({ cpfHash: this.hashCpf(profile.cpf), sourceUserId: userId })
+        .onConflictDoNothing({ target: bannedCpfs.cpfHash });
+    }
+    return true;
+  }
+
+  private checkReason(reason: string): string {
     const trimmed = reason.trim();
     if (trimmed.length < 1 || trimmed.length > BAN_REASON_MAX_LENGTH) {
       throw new Error(`ban reason must have 1 to ${BAN_REASON_MAX_LENGTH} characters`);
     }
-    await this.database.db.transaction(async (tx) => {
-      const [user] = await tx
-        .select({ id: users.id, bannedAt: users.bannedAt, deletedAt: users.deletedAt })
-        .from(users)
-        .where(eq(users.id, userId))
-        .for("update");
-      if (!user) throw new Error("account not found");
-      if (user.bannedAt !== null) return;
-      if (user.deletedAt !== null) throw new Error("cannot ban a deleted account");
-      await tx
-        .update(users)
-        .set({ bannedAt: sql`now()`, banReason: trimmed })
-        .where(and(eq(users.id, userId), isNull(users.bannedAt)));
-      await tx.delete(sessions).where(eq(sessions.userId, userId));
-      const [profile] = await tx
-        .select({ cpf: driverPayoutProfiles.cpf })
-        .from(driverPayoutProfiles)
-        .where(eq(driverPayoutProfiles.driverId, userId));
-      if (profile) {
-        await tx
-          .insert(bannedCpfs)
-          .values({ cpfHash: this.hashCpf(profile.cpf), sourceUserId: userId })
-          .onConflictDoNothing({ target: bannedCpfs.cpfHash });
-      }
-    });
+    return trimmed;
   }
 
   /** True when the CPF (11 digits) is in `banned_cpfs`; the executor may be a transaction. */

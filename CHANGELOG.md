@@ -3,6 +3,24 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 12 — Painel de suporte (2026-12-18)
+
+O suporte entende qualquer conta ou carga pelo site, num acesso separado, e cada ação fica num registro que ninguém
+apaga.
+
+### Adicionado
+
+- Painel em `/admin`, só na web: senha e código por e-mail, sessão de 30 min parada ou 8 h, só de IPs liberados.
+- Contas do painel criadas por comando no servidor (`admin:create`), papéis `superadmin` e `support`.
+- Busca por e-mail ou id, conta e carga com dados mascarados; revelar, ver pontos e ver canhoto pedem motivo.
+- Bloquear conta (só `superadmin`, com motivo) e mandar o link de senha; listas de alertas de fraude e de conferências
+  de caixa.
+- Registro de ações só de inclusão: quem, quando, IP, motivo, antes e depois.
+
+### Mudado
+
+- Nova variável `ADMIN_ALLOWED_IPS`, obrigatória em produção.
+
 ## Parte 09 — Dinheiro e antifraude (2026-12-18)
 
 O dinheiro no provedor sempre cobre o que a plataforma deve; quando não cobre, os saques param (regra 11).

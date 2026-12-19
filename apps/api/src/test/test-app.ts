@@ -1,3 +1,4 @@
+import { ConfigService } from "@nestjs/config";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import { sql } from "drizzle-orm";
@@ -23,9 +24,9 @@ export interface TestApp {
 
 export interface TestAppOptions {
   /**
-   * Overrides applied on top of the validated env before the Fastify adapter is created. Only what
-   * the adapter and `configureApp` read (`TRUST_PROXY`, `CORS_ORIGINS`) is affected: the
-   * ConfigService keeps reading process.env.
+   * Overrides applied on top of the validated env before the Fastify adapter is created and on the
+   * ConfigService (so guards and services read the same values, e.g. `ADMIN_ALLOWED_IPS`). The
+   * ConfigService is set in memory; process.env is restored right away and never leaks between files.
    */
   env?: Partial<Env>;
 }
@@ -34,6 +35,23 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   // Same path as main.ts: readBootEnv + createFastifyAdapter + APP_OPTIONS + configureApp.
   const env = { ...readBootEnv(process.env), ...options.env };
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  if (options.env) {
+    const config = moduleRef.get(ConfigService, { strict: false });
+    const previous = new Map<string, string | undefined>();
+    for (const key of Object.keys(options.env)) {
+      previous.set(key, process.env[key]);
+    }
+    try {
+      for (const [key, value] of Object.entries(options.env)) {
+        if (value !== undefined) config.set(key, value);
+      }
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  }
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     createFastifyAdapter(env),
     APP_OPTIONS,

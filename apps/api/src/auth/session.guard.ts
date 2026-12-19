@@ -9,7 +9,7 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { ApiError, UserRole } from "@rastreio/shared";
-import { ANY_ROLE_KEY, PUBLIC_KEY, ROLES_KEY } from "./access.decorators.js";
+import { ADMIN_ROUTE_KEY, ANY_ROLE_KEY, PUBLIC_KEY, ROLES_KEY } from "./access.decorators.js";
 import type { AuthenticatedRequest } from "./current-auth.decorator.js";
 import { SessionService } from "./session.service.js";
 import { isWellFormedToken } from "./session-token.js";
@@ -33,6 +33,8 @@ export class SessionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
+    // Support panel controllers have their own IP, session and role guards (part 12).
+    if (this.reflector.getAllAndOverride<true | undefined>(ADMIN_ROUTE_KEY, targets)) return true;
     const isPublic = this.reflector.getAllAndOverride<true | undefined>(PUBLIC_KEY, targets);
     const anyRole = this.reflector.getAllAndOverride<true | undefined>(ANY_ROLE_KEY, targets);
     const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES_KEY, targets);

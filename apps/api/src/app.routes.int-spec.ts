@@ -18,6 +18,9 @@ const PUBLIC_ROUTES = [
   "POST /auth/email-verification/confirm",
   // No session: authenticated by the signature of the provider. A request with no body is `400`.
   "POST /webhooks/pix",
+  // Support panel (part 12): no admin session before the code; the body is validated (`400`).
+  "POST /admin/login",
+  "POST /admin/login/verify",
 ];
 
 /** The preflight route of @fastify/cors (no Nest guard): skipped by the walk, but required. */

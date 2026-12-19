@@ -72,6 +72,17 @@ export const THROTTLE_RULES = {
   wallet_password_email: { kind: "email", limit: 5, windowMinutes: 60 },
   // Account data export (rule 13): 5 downloads per hour per account.
   export_account_email: { kind: "email", limit: 5, windowMinutes: 60 },
+  // Support panel sign-in (part 12; rule 12): password and code attempts by IP and by email.
+  admin_login_ip: { kind: "ip", limit: 30, windowMinutes: 15 },
+  admin_login_email: { kind: "email", limit: 10, windowMinutes: 15 },
+  admin_verify_ip: { kind: "ip", limit: 30, windowMinutes: 15 },
+  // Failed code attempts per admin across challenges: 20 per 24 h; when reached, new challenges
+  // are disabled for that admin until the window expires. Keyed by the admin id in the email slot.
+  admin_verify_admin: { kind: "email", limit: 20, windowMinutes: 24 * 60 },
+  // Support panel reads by admin (part 12): 30 reveals and 60 points/receipt views per hour.
+  admin_reveal_email: { kind: "email", limit: 30, windowMinutes: 60 },
+  admin_view_points_email: { kind: "email", limit: 60, windowMinutes: 60 },
+  admin_view_receipt_email: { kind: "email", limit: 60, windowMinutes: 60 },
 } as const satisfies Record<string, ThrottleRule>;
 
 export type ThrottleScope = keyof typeof THROTTLE_RULES;

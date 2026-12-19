@@ -26,6 +26,7 @@ function env(nodeEnv: Env["NODE_ENV"], mailTransport: Env["MAIL_TRANSPORT"] = "c
     DATABASE_URL,
     TRUST_PROXY: false,
     CORS_ORIGINS: [],
+    ADMIN_ALLOWED_IPS: ["127.0.0.1"],
     APP_URL: "https://app.test",
     MAIL_TRANSPORT: mailTransport,
     PIX_PROVIDER: "fake",
@@ -112,6 +113,7 @@ describe("APP_URL", () => {
     NODE_ENV: "production",
     THROTTLE_KEY_SECRET: SECRET_32,
     CPF_HASH_SECRET: SECRET_32,
+    ADMIN_ALLOWED_IPS: "203.0.113.10",
   };
 
   /** The messages of the APP_URL issues of `envSchema`, without the boot locks. */
@@ -166,6 +168,7 @@ describe("CORS_ORIGINS", () => {
     NODE_ENV: "production",
     THROTTLE_KEY_SECRET: SECRET_32,
     CPF_HASH_SECRET: SECRET_32,
+    ADMIN_ALLOWED_IPS: "203.0.113.10",
     APP_URL: "https://app.test",
   };
 
@@ -236,6 +239,75 @@ describe("CORS_ORIGINS", () => {
   });
 });
 
+describe("ADMIN_ALLOWED_IPS", () => {
+  const SAFE = { ...REQUIRED, NODE_ENV: "development" };
+  const PRODUCTION = {
+    ...REQUIRED,
+    NODE_ENV: "production",
+    THROTTLE_KEY_SECRET: SECRET_32,
+    CPF_HASH_SECRET: SECRET_32,
+    APP_URL: "https://app.test",
+  };
+
+  function allowedIpsIssues(raw: Record<string, string | undefined>): string[] {
+    const result = envSchema.safeParse(raw);
+    if (result.success) return [];
+    return result.error.issues
+      .filter((issue) => issue.path.join(".") === "ADMIN_ALLOWED_IPS")
+      .map((issue) => issue.message);
+  }
+
+  it.each<[string, string | undefined, string[]]>([
+    ["absent", undefined, []],
+    ["empty", "", []],
+    ["only commas and spaces", " , ,, ", []],
+    ["one IPv4", "203.0.113.10", ["203.0.113.10"]],
+    [
+      "IPs and CIDRs with spaces",
+      " 127.0.0.1 , 10.0.0.0/8 , 2001:db8::/32 ",
+      ["127.0.0.1", "10.0.0.0/8", "2001:db8::/32"],
+    ],
+  ])("accepts %s", (_label, value, expected) => {
+    expect(validateEnv({ ...SAFE, ADMIN_ALLOWED_IPS: value }).ADMIN_ALLOWED_IPS).toEqual(expected);
+  });
+
+  it.each([
+    ["not an IP", "panel.example.com"],
+    ["a bad prefix", "10.0.0.0/33"],
+    ["an IPv6 prefix over 128", "2001:db8::/129"],
+    ["an empty address", "/24"],
+    ["an IPv4 /0 catch-all", "0.0.0.0/0"],
+    ["an IPv6 /0 catch-all", "::/0"],
+  ])("refuses %s, pointing to the item without echoing it", (_label, value) => {
+    const issues = allowedIpsIssues({ ...SAFE, ADMIN_ALLOWED_IPS: `127.0.0.1,${value}` });
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain("ADMIN_ALLOWED_IPS item 2");
+    expect(issues[0]).toContain("comma-separated list of IPs and CIDRs");
+    expect(issues.join()).not.toContain(value);
+  });
+
+  it.each(["0.0.0.0/0", "::/0"])("refuses the /0 catch-all in production too (%s)", (value) => {
+    const issues = allowedIpsIssues({ ...PRODUCTION, ADMIN_ALLOWED_IPS: value });
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain("ADMIN_ALLOWED_IPS item 1");
+  });
+
+  it.each([undefined, ""])("is required and non-empty in production (%s)", (value) => {
+    expect(allowedIpsIssues({ ...PRODUCTION, ADMIN_ALLOWED_IPS: value })).toEqual([
+      "required and non-empty in production (comma-separated IPs or CIDRs)",
+    ]);
+  });
+
+  it("accepts a non-empty list in production", () => {
+    const result = envSchema.safeParse({ ...PRODUCTION, ADMIN_ALLOWED_IPS: "203.0.113.0/24" });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.ADMIN_ALLOWED_IPS).toEqual(["203.0.113.0/24"]);
+  });
+});
+
 describe("MAIL_TRANSPORT", () => {
   it("is required, pointing to .env.example", () => {
     expect(() => validateEnv({ ...REQUIRED, MAIL_TRANSPORT: undefined })).toThrow(
@@ -279,6 +351,7 @@ describe("PIX_PROVIDER", () => {
       NODE_ENV: "production",
       THROTTLE_KEY_SECRET: SECRET_32,
       CPF_HASH_SECRET: SECRET_32,
+      ADMIN_ALLOWED_IPS: "203.0.113.10",
       APP_URL: "https://app.test",
     });
 
@@ -449,6 +522,7 @@ describe("readBootEnv", () => {
       DATABASE_URL,
       TRUST_PROXY: false,
       CORS_ORIGINS: ["http://localhost:8081"],
+      ADMIN_ALLOWED_IPS: [],
       APP_URL: "http://localhost:8081",
       MAIL_TRANSPORT: "console",
       PIX_PROVIDER: "fake",
@@ -468,6 +542,7 @@ describe("readBootEnv", () => {
           NODE_ENV: "production",
           THROTTLE_KEY_SECRET: SECRET_32,
           CPF_HASH_SECRET: SECRET_32,
+          ADMIN_ALLOWED_IPS: "203.0.113.10",
           APP_URL: "https://app.test",
         }),
       ).toThrow('terms version "draft" cannot run in production');

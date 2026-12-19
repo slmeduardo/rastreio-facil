@@ -43,19 +43,20 @@ sempre permitida, e testes podem importar tudo. Mudou aqui, mude lá.
 
 ### `apps/api/src`
 
-| Pasta       | Faz                                                                               | Pode importar                                |
-| ----------- | --------------------------------------------------------------------------------- | -------------------------------------------- |
-| `common/`   | Filtro de erros, pipe do Zod, erros do banco, tarefas periódicas, semáforo        | nada                                         |
-| `config/`   | Validação do ambiente                                                             | nada                                         |
-| `db/`       | Conexão, schema e testes das invariantes                                          | `config`                                     |
-| `mail/`     | Porta `Mailer`, transportes de dev e teste, link do app                           | `common`, `config`                           |
-| `payments/` | Pix, crédito, carteira e as portas `PixProvider` e `PayoutProvider`               | `common`, `config`, `db`, `mail`             |
-| `auth/`     | Contas, sessões, guarda global, links de e-mail, limite de tentativas             | `common`, `config`, `db`, `mail`, `payments` |
-| `health/`   | Rota de saúde                                                                     | `auth`, `db`                                 |
-| `places/`   | Busca de endereço, porta `Geocoder`                                               | `auth`, `common`, `config`                   |
-| `loads/`    | Estado da carga, rastreio, canhoto, encerramento, rotinas, porta `ReceiptStorage` | `auth`, `common`, `config`, `db`, `payments` |
-| `wallet/`   | Rotas da carteira e do saque                                                      | `auth`, `common`, `db`, `payments`           |
-| `test/`     | App de teste e fixtures                                                           | só testes a importam                         |
+| Pasta       | Faz                                                                                                         | Pode importar                                                           |
+| ----------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `common/`   | Filtro de erros, pipe do Zod, erros do banco, tarefas periódicas, semáforo                                  | nada                                                                    |
+| `config/`   | Validação do ambiente                                                                                       | nada                                                                    |
+| `db/`       | Conexão, schema e testes das invariantes                                                                    | `config`                                                                |
+| `mail/`     | Porta `Mailer`, transportes de dev e teste, link do app                                                     | `common`, `config`                                                      |
+| `payments/` | Pix, crédito, carteira e as portas `PixProvider` e `PayoutProvider`                                         | `common`, `config`, `db`, `mail`                                        |
+| `auth/`     | Contas, sessões, guarda global, links de e-mail, limite de tentativas                                       | `common`, `config`, `db`, `mail`, `payments`                            |
+| `admin/`    | Painel de suporte: login com código, sessões, IP, papéis, registro e rotas do painel ([admin.md](admin.md)) | `auth`, `common`, `config`, `db`, `mail`, `loads`, `payments`, `wallet` |
+| `health/`   | Rota de saúde                                                                                               | `auth`, `db`                                                            |
+| `places/`   | Busca de endereço, porta `Geocoder`                                                                         | `auth`, `common`, `config`                                              |
+| `loads/`    | Estado da carga, rastreio, canhoto, encerramento, rotinas, porta `ReceiptStorage`                           | `auth`, `common`, `config`, `db`, `payments`                            |
+| `wallet/`   | Rotas da carteira e do saque                                                                                | `auth`, `common`, `db`, `payments`                                      |
+| `test/`     | App de teste e fixtures                                                                                     | só testes a importam                                                    |
 
 O dinheiro nunca conhece a carga: `loads → payments`, nunca o contrário.
 
@@ -79,6 +80,7 @@ Uma feature não importa outra, com estas exceções:
 | Feature                                           | Pode importar              | Por quê                                                        |
 | ------------------------------------------------- | -------------------------- | -------------------------------------------------------------- |
 | todas, menos `legal`, `design-system` e `history` | `auth`                     | Conta e sessão atuais                                          |
+| `admin`                                           | —                          | Painel de suporte, com sessão própria fora do app              |
 | `auth`                                            | `legal`, `tracking`        | Versão dos termos no cadastro; limpeza da fila ao sair         |
 | `design-system`                                   | `auth`, `driver`, `wallet` | Galeria dev-only `/driver-gallery` com dados fictícios         |
 | `driver`                                          | `tracking`                 | As telas do motorista ligam o rastreio e enviam o canhoto      |

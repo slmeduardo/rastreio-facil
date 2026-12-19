@@ -22,6 +22,9 @@ const CORS_ORIGINS_WILDCARD =
   "must not contain *: the list is compared exactly, and a lone * would allow every site";
 const CORS_ORIGINS_NULL = "must not be null (the origin of file:// pages and sandboxed iframes)";
 const CORS_ORIGINS_PRODUCTION = "must use https:// in production";
+const ADMIN_ALLOWED_IPS_FORMAT = "must be a comma-separated list of IPs and CIDRs";
+const ADMIN_ALLOWED_IPS_REQUIRED =
+  "required and non-empty in production (comma-separated IPs or CIDRs)";
 const MAIL_TRANSPORT_REQUIRED = "required: use `console` on a local machine (see .env.example)";
 const MAIL_TRANSPORT_UNKNOWN = "must be console or memory (see .env.example)";
 const PIX_PROVIDER_REQUIRED = "required: use `fake` on a local machine (see .env.example)";
@@ -119,6 +122,43 @@ const trustProxySchema = z
     return items;
   });
 
+/** One ADMIN_ALLOWED_IPS item: an IP or an IP/prefix CIDR, never a `/0` catch-all. */
+function checkAllowedIpItem(item: string): boolean {
+  const slash = item.indexOf("/");
+  if (slash === -1) return isIP(item) !== 0;
+  const address = item.slice(0, slash);
+  const prefix = item.slice(slash + 1);
+  const family = isIP(address);
+  if (family === 0 || !/^\d{1,3}$/.test(prefix)) return false;
+  const bits = Number(prefix);
+  return bits >= 1 && bits <= (family === 4 ? 32 : 128);
+}
+
+/**
+ * IPs and CIDRs allowed to call the support panel (part 12), comma-separated. Empty (the default)
+ * is accepted outside production and means loopback only (`127.0.0.1` / `::1`); production requires
+ * a non-empty list. `/0` is always refused: it would allow every address. A value outside the list
+ * answers `404`. Messages point to the item by position, never echo it.
+ */
+const adminAllowedIpsSchema = z
+  .string()
+  .default("")
+  .transform((value, ctx): string[] => {
+    const items = value
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item !== "");
+    items.forEach((item, index) => {
+      if (!checkAllowedIpItem(item)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `ADMIN_ALLOWED_IPS item ${index + 1} ${ADMIN_ALLOWED_IPS_FORMAT}`,
+        });
+      }
+    });
+    return items;
+  });
+
 export type OriginCheck = "ok" | "wildcard" | "null" | "not_canonical" | "bad_scheme";
 
 /**
@@ -174,6 +214,8 @@ export const envSchema = z
     DATABASE_URL: z.url(),
     TRUST_PROXY: trustProxySchema,
     CORS_ORIGINS: corsOriginsSchema,
+    /** Support panel IP allowlist (part 12): IPs/CIDRs; empty outside production = loopback only. */
+    ADMIN_ALLOWED_IPS: adminAllowedIpsSchema,
     /**
      * HMAC key of the attempt counters (auth_throttles). Required in production; elsewhere a missing
      * value becomes a random secret per process (see throttle.service.ts).
@@ -263,6 +305,13 @@ export const envSchema = z
       (env.APP_URL === undefined || !env.APP_URL.startsWith("https://"))
     ) {
       ctx.addIssue({ code: "custom", path: ["APP_URL"], message: APP_URL_PRODUCTION });
+    }
+    if (env.NODE_ENV === "production" && env.ADMIN_ALLOWED_IPS.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ADMIN_ALLOWED_IPS"],
+        message: ADMIN_ALLOWED_IPS_REQUIRED,
+      });
     }
     if (env.NODE_ENV === "production") {
       env.CORS_ORIGINS.forEach((origin, index) => {

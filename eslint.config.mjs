@@ -24,6 +24,7 @@ const API_IMPORTS = {
   mail: ["common", "config"],
   payments: ["common", "config", "db", "mail"],
   auth: ["common", "config", "db", "mail", "payments"],
+  admin: ["auth", "common", "config", "db", "mail", "loads", "payments", "wallet"],
   health: ["auth", "db"],
   places: ["auth", "common", "config"],
   loads: ["auth", "common", "config", "db", "payments"],
@@ -42,6 +43,7 @@ const MOBILE_IMPORTS = {
   // Every feature may use these folders; another feature only when listed below.
   "features/*": ["api", "components", "config", "hooks", "links", "navigation", "theme"],
   "features/account": ["features/auth"],
+  "features/admin": [],
   "features/auth": ["features/legal", "features/tracking"],
   "features/credits": ["features/load"],
   // dev-only gallery

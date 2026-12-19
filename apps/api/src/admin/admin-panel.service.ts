@@ -1,0 +1,798 @@
+import { createHash } from "node:crypto";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  type AdminBanResponse,
+  type AdminCashReconciliationsResponse,
+  type AdminFraudFlag,
+  type AdminFraudFlagKind,
+  type AdminFraudFlagsResponse,
+  type AdminLoadDetailResponse,
+  type AdminLoadPointsResponse,
+  type AdminPasswordResetResponse,
+  type AdminReceiptResponse,
+  type AdminRevealField,
+  type AdminRevealResponse,
+  type AdminUserDetailResponse,
+  type AdminUserSearchResponse,
+  distanceMeters,
+  emailSchema,
+} from "@rastreio/shared";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  getTableColumns,
+  inArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { z } from "zod";
+import { BanService } from "../auth/ban.service.js";
+import { PasswordResetService } from "../auth/password-reset.service.js";
+import { ThrottleService } from "../auth/throttle.service.js";
+import { DatabaseService } from "../db/database.service.js";
+import {
+  cashReconciliations,
+  deliveryReceipts,
+  driverPayoutProfiles,
+  fraudFlags,
+  loadAddressEdits,
+  loadCodes,
+  loads,
+  routeSummaries,
+  trackingPoints,
+  users,
+  withdrawals,
+} from "../db/schema.js";
+import { coveragePercent } from "../loads/coverage.js";
+import { loadTimeline } from "../loads/load-timeline.js";
+import { LoadsService } from "../loads/loads.service.js";
+import { ShipperCreditService } from "../payments/shipper-credit.service.js";
+import { WalletService } from "../wallet/wallet.service.js";
+import { AdminActionsService } from "./admin-actions.service.js";
+import { maskAdminCpf, maskAdminEmail, maskAdminPixKey } from "./admin-masking.js";
+
+const LIST_LIMIT = 100;
+const USER_SEARCH_LIMIT = 20;
+const LOADS_PER_USER_LIMIT = 100;
+
+function notFound(): NotFoundException {
+  const body = { code: "not_found" } as const;
+  return new NotFoundException(body);
+}
+
+function conflict(code: "already_banned" | "account_unavailable"): ConflictException {
+  return new ConflictException({ code });
+}
+
+type FraudFlagRow = typeof fraudFlags.$inferSelect;
+
+/**
+ * Reads and sensitive actions of the support panel (part 12; AC-12.5 to AC-12.7). Personal data
+ * (emails, CPF, Pix key) leaves masked unless `reveal` is called with a reason; every sensitive
+ * action goes to the append-only `admin_actions` log, with a mandatory reason for mutating or
+ * revealing actions. Never log the clear values, photos or coordinates.
+ */
+@Injectable()
+export class AdminPanelService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly actions: AdminActionsService,
+    private readonly loadsService: LoadsService,
+    private readonly wallet: WalletService,
+    private readonly shipperCredit: ShipperCreditService,
+    private readonly bans: BanService,
+    private readonly passwordReset: PasswordResetService,
+    private readonly throttle: ThrottleService,
+  ) {}
+
+  /**
+   * Search by exact email (case-insensitive) or user id (uuid) only: no prefix matching, so the
+   * panel cannot be used to reconstruct an address. At most 20 accounts (one in practice), newest
+   * first, email always masked. Every search is logged as `search_users` with target `"email"` or
+   * `"id"`, never the clear e-mail, and only a sha256 of the normalized query in `after`.
+   */
+  async searchUsers(adminId: string, ip: string, query: string): Promise<AdminUserSearchResponse> {
+    const trimmed = query.trim();
+    const db = this.database.db;
+    const uuid = z.uuid().safeParse(trimmed);
+    let targetId: "id" | "email";
+    let normalized: string;
+    let filter: SQL | undefined;
+    if (uuid.success) {
+      targetId = "id";
+      normalized = trimmed.toLowerCase();
+      filter = eq(users.id, normalized);
+    } else {
+      targetId = "email";
+      const email = emailSchema.safeParse(trimmed);
+      normalized = email.success ? email.data : trimmed.toLowerCase();
+      filter = email.success ? eq(users.email, email.data) : undefined;
+    }
+    const rows =
+      filter === undefined
+        ? []
+        : await db
+            .select({
+              id: users.id,
+              role: users.role,
+              name: users.name,
+              email: users.email,
+              createdAt: users.createdAt,
+              deletedAt: users.deletedAt,
+              bannedAt: users.bannedAt,
+            })
+            .from(users)
+            .where(filter)
+            .orderBy(desc(users.createdAt), desc(users.id))
+            .limit(USER_SEARCH_LIMIT);
+    await this.actions.record(db, {
+      adminId,
+      ip,
+      action: "search_users",
+      targetType: "query",
+      targetId,
+      reason: null,
+      before: null,
+      after: { querySha256: createHash("sha256").update(normalized).digest("hex") },
+    });
+    return {
+      users: rows.map((row) => ({
+        id: row.id,
+        role: row.role,
+        name: row.name,
+        email: maskAdminEmail(row.email),
+        createdAt: row.createdAt.toISOString(),
+        deletedAt: row.deletedAt?.toISOString() ?? null,
+        bannedAt: row.bannedAt?.toISOString() ?? null,
+      })),
+    };
+  }
+
+  /** One masked account with its loads, money, payout data (masked) and fraud flags; logs view_user. */
+  async userDetail(adminId: string, ip: string, userId: string): Promise<AdminUserDetailResponse> {
+    const db = this.database.db;
+    const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) throw notFound();
+
+    const [profile, loadRows, flagRows] = await Promise.all([
+      db
+        .select()
+        .from(driverPayoutProfiles)
+        .where(eq(driverPayoutProfiles.driverId, userId))
+        .then((rows) => rows[0]),
+      db
+        .select({
+          id: loads.id,
+          name: loads.name,
+          status: loads.status,
+          outcome: loads.outcome,
+          createdAt: loads.createdAt,
+          closedAt: loads.closedAt,
+          pickupAddress: loads.pickupAddress,
+          pickupLat: loads.pickupLat,
+          pickupLng: loads.pickupLng,
+          dropoffAddress: loads.dropoffAddress,
+          dropoffLat: loads.dropoffLat,
+          dropoffLng: loads.dropoffLng,
+        })
+        .from(loads)
+        .where(
+          or(
+            eq(loads.shipperId, userId),
+            eq(loads.driverId, userId),
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(loadCodes)
+                .where(and(eq(loadCodes.loadId, loads.id), eq(loadCodes.usedBy, userId))),
+            ),
+          ),
+        )
+        .orderBy(desc(loads.createdAt), desc(loads.id))
+        .limit(LOADS_PER_USER_LIMIT),
+      db
+        .select()
+        .from(fraudFlags)
+        .where(or(eq(fraudFlags.userId, userId), eq(fraudFlags.otherUserId, userId)))
+        .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
+        .limit(LIST_LIMIT),
+    ]);
+
+    const payout =
+      profile === undefined
+        ? null
+        : {
+            cpf: maskAdminCpf(profile.cpf),
+            pixKeyType: profile.pixKeyType,
+            pixKey:
+              profile.pixKey !== null && profile.pixKeyType !== null
+                ? maskAdminPixKey(profile.pixKeyType, profile.pixKey)
+                : null,
+          };
+
+    let wallet: AdminUserDetailResponse["wallet"] = null;
+    if (user.role === "driver") {
+      const [summary, withdrawalRows] = await Promise.all([
+        this.wallet.read(userId),
+        db
+          .select({
+            id: withdrawals.id,
+            amountCents: withdrawals.amountCents,
+            feeCents: withdrawals.feeCents,
+            status: withdrawals.status,
+            createdAt: withdrawals.createdAt,
+            settledAt: withdrawals.settledAt,
+          })
+          .from(withdrawals)
+          .where(eq(withdrawals.driverId, userId))
+          .orderBy(desc(withdrawals.createdAt), desc(withdrawals.id))
+          .limit(LIST_LIMIT),
+      ]);
+      wallet = {
+        availableCents: summary.availableCents,
+        pendingCents: summary.pendingCents,
+        expectedCents: summary.expectedCents,
+        emailVerified: summary.emailVerified,
+        blockedUntil: summary.blockedUntil,
+        feeCents: summary.feeCents,
+        entries: summary.history,
+        withdrawals: withdrawalRows.map((row) => ({
+          id: row.id,
+          amountCents: row.amountCents,
+          feeCents: row.feeCents,
+          status: row.status,
+          createdAt: row.createdAt.toISOString(),
+          settledAt: row.settledAt?.toISOString() ?? null,
+        })),
+      };
+    }
+    const credit = user.role === "shipper" ? await this.shipperCredit.credits(userId) : null;
+
+    const result: AdminUserDetailResponse = {
+      user: {
+        id: user.id,
+        role: user.role,
+        name: user.name,
+        email: maskAdminEmail(user.email),
+        createdAt: user.createdAt.toISOString(),
+        deletedAt: user.deletedAt?.toISOString() ?? null,
+        bannedAt: user.bannedAt?.toISOString() ?? null,
+        banReason: user.banReason,
+      },
+      payout,
+      loads: loadRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        outcome: row.outcome,
+        createdAt: row.createdAt.toISOString(),
+        closedAt: row.closedAt?.toISOString() ?? null,
+        pickup: { address: row.pickupAddress, lat: row.pickupLat, lng: row.pickupLng },
+        dropoff: { address: row.dropoffAddress, lat: row.dropoffLat, lng: row.dropoffLng },
+      })),
+      wallet,
+      credit,
+      fraudFlags: await this.withMaskedEmails(flagRows),
+    };
+
+    await this.actions.record(db, {
+      adminId,
+      ip,
+      action: "view_user",
+      targetType: "user",
+      targetId: userId,
+      reason: null,
+      before: null,
+      after: null,
+    });
+    return result;
+  }
+
+  /** One load with timeline, coverage numbers, receipt metadata, edits and flags; logs view_load. */
+  async loadDetail(adminId: string, ip: string, loadId: string): Promise<AdminLoadDetailResponse> {
+    const db = this.database.db;
+    const [row] = await db
+      .select({
+        ...getTableColumns(loads),
+        now: sql<number>`(extract(epoch from now()) * 1000)::float8`,
+      })
+      .from(loads)
+      .where(eq(loads.id, loadId))
+      .limit(1);
+    if (!row) throw notFound();
+
+    const [shipperAccount, driverAccount, codes, editRows, receipt, points, summary, flagRows] =
+      await Promise.all([
+        db
+          .select({ id: users.id, email: users.email })
+          .from(users)
+          .where(eq(users.id, row.shipperId))
+          .then((accounts) => accounts[0]),
+        row.driverId === null
+          ? Promise.resolve(undefined)
+          : db
+              .select({ id: users.id, email: users.email })
+              .from(users)
+              .where(eq(users.id, row.driverId))
+              .then((accounts) => accounts[0]),
+        db
+          .select({
+            createdAt: loadCodes.createdAt,
+            usedAt: loadCodes.usedAt,
+            revokedAt: loadCodes.revokedAt,
+          })
+          .from(loadCodes)
+          .where(eq(loadCodes.loadId, loadId))
+          .orderBy(asc(loadCodes.createdAt), asc(loadCodes.id)),
+        db
+          .select()
+          .from(loadAddressEdits)
+          .where(eq(loadAddressEdits.loadId, loadId))
+          .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id)),
+        db
+          .select()
+          .from(deliveryReceipts)
+          .where(eq(deliveryReceipts.loadId, loadId))
+          .then((rows) => rows[0]),
+        db
+          .select({
+            recordedAt: trackingPoints.recordedAt,
+            lat: trackingPoints.lat,
+            lng: trackingPoints.lng,
+            accuracyMeters: trackingPoints.accuracyMeters,
+            isMocked: trackingPoints.isMocked,
+          })
+          .from(trackingPoints)
+          .where(eq(trackingPoints.loadId, loadId))
+          .orderBy(asc(trackingPoints.recordedAt)),
+        db
+          .select()
+          .from(routeSummaries)
+          .where(eq(routeSummaries.loadId, loadId))
+          .then((rows) => rows[0]),
+        db
+          .select()
+          .from(fraudFlags)
+          .where(eq(fraudFlags.loadId, loadId))
+          .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
+          .limit(LIST_LIMIT),
+      ]);
+
+    if (!shipperAccount) throw new Error("shipper account missing");
+    const timeline = loadTimeline({
+      load: {
+        createdAt: row.createdAt,
+        paidAt: row.paidAt,
+        trackingStartedAt: row.trackingStartedAt,
+        shipperClosedAt: row.shipperClosedAt,
+        closedAt: row.closedAt,
+      },
+      codes,
+      addressEdits: editRows.map(({ createdAt }) => ({ createdAt })),
+      receiptTakenAt: receipt?.takenAt ?? null,
+    });
+
+    let coveragePointCount = 0;
+    let coverageMockedCount = 0;
+    let firstRecordedAt: string | null = null;
+    let lastRecordedAt: string | null = null;
+    let distance: number | null = null;
+    let source: "points" | "summary" | null = null;
+    if (points.length > 0) {
+      source = "points";
+      coveragePointCount = points.length;
+      coverageMockedCount = points.filter((point) => point.isMocked).length;
+      firstRecordedAt = points[0]?.recordedAt.toISOString() ?? null;
+      lastRecordedAt = points.at(-1)?.recordedAt.toISOString() ?? null;
+      let meters = 0;
+      for (let index = 1; index < points.length; index++) {
+        const before = points[index - 1];
+        const after = points[index];
+        if (before && after) meters += distanceMeters(before, after);
+      }
+      distance = Math.round(meters);
+    } else if (summary) {
+      source = "summary";
+      coveragePointCount = summary.pointCount;
+      coverageMockedCount = summary.mockedCount;
+      firstRecordedAt = summary.firstRecordedAt.toISOString();
+      lastRecordedAt = summary.lastRecordedAt.toISOString();
+      distance = summary.distanceMeters;
+    }
+    let coverage: number | null = row.coveragePercent;
+    if (row.status === "tracking" && row.trackingStartedAt) {
+      coverage = coveragePercent({
+        startedAt: row.trackingStartedAt.getTime(),
+        endedAt: Math.trunc(row.now),
+        points: points.map((point) => ({
+          at: point.recordedAt.getTime(),
+          lat: point.lat,
+          lng: point.lng,
+        })),
+        endPosition: null,
+      });
+    }
+
+    const result: AdminLoadDetailResponse = {
+      load: {
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        outcome: row.outcome,
+        createdAt: row.createdAt.toISOString(),
+        paidAt: row.paidAt?.toISOString() ?? null,
+        trackingStartedAt: row.trackingStartedAt?.toISOString() ?? null,
+        closedAt: row.closedAt?.toISOString() ?? null,
+        closedBy: row.closedBy,
+        priceCents: row.priceCents,
+        driverRewardCents: row.driverRewardCents,
+        platformShareCents: row.platformShareCents,
+        creditAppliedCents: row.creditAppliedCents,
+        pickup: { address: row.pickupAddress, lat: row.pickupLat, lng: row.pickupLng },
+        dropoff: { address: row.dropoffAddress, lat: row.dropoffLat, lng: row.dropoffLng },
+      },
+      shipper: { id: shipperAccount.id, email: maskAdminEmail(shipperAccount.email) },
+      driver:
+        row.driverId === null || driverAccount === undefined
+          ? null
+          : { id: driverAccount.id, email: maskAdminEmail(driverAccount.email) },
+      timeline,
+      coverage: {
+        coveragePercent: coverage,
+        pointCount: coveragePointCount,
+        mockedCount: coverageMockedCount,
+        firstRecordedAt,
+        lastRecordedAt,
+        distanceMeters: distance,
+        source,
+      },
+      addressEdits: editRows.map((edit) => ({
+        field: edit.field,
+        from: { address: edit.fromAddress, lat: edit.fromLat, lng: edit.fromLng },
+        to: { address: edit.toAddress, lat: edit.toLat, lng: edit.toLng },
+        at: edit.createdAt.toISOString(),
+      })),
+      receipt: receipt
+        ? {
+            takenAt: receipt.takenAt.toISOString(),
+            isMocked: receipt.isMocked,
+            sizeBytes: receipt.sizeBytes,
+            photoDeletedAt: receipt.photoDeletedAt?.toISOString() ?? null,
+            createdAt: receipt.createdAt.toISOString(),
+          }
+        : null,
+      fraudFlags: await this.withMaskedEmails(flagRows),
+    };
+
+    await this.actions.record(db, {
+      adminId,
+      ip,
+      action: "view_load",
+      targetType: "load",
+      targetId: loadId,
+      reason: null,
+      before: null,
+      after: null,
+    });
+    return result;
+  }
+
+  /**
+   * Raw tracking points, or the route summary once they were purged; logs view_points with reason.
+   * Throttled per admin (60/hour).
+   */
+  async viewPoints(
+    adminId: string,
+    adminEmail: string,
+    ip: string,
+    loadId: string,
+    reason: string | null | undefined,
+  ): Promise<AdminLoadPointsResponse> {
+    const trimmed = this.actions.requireReason(reason);
+    await this.throttle.hit("admin_view_points_email", { email: adminEmail, ip });
+    const db = this.database.db;
+    const [load] = await db
+      .select({ id: loads.id })
+      .from(loads)
+      .where(eq(loads.id, loadId))
+      .limit(1);
+    if (!load) throw notFound();
+
+    const points = await db
+      .select({
+        recordedAt: trackingPoints.recordedAt,
+        lat: trackingPoints.lat,
+        lng: trackingPoints.lng,
+        accuracyMeters: trackingPoints.accuracyMeters,
+        isMocked: trackingPoints.isMocked,
+      })
+      .from(trackingPoints)
+      .where(eq(trackingPoints.loadId, loadId))
+      .orderBy(asc(trackingPoints.recordedAt));
+    const summary =
+      points.length > 0
+        ? undefined
+        : await db
+            .select()
+            .from(routeSummaries)
+            .where(eq(routeSummaries.loadId, loadId))
+            .then((rows) => rows[0]);
+
+    const source = points.length > 0 ? "points" : summary ? "summary" : "none";
+    await this.actions.recordMutation(db, {
+      adminId,
+      ip,
+      action: "view_points",
+      targetType: "load",
+      targetId: loadId,
+      reason: trimmed,
+      before: null,
+      after: { source },
+    });
+    return {
+      points: points.map((point) => ({
+        recordedAt: point.recordedAt.toISOString(),
+        lat: point.lat,
+        lng: point.lng,
+        accuracyMeters: point.accuracyMeters,
+        isMocked: point.isMocked,
+      })),
+      summary: summary
+        ? {
+            pointCount: summary.pointCount,
+            mockedCount: summary.mockedCount,
+            firstRecordedAt: summary.firstRecordedAt.toISOString(),
+            lastRecordedAt: summary.lastRecordedAt.toISOString(),
+            distanceMeters: summary.distanceMeters,
+            path: summary.path,
+            createdAt: summary.createdAt.toISOString(),
+          }
+        : null,
+    };
+  }
+
+  /**
+   * The receipt photo and its exact position like the support route; logs view_receipt with
+   * reason, never the photo or coordinates. Throttled per admin (60/hour).
+   */
+  async viewReceipt(
+    adminId: string,
+    adminEmail: string,
+    ip: string,
+    loadId: string,
+    reason: string | null | undefined,
+  ): Promise<AdminReceiptResponse> {
+    const trimmed = this.actions.requireReason(reason);
+    await this.throttle.hit("admin_view_receipt_email", { email: adminEmail, ip });
+    const receipt = await this.loadsService.receiptForSupport(loadId);
+    await this.actions.recordMutation(this.database.db, {
+      adminId,
+      ip,
+      action: "view_receipt",
+      targetType: "load",
+      targetId: loadId,
+      reason: trimmed,
+      before: null,
+      after: { takenAt: receipt.takenAt },
+    });
+    return receipt;
+  }
+
+  /**
+   * Returns the clear value of one masked field, logged as `reveal_<field>` without the value.
+   * Throttled per admin (30/hour); deleted accounts have no data to reveal.
+   */
+  async reveal(
+    adminId: string,
+    adminEmail: string,
+    ip: string,
+    userId: string,
+    field: AdminRevealField,
+    reason: string | null | undefined,
+  ): Promise<AdminRevealResponse> {
+    const trimmed = this.actions.requireReason(reason);
+    await this.throttle.hit("admin_reveal_email", { email: adminEmail, ip });
+    const db = this.database.db;
+    const [user] = await db
+      .select({ id: users.id, email: users.email, deletedAt: users.deletedAt })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!user) throw notFound();
+
+    let value: string;
+    if (field === "email") {
+      value = user.email;
+    } else {
+      const [profile] = await db
+        .select({
+          cpf: driverPayoutProfiles.cpf,
+          pixKeyType: driverPayoutProfiles.pixKeyType,
+          pixKey: driverPayoutProfiles.pixKey,
+        })
+        .from(driverPayoutProfiles)
+        .where(eq(driverPayoutProfiles.driverId, userId))
+        .limit(1);
+      if (!profile) throw notFound();
+      if (field === "cpf") {
+        value = profile.cpf;
+      } else {
+        if (profile.pixKey === null || profile.pixKeyType === null) throw notFound();
+        value = profile.pixKey;
+      }
+    }
+
+    await this.actions.recordMutation(db, {
+      adminId,
+      ip,
+      action: `reveal_${field}`,
+      targetType: "user",
+      targetId: userId,
+      reason: trimmed,
+      before: null,
+      after: { field },
+    });
+    return { field, value };
+  }
+
+  /**
+   * Bans an account with a reason (superadmin only at the route) and records `ban_user` in the
+   * same transaction. The row is locked with `FOR UPDATE`; a concurrent ban waits, sees it already
+   * banned and gets `409 already_banned` without an extra record.
+   */
+  async ban(
+    adminId: string,
+    ip: string,
+    userId: string,
+    reason: string | null | undefined,
+  ): Promise<AdminBanResponse> {
+    const trimmed = this.actions.requireReason(reason);
+    const db = this.database.db;
+    return db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: users.id, bannedAt: users.bannedAt, deletedAt: users.deletedAt })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for("update");
+      if (!user) throw notFound();
+      if (user.bannedAt !== null) throw conflict("already_banned");
+      if (user.deletedAt !== null) throw conflict("account_unavailable");
+
+      const changed = await this.bans.banInTx(tx, userId, trimmed);
+      if (!changed) throw conflict("already_banned");
+      const [updated] = await tx
+        .select({ bannedAt: users.bannedAt, banReason: users.banReason })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (!updated?.bannedAt || updated.banReason === null) {
+        throw new Error("ban did not persist");
+      }
+      const bannedAt = updated.bannedAt.toISOString();
+      await this.actions.recordMutation(tx, {
+        adminId,
+        ip,
+        action: "ban_user",
+        targetType: "user",
+        targetId: userId,
+        reason: trimmed,
+        before: { bannedAt: null },
+        after: { bannedAt, banReason: updated.banReason },
+      });
+      return { bannedAt, banReason: updated.banReason };
+    });
+  }
+
+  /**
+   * Sends the standard password reset link through the normal request path (per-email and IP
+   * throttles included). The `send_password_reset` intent is recorded BEFORE the send; a throttled
+   * or failed request keeps that record and the error goes back to the caller, without an extra
+   * row (the record explains who asked and why). Deleted or banned accounts are unavailable.
+   */
+  async sendPasswordReset(
+    adminId: string,
+    ip: string,
+    userId: string,
+    reason: string | null | undefined,
+  ): Promise<AdminPasswordResetResponse> {
+    const trimmed = this.actions.requireReason(reason);
+    const db = this.database.db;
+    const [user] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        deletedAt: users.deletedAt,
+        bannedAt: users.bannedAt,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!user) throw notFound();
+    if (user.deletedAt !== null || user.bannedAt !== null) {
+      throw conflict("account_unavailable");
+    }
+
+    await this.actions.recordMutation(db, {
+      adminId,
+      ip,
+      action: "send_password_reset",
+      targetType: "user",
+      targetId: userId,
+      reason: trimmed,
+      before: null,
+      after: null,
+    });
+    await this.passwordReset.request({ email: user.email }, ip);
+    return { sent: true };
+  }
+
+  /** Latest 100 fraud flags, newest first; optional kind filter; user emails masked. */
+  async listFraudFlags(kind?: AdminFraudFlagKind): Promise<AdminFraudFlagsResponse> {
+    const rows = await this.database.db
+      .select()
+      .from(fraudFlags)
+      .where(kind === undefined ? undefined : eq(fraudFlags.kind, kind))
+      .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
+      .limit(LIST_LIMIT);
+    return { flags: await this.withMaskedEmails(rows) };
+  }
+
+  /** Latest 100 cash reconciliations, newest first. */
+  async listCashReconciliations(): Promise<AdminCashReconciliationsResponse> {
+    const rows = await this.database.db
+      .select()
+      .from(cashReconciliations)
+      .orderBy(desc(cashReconciliations.ranAt), desc(cashReconciliations.id))
+      .limit(LIST_LIMIT);
+    return {
+      reconciliations: rows.map((row) => ({
+        id: row.id,
+        ranAt: row.ranAt.toISOString(),
+        providerBalanceCents: row.providerBalanceCents,
+        shipperCreditsCents: row.shipperCreditsCents,
+        activeRewardsCents: row.activeRewardsCents,
+        pendingCreditCents: row.pendingCreditCents,
+        driverBalancesCents: row.driverBalancesCents,
+        withdrawalsInFlightCents: row.withdrawalsInFlightCents,
+        reserveFundCents: row.reserveFundCents,
+        creditMismatches: row.creditMismatches,
+        shortfallCents: row.shortfallCents,
+        ok: row.ok,
+      })),
+    };
+  }
+
+  /** Maps fraud flags to the shared contract with the related account emails masked. */
+  private async withMaskedEmails(rows: readonly FraudFlagRow[]): Promise<AdminFraudFlag[]> {
+    const ids = new Set<string>();
+    for (const row of rows) {
+      if (row.userId !== null) ids.add(row.userId);
+      if (row.otherUserId !== null) ids.add(row.otherUserId);
+    }
+    const accounts =
+      ids.size === 0
+        ? []
+        : await this.database.db
+            .select({ id: users.id, email: users.email })
+            .from(users)
+            .where(inArray(users.id, [...ids]));
+    const emails = new Map(accounts.map((account) => [account.id, account.email]));
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      dedupeKey: row.dedupeKey,
+      loadId: row.loadId,
+      userId: row.userId,
+      userEmail: row.userId === null ? null : maskAdminEmail(emails.get(row.userId) ?? ""),
+      otherUserId: row.otherUserId,
+      otherUserEmail:
+        row.otherUserId === null ? null : maskAdminEmail(emails.get(row.otherUserId) ?? ""),
+      details: row.details,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+}

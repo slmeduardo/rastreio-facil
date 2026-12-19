@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { AdminModule } from "./admin/admin.module.js";
 import { AuthModule } from "./auth/auth.module.js";
 import { SessionGuard } from "./auth/session.guard.js";
 import { SafeExceptionFilter } from "./common/safe-exception.filter.js";
@@ -22,6 +23,7 @@ import { WalletModule } from "./wallet/wallet.module.js";
     DatabaseModule,
     HealthModule,
     AuthModule,
+    AdminModule,
     PaymentsModule,
     LoadsModule,
     PlacesModule,

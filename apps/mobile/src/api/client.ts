@@ -42,6 +42,8 @@ type RequestBase = {
   body?: unknown;
   /** `true` sends the current token; `{ token }` sends that token (logout of a cleared session). */
   auth: boolean | { token: string };
+  /** Support panel session token, sent in `x-admin-session` instead of `Authorization`. */
+  adminToken?: string;
   /** `"end"` (default): a `401 unauthorized` ends the session that sent it. `"return"`: only returns it. */
   sessionExpiry?: "end" | "return";
   /**
@@ -68,6 +70,8 @@ export type ApiClientOptions = {
   getToken: () => string | null;
   /** Receives the token the failed request carried; the caller decides if it is still current. */
   onSessionExpired: (sentToken: string) => void;
+  /** Receives the admin token of a failed support panel request; the caller decides. */
+  onAdminSessionExpired?: (sentToken: string) => void;
   timeoutMs?: number;
   now?: () => number;
 };
@@ -77,7 +81,14 @@ export type ApiClientOptions = {
  * and never logs (no body, token or email in logs: rules 2.6 and 13).
  */
 export function createApiClient(options: ApiClientOptions): ApiClient {
-  const { baseUrl, fetch, getToken, onSessionExpired, timeoutMs = 15_000 } = options;
+  const {
+    baseUrl,
+    fetch,
+    getToken,
+    onSessionExpired,
+    onAdminSessionExpired,
+    timeoutMs = 15_000,
+  } = options;
   const now = options.now ?? Date.now;
 
   async function request(
@@ -87,6 +98,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return { ok: false, error: { kind: "network" } };
     }
     const sentToken = typeof req.auth === "object" ? req.auth.token : req.auth ? getToken() : null;
+    const sentAdminToken = req.adminToken ?? null;
     const controller = new AbortController();
     const headers: Record<string, string> = {};
     const init: FetchInit = {
@@ -100,7 +112,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(req.body);
     }
-    if (sentToken !== null) {
+    if (sentAdminToken !== null) {
+      headers["x-admin-session"] = sentAdminToken;
+    } else if (sentToken !== null) {
       headers.Authorization = `Bearer ${sentToken}`;
     }
 
@@ -139,13 +153,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return { ok: false, error: { kind: "unexpected", status } };
     }
     const error = parsedError.data;
-    if (
-      status === 401 &&
-      error.code === "unauthorized" &&
-      sentToken !== null &&
-      (req.sessionExpiry ?? "end") === "end"
-    ) {
-      onSessionExpired(sentToken);
+    if (status === 401 && error.code === "unauthorized") {
+      if (sentAdminToken !== null) {
+        onAdminSessionExpired?.(sentAdminToken);
+      } else if (sentToken !== null && (req.sessionExpiry ?? "end") === "end") {
+        onSessionExpired(sentToken);
+      }
     }
     const retryAfterSeconds = parseRetryAfter(response.headers.get("Retry-After"), now());
     return { ok: false, error: { kind: "api", status, error, retryAfterSeconds } };
