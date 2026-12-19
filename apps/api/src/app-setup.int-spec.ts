@@ -107,6 +107,7 @@ describe("CORS with CORS_ORIGINS listed", () => {
     expectApiError(res, 401, "unauthorized");
     expect(res.headers["access-control-allow-origin"]).toBe(ALLOWED_ORIGIN);
     expect(headerText(res.headers["access-control-expose-headers"])).toContain("Retry-After");
+    expect(headerText(res.headers["access-control-expose-headers"])).toContain("x-server-time");
   });
 
   // Eleven logins, each paying for a password hash check: 5 s was too tight on CI runners.
@@ -315,5 +316,39 @@ describe("security headers on every response (AC-16.3)", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.headers["strict-transport-security"]).toBeUndefined();
+  });
+});
+
+describe("x-server-time on every response (AC-21.1)", () => {
+  it.each([
+    ["a 200", "/health", 200],
+    ["a 401", "/auth/me", 401],
+    ["a 404", "/no-such-route", 404],
+    ["a router 400 (malformed URL)", "/%E0%A4%A", 400],
+  ])("writes the server time in milliseconds on %s (AC-21.1)", async (_label, url, status) => {
+    const before = Date.now();
+    const res = await testApp.app.inject({ method: "GET", url });
+    const after = Date.now();
+
+    expect(res.statusCode).toBe(status);
+    const serverTime = Number(res.headers["x-server-time"]);
+    expect(Number.isSafeInteger(serverTime)).toBe(true);
+    expect(serverTime).toBeGreaterThanOrEqual(before);
+    expect(serverTime).toBeLessThanOrEqual(after);
+  });
+
+  it("writes the server time on a router 414 too (AC-21.1)", async () => {
+    const before = Date.now();
+    const res = await testApp.app.inject({
+      method: "GET",
+      url: `/loads/${"a".repeat(200)}`,
+    });
+    const after = Date.now();
+
+    expect(res.statusCode).toBe(414);
+    expect(res.json()).toEqual({ code: "bad_request" });
+    const serverTime = Number(res.headers["x-server-time"]);
+    expect(serverTime).toBeGreaterThanOrEqual(before);
+    expect(serverTime).toBeLessThanOrEqual(after);
   });
 });
