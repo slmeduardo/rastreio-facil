@@ -343,6 +343,26 @@ describe("Pix expiry asks the provider first", () => {
       fake().failGetCharge(0);
     }
   });
+
+  it("expires a Pix paid after the deadline and records it as late for support (AC-20.1)", async () => {
+    const { load, charge } = await newCharge();
+    // Paid 5 minutes ago, after the deadline moved to 10 minutes ago; no notice delivered.
+    fake().pay(charge.providerChargeId, new Date(Date.now() - 5 * 60_000));
+    await moveChargeDeadline(charge.id, 10);
+    const warn = vi.spyOn(Logger.prototype, "warn");
+
+    try {
+      await runExpiry();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`Pix for support: txid=${pixTxid(charge.id)} late`),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+
+    expect(await statusOf(load.id)).toEqual({ load: "payment_expired", charge: "expired" });
+    expect(await dispositionsOf(charge.id)).toEqual(["late"]);
+  });
 });
 
 describe("POST /dev/pix/loads/:id/pay", () => {

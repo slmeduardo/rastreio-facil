@@ -229,22 +229,32 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
       }
       return;
     }
-    if (
-      state?.status === "paid" &&
-      state.paidAt !== null &&
-      state.paidAt.getTime() <= charge.expiresAt.getTime()
-    ) {
-      await this.applyProviderPayment(charge.id, state);
+    if (state?.status === "paid") {
+      const inTime = state.paidAt !== null && state.paidAt.getTime() <= charge.expiresAt.getTime();
+      await this.applyProviderPayment(charge.id, state, inTime);
       return;
     }
     await this.expireCharge(charge.id);
   }
 
-  /** Applies a provider-confirmed payment under the charge lock, as the webhook does. */
-  private async applyProviderPayment(chargeId: string, state: PixChargeState): Promise<void> {
+  /**
+   * Applies a provider-confirmed payment under the charge lock, as the webhook does. A payment
+   * after the deadline expires the charge first, so it is recorded as late for support without
+   * waiting for the webhook.
+   */
+  private async applyProviderPayment(
+    chargeId: string,
+    state: PixChargeState,
+    inTime: boolean,
+  ): Promise<void> {
     const forSupport = await this.database.db.transaction(async (tx) => {
-      const charge = await this.charges.lock(tx, chargeId);
+      let charge = await this.charges.lock(tx, chargeId);
       if (charge.status !== "pending") return [];
+      if (!inTime) {
+        const loadId = await this.charges.expire(tx, chargeId);
+        if (loadId) await this.expireLoad(tx, loadId);
+        charge = await this.charges.lock(tx, chargeId);
+      }
       const lines = await this.receive(tx, charge, state);
       lines.push(...(await this.recordReversals(tx, charge, state.reversals)));
       // An amount mismatch records the payment for support but does not pay the load.
