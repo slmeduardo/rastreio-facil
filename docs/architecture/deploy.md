@@ -339,23 +339,60 @@ no navegador (console sem violação de CSP) e confira `Referrer-Policy` com um 
   banco, restaure o backup do provedor e **reaplique as exclusões de conta posteriores ao ponto
   restaurado antes de abrir a API ao público**; para mudanças de schema, prefira uma migration
   corretiva nova. O dono precisa guardar os logs da API por um prazo **pelo menos igual ao dos
-  backups** em lugar pesquisável: o comando de reaplicação lê as linhas `account deleted <uuid>`
-  desde o ponto restaurado. Com o log em `logs.txt`, o roteiro é:
-  1. Ensaio, sem escrever nada: `pnpm --filter @rastreio/api deletions:replay --dry-run < logs.txt`
-     no código, ou `node dist/admin/replay-deletions.js --dry-run < logs.txt` na imagem (no console
-     do Fly, já em `/app`; `DATABASE_URL` de `rastreio_app` basta).
-  2. Rode de verdade, sem `--dry-run`, com o mesmo comando completo:
-     `pnpm --filter @rastreio/api deletions:replay < logs.txt` (na imagem,
-     `node dist/admin/replay-deletions.js < logs.txt`).
-  3. O comando imprime uma linha por conta (`<uuid> deleted`, `already_deleted`, `missing`,
-     `blocked <código>` ou `failed <Erro>`) e os totais no fim; nunca imprime e-mail, nome ou CPF.
-     `blocked` (carga ativa ou saque em andamento no backup) não escreve nada: o suporte resolve a
-     carga ou o saque à mão e roda o comando de novo. Qualquer `blocked` ou `failed` faz o comando
-     sair com código 1; confira `blocked=0` e `failed=0` antes de abrir a API ao público (rodar de
-     novo não estraga nada).
-     Ao restaurar num cluster novo, rode as migrations com a imagem atual e **rode
-  `apps/api/scripts/db-roles.sql` de novo** como o dono: o papel `rastreio_app` é do cluster e não
-     vem no dump (atualize `DATABASE_URL` se a senha mudar).
+  backups** em lugar pesquisável: o comando de reaplicação lê as linhas
+  `[AccountDeletionService] account deleted <uuid>` desde o ponto restaurado. Ao restaurar um
+  backup, siga nesta ordem:
+  1. **Pare o tráfego público antes de restaurar.** No Fly, `fly scale count 0 -a rastreio-api`
+     (ou o equivalente do provedor). Nenhuma requisição nova entra enquanto o banco é restaurado e
+     tratado.
+  2. **Restaure o backup do provedor** no banco de produção e aguarde a restauração terminar.
+  3. **Prepare o banco restaurado antes do replay.** Num cluster novo, rode
+     `apps/api/scripts/db-roles.sql` de novo **como o dono das tabelas** (o papel `rastreio_app` é
+     do cluster e não vem no dump; atualize `DATABASE_URL` se a senha mudar) e aplique as
+     migrations com a imagem atual (`node dist/db/migrate.js` / `release_command`). Isso precisa
+     acontecer **antes** de qualquer replay.
+  4. **Concilie o dinheiro com o provedor do Pix.** Todo saque ou pagamento que o provedor fez
+     depois do ponto restaurado precisa existir no banco, com o desfecho real, **antes do replay de
+     verdade**: registre/ajuste esses saques e lançamentos no banco restaurado conforme o provedor
+     informa (o backup pode não tê-los, ou tê-los ainda em andamento). Sem isso o replay pode
+     dar `blocked` à toa ou imprimir um `forfeited_cents` que não é o dinheiro realmente perdido.
+  5. **Exporte os logs da API desde o ponto restaurado para um arquivo na máquina do operador**
+     (por exemplo `logs.txt`), pelo painel/exportação do provedor de logs ou pelo comando de logs
+     dele; confira que o arquivo cobre todo o período desde o backup restaurado.
+  6. **Rode o replay na máquina do operador, no commit implantado.** Exporte explicitamente na
+     shell a `DATABASE_URL` de produção do `rastreio_app` (usuário, senha e banco reais; nunca use
+     `.env`, a URL do dono ou um arquivo do repositório) e alcance o banco pelo túnel
+     `fly proxy 5432:5432 -a <db-app>` aberto em outro terminal — com o túnel, o host da URL é o
+     proxy local (`localhost:5432`), mantendo usuário, senha e banco de produção. **Não use
+     `fly ssh console`** para isso: o console do Fly não repassa a entrada padrão.
+
+     ```bash
+     # terminal 1: túnel para o app do banco (troque rastreio-db pelo <db-app>)
+     fly proxy 5432:5432 -a rastreio-db
+
+     # terminal 2, na raiz do repositório no commit implantado
+     read -rs DATABASE_URL && export DATABASE_URL  # postgres://rastreio_app:<senha>@localhost:5432/<banco>
+     pnpm --filter @rastreio/api deletions:replay --dry-run < logs.txt
+     pnpm --filter @rastreio/api deletions:replay < logs.txt
+     ```
+
+     O primeiro comando imprime `database=<host>/<banco>` (confira que é o banco restaurado; o
+     comando nunca imprime usuário nem senha) e `ids=<N>`. Se `ids=0`, ele sai com código 2 e uma
+     mensagem clara (não passe `--allow-empty` sem ter certeza: log vazio ou do banco errado não
+     pode parecer sucesso). No ensaio, confira também que `missing` **não** é o total inteiro: se
+     todos os ids faltarem, o log ou o backup não são os certos. Só então rode sem `--dry-run`. O
+     comando imprime uma linha por conta (`<uuid> deleted forfeited_cents=<N>`,
+     `<uuid> would_delete forfeited_cents=<N>`, `<uuid> already_deleted`, `<uuid> missing`,
+     `<uuid> blocked <código>` ou `<uuid> failed <Erro> [code=<sqlstate>] [constraint=<nome>]`) e
+     os totais no fim; nunca imprime e-mail, nome, CPF, usuário ou senha do banco. `blocked` (carga
+     ativa ou saque em andamento no backup) não escreve nada; qualquer `blocked` ou `failed` faz o
+     comando sair com código 1. Rodar de novo não estraga nada.
+  7. **Escale de volta e trate os `blocked`.** Só suba a API depois que o replay tiver `failed=0`
+     (no Fly, `fly scale count <número normal de máquinas> -a rastreio-api`). Se houver contas
+     `blocked`, o suporte resolve cada uma **no painel, na hora**: encerra a carga ou conclui o
+     saque como ele de fato terminou, e o replay é rodado de novo até `blocked=0`. Nesse intervalo
+     curto, até a resolução e a nova execução, essas contas `blocked` ainda conseguem fazer login
+     porque continuam ativas no backup restaurado — por isso o tratamento é imediato.
 - **Papel da API:** `apps/api/scripts/db-roles.sql` é idempotente; rodá-lo de novo restaura as
   permissões e gira a senha de `rastreio_app` (atualize `DATABASE_URL` e reinicie a API). Ele não
   remove privilégios extras concedidos manualmente.

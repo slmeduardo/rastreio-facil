@@ -159,9 +159,10 @@ type Outcome =
 /**
  * Account deletion (section 3; plan 0008). The row of `users` stays, pseudonymized, because loads,
  * acceptances of the terms and (later) financial records point to it; everything else of the account
- * is deleted. `delete` is the HTTP path; `anonymize` and `findBlocker` are public for the support
- * panel, the money plans and the backup restoration runbook (whoever calls them from the panel
- * records the audit, rule 12).
+ * is deleted. `delete` is the HTTP path. The backup restoration replay uses the shared
+ * `findDeletionBlocker` and `eraseAccountLocked` functions directly, not this service.
+ * `anonymize` and `findBlocker` stay public for the support panel, the money plans and the tests
+ * (whoever calls them from the panel records the audit, rule 12).
  */
 @Injectable()
 export class AccountDeletionService {
@@ -247,7 +248,7 @@ export class AccountDeletionService {
   }
 
   /**
-   * The single erase step shared by the HTTP deletion and the backup-restore replay (part 18). The
+   * The erase step of the HTTP deletion, delegating to the shared `eraseAccountLocked`. The
    * caller holds the `users` row lock (`FOR UPDATE`) and the transaction.
    */
   async eraseLocked(executor: DbExecutor, userId: string): Promise<Date> {

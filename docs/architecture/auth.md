@@ -313,7 +313,8 @@ FOR UPDATE` com `deleted_at IS NULL` e o mesmo hash; o e-mail usado depois é o 
 `findBlocker` → `DELETE email_tokens` → `DELETE sessions` (todas) → `DELETE user_devices` → `anonymize`. Depois do commit,
 melhor esforço: log `account deleted <uuid>` (só o id), `clear` dos escopos com e-mail e aviso por
 e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlocker` são públicos
-(painel do suporte, planos de dinheiro, restauração de backup).
+(painel do suporte, planos de dinheiro e testes); a restauração de backup usa as funções comuns
+`findDeletionBlocker` e `eraseAccountLocked`, não o serviço.
 
 - **No banco:** a linha de `users` fica, **pseudonimizada** (não anonimizada: cargas e aceites
   continuam ligados ao `id`): `name = null`, `email = 'deleted-<id>@invalid'` (TLD reservado; libera o e-mail
@@ -408,15 +409,32 @@ e-mail (só a **data**, sem link, com `SUPPORT_EMAIL`). `anonymize` e `findBlock
   item novo falha até ser declarado. **No aparelho**, todo plano que guarda dado da conta acrescenta
   um cleaner a `LOCAL_DATA_CLEANERS` (`apps/mobile/src/features/auth/local-data.ts`), com escopo (e
   `stop` se coleta em segundo plano), e a linha no teste de guarda (`local-data-coverage.test.ts`);
-  ver [mobile.md](mobile.md#limpeza-dos-dados-locais). **Restauração de backup:** antes de abrir a
-  API ao público, o roteiro roda primeiro o ensaio
-  `pnpm --filter @rastreio/api deletions:replay --dry-run < logs.txt` (na imagem,
-  `node dist/admin/replay-deletions.js --dry-run < logs.txt`) e depois de verdade
-  `pnpm --filter @rastreio/api deletions:replay < logs.txt`, sem `--dry-run`. O comando lê as linhas
-  `account deleted <uuid>` do log, apaga `email_tokens`, `sessions` e `user_devices`, abre mão dos
-  saldos e chama `anonymize` (o mesmo passo da exclusão normal), sem mandar e-mail nem limpar
-  contadores. Conta com `blocked` (carga ativa ou saque em andamento no backup) não é escrita e é
-  resolvida à mão pelo suporte antes de rodar o comando de novo; `blocked` ou `failed` fazem o comando
-  sair com código 1. O dono guarda os logs da API por prazo **pelo menos igual ao dos backups**,
-  senão as exclusões posteriores ao ponto restaurado se perdem. Ver
+  ver [mobile.md](mobile.md#limpeza-dos-dados-locais). **Restauração de backup:** o comando lê as
+  linhas `[AccountDeletionService] account deleted <uuid>` (tirando ANSI antes de casar) do log,
+  apaga `email_tokens`, `sessions` e `user_devices`, abre mão dos saldos (imprimindo
+  `forfeited_cents=<N>`) e chama o passo comum de exclusão, sem mandar e-mail nem limpar
+  contadores. O roteiro é, nesta ordem:
+  1. pare o tráfego público (no Fly, `fly scale count 0`) e restaure o backup do provedor;
+  2. num cluster novo, rode `apps/api/scripts/db-roles.sql` de novo como o dono e aplique as
+     migrations com a imagem atual antes do replay;
+  3. concilie com o provedor do Pix todo saque/pagamento feito depois do ponto restaurado, para
+     existir no banco antes do replay de verdade (senão `blocked` ou `forfeited_cents` saem
+     errados);
+  4. exporte os logs da API desde o ponto restaurado para `logs.txt` na máquina do operador;
+  5. no commit implantado, com `fly proxy 5432:5432 -a <db-app>` aberto e a `DATABASE_URL` de
+     produção do `rastreio_app` exportada explicitamente na shell (nunca `fly ssh console`, que não
+     repassa a entrada padrão), rode primeiro o ensaio
+     `pnpm --filter @rastreio/api deletions:replay --dry-run < logs.txt` e confira `database=`, que
+     `missing` não é o total inteiro e que `ids` não é zero (log vazio sem `--allow-empty` sai com
+     código 2); depois rode `pnpm --filter @rastreio/api deletions:replay < logs.txt`, sem
+     `--dry-run`;
+  6. só então escale a API de volta; contas `blocked` (carga ativa ou saque em andamento no backup)
+     não são escritas: o suporte resolve no painel na hora (encerra a carga ou conclui o saque como
+     ele de fato terminou) e o replay roda de novo. Nesse intervalo curto essas contas ainda
+     conseguem entrar, porque estão ativas no backup restaurado.
+
+  `blocked` ou `failed` fazem o comando sair com código 1 (`failed` mostra só o nome do erro e,
+  quando o Postgres informa, `code=<sqlstate>` e `constraint=<nome>`, nunca mensagem, detail ou
+  parâmetros). O dono guarda os logs da API por prazo **pelo menos igual ao dos backups**, senão as
+  exclusões posteriores ao ponto restaurado se perdem. Ver
   [deploy.md](deploy.md#voltar-atrás-rollback).
