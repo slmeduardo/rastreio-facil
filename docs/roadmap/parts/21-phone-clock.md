@@ -125,4 +125,27 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+- **Offset é dado do aparelho, sem cleaner:** fica em chave própria (`rastreio.clock-offset`) no
+  `SecureStore` nativo e no `localStorage` web, com a data da medida; sobrevive a sair, excluir ou
+  trocar de conta, porque não é dado da conta. Entrou em `EXCEPTIONS` do
+  `local-data-coverage.test.ts`; `LOCAL_DATA_CLEANERS` e a revisão da adoção de abas não mudam.
+- **Leitura síncrona:** o contrato é síncrono, então o nativo usa `getItem`/`setItem` síncronos do
+  `SecureStore` (com `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`; a remoção usa `deleteItemAsync` sem
+  esperar) e a web usa o `localStorage` direto. O núcleo comum (`server-clock-core.ts`) recebe um
+  adaptador síncrono; leitura que falha vale como sem medida, gravação que falha mantém o valor em
+  memória.
+- **Expiração na leitura:** a validade de 7 dias é conferida a cada leitura contra a data medida
+  (`|agora − medida| > 7 dias`), então um relógio do aparelho atrasado não derruba a medida na hora;
+  medida vencida ou inválida é apagada do armazenamento.
+- **Aviso reativo:** o offset muda a cada resposta sem re-render; `server-clock` expõe
+  `subscribeServerClock` e `tracking-panel(.web).tsx` exporta `TrackingClockNotice` (via
+  `useSyncExternalStore`), desenhado no `TripScreenView` de `features/driver/trip-screen.tsx`, que é
+  onde o painel de rastreio vive desde a parte 05. Na web o componente devolve `null`.
+- **Cabeçalho legível no site:** `x-server-time` entrou em `exposedHeaders` do CORS (`app-setup.ts`)
+  junto com `Retry-After`; sem isso o cliente web não consegue lê-lo.
+- **Onde o corte de 1 minuto vale:** `clockOffsetMs()` devolve a última medida válida (inclusive
+  abaixo de 1 min); o corte de `CLOCK_CORRECTION_MIN_MS` vale em `correctedNow()` e
+  `correctLocationTime()`. O cliente só aceita `x-server-time` numérico positivo e ignora ida e volta
+  negativa ou acima de 10 s; a data da medida é o `receivedAtMs`.
