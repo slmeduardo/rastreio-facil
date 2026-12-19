@@ -33,6 +33,8 @@ const config: ExpoConfig = {
     supportsTablet: false,
     infoPlist: {
       UIBackgroundModes: ["location"],
+      // Only the system's exempt encryption (HTTPS, Keychain): no export compliance question per build.
+      ITSAppUsesNonExemptEncryption: false,
     },
   },
   android: {
