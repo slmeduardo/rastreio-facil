@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                                                                 | Entrega                                                                                                        | Regras          |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------- |
+| [22 Correções da auditoria de acesso](parts/22-audit-access-fixes.md) | Um ponto a cada 10 s por carga; liberar CPF usado por outro; liberado não vê a carga; busca do painel por POST | 6.3, 11, 12, 13 |
 
 ## Próximo
 
