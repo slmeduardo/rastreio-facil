@@ -103,7 +103,7 @@ async function trackedLoad() {
 }
 
 /** A load paid in full with credit, by the real route, so the code is issued as in production. */
-async function paidLoad() {
+async function paidLoad(name?: string) {
   const shipper = await newUser("shipper");
   const old = await insertLoad(testApp.db, { shipperId: shipper.user.id, status: "closed" });
   await insertCreditEntry(testApp.db, {
@@ -114,6 +114,7 @@ async function paidLoad() {
   });
   const res = await call(shipper.token, "POST", "/loads", {
     requestId: randomUUID(),
+    ...(name !== undefined && { name }),
     pickup: { address: "Rua A, 1", lat: -23.55, lng: -46.63 },
     dropoff: { address: "Rua B, 2", lat: -22.9, lng: -43.2 },
     expectedPixTotalCents: 0,
@@ -123,6 +124,38 @@ async function paidLoad() {
   const code = load.code ?? "";
   return { shipper, load, code };
 }
+
+/** A paid Pix load with an active code and a recorded reversal (returned Pix). */
+async function returnedPaidLoad() {
+  const shipper = await newUser("shipper");
+  const loadId = await insertLoad(testApp.db, { shipperId: shipper.user.id, status: "paid" });
+  const code = randomCode();
+  await testApp.db.insert(loadCodes).values({
+    loadId,
+    code,
+    expiresAt: sql`now() + interval '1 day'`,
+  });
+  const [charge] = await testApp.db
+    .select({ id: pixCharges.id })
+    .from(pixCharges)
+    .where(eq(pixCharges.loadId, loadId));
+  await testApp.db.insert(pixChargeReversals).values({
+    chargeId: charge?.id ?? "",
+    endToEndId: randomUUID().replaceAll("-", ""),
+    amountCents: RULES.LOAD_PRICE_CENTS,
+    reason: "med",
+    origin: "webhook",
+  });
+  return { shipper, loadId, code };
+}
+
+const codeStatusesOf = async (loadId: string) =>
+  (
+    await testApp.db
+      .select({ status: loadCodes.status })
+      .from(loadCodes)
+      .where(eq(loadCodes.loadId, loadId))
+  ).map((row) => row.status);
 
 describe("linking by code (rules 5.2 and 5.3)", () => {
   it("shows the code to its shipper and the load to the driver who pasted it, only", async () => {
@@ -299,6 +332,36 @@ describe("previewing a load (AC-05.2)", () => {
       driverSwaps: 0,
     });
     expect((await link(second.token, other.code)).statusCode).toBe(200);
+  });
+
+  it("shows the load name in the preview (AC-20.5)", async () => {
+    const { code } = await paidLoad("NF 4821");
+    const driver = await newUser("driver");
+
+    const res = await preview(driver.token, code);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json<DriverLoadPreview>().name).toBe("NF 4821");
+  });
+});
+
+describe("returned Pix before linking", () => {
+  it("refuses preview and link with invalid_code and revokes the active code (AC-20.3)", async () => {
+    const forPreview = await returnedPaidLoad();
+    const previewDriver = await newUser("driver");
+
+    expectApiError(await preview(previewDriver.token, forPreview.code), 404, "invalid_code");
+    expect(await loadRow(forPreview.loadId)).toMatchObject({ status: "paid", driverId: null });
+    expect(await codeStatusesOf(forPreview.loadId)).toEqual(["revoked"]);
+    expect(await activeOf(previewDriver.token)).toBeNull();
+
+    const forLink = await returnedPaidLoad();
+    const linkDriver = await newUser("driver");
+
+    expectApiError(await link(linkDriver.token, forLink.code), 404, "invalid_code");
+    expect(await loadRow(forLink.loadId)).toMatchObject({ status: "paid", driverId: null });
+    expect(await codeStatusesOf(forLink.loadId)).toEqual(["revoked"]);
+    expect(await activeOf(linkDriver.token)).toBeNull();
   });
 });
 

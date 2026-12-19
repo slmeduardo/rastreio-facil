@@ -4,7 +4,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from "@nestjs/common";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { pixChargeReversals, pixCharges, pixPayments, pixWebhookEvents } from "../db/schema.js";
@@ -77,8 +77,9 @@ export class PixRecordsService implements OnApplicationBootstrap, BeforeApplicat
   }
 
   /**
-   * Whether any of the Pix of the load went back (MED or refund). Locks the charge, so a webhook
-   * recording a reversal at the same time is waited for.
+   * Whether the load's own Pix went back: any MED, or refunds above what was paid in excess
+   * (duplicate, late or wrong-amount payments, which support gives back). Locks the charge, so a
+   * webhook recording a reversal at the same time is waited for.
    */
   async wasReturned(tx: DbExecutor, loadId: string): Promise<boolean> {
     const [charge] = await tx
@@ -87,12 +88,27 @@ export class PixRecordsService implements OnApplicationBootstrap, BeforeApplicat
       .where(eq(pixCharges.loadId, loadId))
       .for("share");
     if (!charge) return false;
-    const [reversal] = await tx
-      .select({ id: pixChargeReversals.id })
+    const [reversals] = await tx
+      .select({
+        med: sql<number>`count(*) filter (where ${pixChargeReversals.reason} = 'med')`.mapWith(
+          Number,
+        ),
+        refundedCents:
+          sql<number>`coalesce(sum(${pixChargeReversals.amountCents}) filter (where ${pixChargeReversals.reason} <> 'med'), 0)`.mapWith(
+            Number,
+          ),
+      })
       .from(pixChargeReversals)
-      .where(eq(pixChargeReversals.chargeId, charge.id))
-      .limit(1);
-    return reversal !== undefined;
+      .where(eq(pixChargeReversals.chargeId, charge.id));
+    if (!reversals || (reversals.med === 0 && reversals.refundedCents === 0)) return false;
+    if (reversals.med > 0) return true;
+    const [extra] = await tx
+      .select({
+        cents: sql<number>`coalesce(sum(${pixPayments.amountCents}), 0)`.mapWith(Number),
+      })
+      .from(pixPayments)
+      .where(and(eq(pixPayments.chargeId, charge.id), ne(pixPayments.disposition, "applied")));
+    return reversals.refundedCents > (extra?.cents ?? 0);
   }
 
   async purgeEvents(): Promise<void> {
