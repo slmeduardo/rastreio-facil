@@ -88,7 +88,7 @@ function AccountSearch() {
       setFieldError(
         query.trim().length < 3
           ? "Digite pelo menos 3 caracteres."
-          : "Busque por e-mail, prefixo ou id.",
+          : "Busque por e-mail completo ou id da conta.",
       );
       return;
     }
@@ -111,7 +111,7 @@ function AccountSearch() {
       </Text>
       <TextField
         label="Buscar conta"
-        description="E-mail, prefixo (3+ caracteres) ou id da conta."
+        description="E-mail completo ou id da conta."
         value={query}
         onChangeText={(text) => {
           setQuery(text);

@@ -276,6 +276,8 @@ describe("ADMIN_ALLOWED_IPS", () => {
     ["a bad prefix", "10.0.0.0/33"],
     ["an IPv6 prefix over 128", "2001:db8::/129"],
     ["an empty address", "/24"],
+    ["an IPv4 /0 catch-all", "0.0.0.0/0"],
+    ["an IPv6 /0 catch-all", "::/0"],
   ])("refuses %s, pointing to the item without echoing it", (_label, value) => {
     const issues = allowedIpsIssues({ ...SAFE, ADMIN_ALLOWED_IPS: `127.0.0.1,${value}` });
 
@@ -283,6 +285,13 @@ describe("ADMIN_ALLOWED_IPS", () => {
     expect(issues[0]).toContain("ADMIN_ALLOWED_IPS item 2");
     expect(issues[0]).toContain("comma-separated list of IPs and CIDRs");
     expect(issues.join()).not.toContain(value);
+  });
+
+  it.each(["0.0.0.0/0", "::/0"])("refuses the /0 catch-all in production too (%s)", (value) => {
+    const issues = allowedIpsIssues({ ...PRODUCTION, ADMIN_ALLOWED_IPS: value });
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain("ADMIN_ALLOWED_IPS item 1");
   });
 
   it.each([undefined, ""])("is required and non-empty in production (%s)", (value) => {

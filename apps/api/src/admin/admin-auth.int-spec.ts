@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { Logger } from "@nestjs/common";
 import { adminVerifyResponseSchema } from "@rastreio/shared";
 import { and, eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { THROTTLE_RULES } from "../auth/auth.constants.js";
 import { hashSessionToken } from "../auth/session-token.js";
-import { adminLoginCodes, adminSessions, admins } from "../db/schema.js";
+import { adminActions, adminLoginCodes, adminSessions, admins } from "../db/schema.js";
 import { assertDefaultInjectIpUnused } from "../db/test-database.js";
 import {
   adminLoginRequest,
@@ -19,6 +20,7 @@ import {
   expectApiError,
   mailsTo,
   seedThrottle,
+  throttleRow,
   uniqueEmail,
   uniqueIp,
 } from "../test/auth-fixtures.js";
@@ -94,6 +96,69 @@ describe("admin sign-in (AC-12.1)", () => {
       .from(adminSessions)
       .where(eq(adminSessions.id, session?.id ?? ""));
     expect(timing?.ttlSeconds).toBe(8 * 60 * 60);
+
+    const loginLogs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(and(eq(adminActions.action, "login"), eq(adminActions.adminId, created.admin.id)));
+    expect(loginLogs).toHaveLength(1);
+    expect(loginLogs[0]).toMatchObject({
+      adminId: created.admin.id,
+      ip: verifyIp,
+      action: "login",
+      targetType: null,
+      targetId: null,
+      reason: null,
+      before: null,
+      after: null,
+    });
+    expect(JSON.stringify(loginLogs[0])).not.toContain(body.token);
+    expect(JSON.stringify(loginLogs[0])).not.toContain(created.email);
+  });
+
+  it("AC-12.1 records login_failed for a known admin without secrets and skips unknown e-mails", async () => {
+    const created = await createAdmin(testApp.app, "superadmin");
+    const login = await adminLoginRequest(testApp.app, created.email, created.password);
+    const challengeId = challengeIdOf(login);
+    const verifyIp = uniqueIp();
+
+    const failed = await adminVerifyRequest(testApp.app, challengeId, "000000", verifyIp);
+    expectApiError(failed, 401, "invalid_credentials");
+    const logs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(eq(adminActions.action, "login_failed"), eq(adminActions.adminId, created.admin.id)),
+      );
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      adminId: created.admin.id,
+      ip: verifyIp,
+      action: "login_failed",
+      targetType: null,
+      targetId: null,
+      reason: null,
+      before: null,
+      after: null,
+    });
+    const serialized = JSON.stringify(logs[0]);
+    expect(serialized).not.toContain(created.email);
+    expect(serialized).not.toContain("000000");
+
+    const unknownEmail = uniqueEmail();
+    const unknownLogin = await adminLoginRequest(testApp.app, unknownEmail, "any password");
+    const unknownChallenge = challengeIdOf(unknownLogin);
+    const before = await testApp.db
+      .select({ id: adminActions.id })
+      .from(adminActions)
+      .where(eq(adminActions.action, "login_failed"));
+    const unknownVerify = await adminVerifyRequest(testApp.app, unknownChallenge, "000000");
+    expectApiError(unknownVerify, 401, "invalid_credentials");
+    const after = await testApp.db
+      .select({ id: adminActions.id })
+      .from(adminActions)
+      .where(eq(adminActions.action, "login_failed"));
+    expect(after).toHaveLength(before.length);
   });
 
   it("AC-12.1 gives the same 200 shape and sends no email for an unknown email, wrong password or disabled admin", async () => {
@@ -215,6 +280,55 @@ describe("admin sign-in (AC-12.1)", () => {
     expect(Number(verify.headers["retry-after"])).toBeGreaterThan(0);
   });
 
+  it("AC-12.1 caps failed codes per admin at 20 in 24 h, disables new challenges and logs a warning", async () => {
+    const created = await createAdmin(testApp.app, "superadmin");
+    const challengeIds: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      const login = await adminLoginRequest(testApp.app, created.email, created.password);
+      expect(login.statusCode).toBe(200);
+      challengeIds.push(challengeIdOf(login));
+    }
+    expect(mailsTo(testApp.app, created.email)).toHaveLength(5);
+    const limit = THROTTLE_RULES.admin_verify_admin.limit;
+    expect(limit).toBe(20);
+    for (const challengeId of challengeIds.slice(0, 4)) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const res = await adminVerifyRequest(testApp.app, challengeId, "000000");
+        expectApiError(res, 401, "invalid_credentials");
+      }
+    }
+    expect(
+      await throttleRow(testApp.db, "admin_verify_admin", { email: created.admin.id }),
+    ).toMatchObject({ attempts: 20 });
+
+    // Reaching the ceiling disables new challenges for this admin, without changing the response.
+    const blockedLogin = await adminLoginRequest(testApp.app, created.email, created.password);
+    expect(blockedLogin.statusCode).toBe(200);
+    const blockedChallenge = challengeIdOf(blockedLogin);
+    expect(await challengeAdminId(blockedChallenge)).toEqual({ adminId: null });
+    expect(mailsTo(testApp.app, created.email)).toHaveLength(5);
+    expectApiError(
+      await adminVerifyRequest(testApp.app, blockedChallenge, "000000"),
+      401,
+      "invalid_credentials",
+    );
+
+    const remaining = challengeIds[4];
+    if (remaining === undefined) throw new Error("missing live challenge");
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
+    try {
+      const overLimit = await adminVerifyRequest(testApp.app, remaining, "000000");
+      expectApiError(overLimit, 429, "too_many_attempts");
+      expect(Number(overLimit.headers["retry-after"])).toBeGreaterThan(0);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("ceiling"));
+    } finally {
+      warn.mockRestore();
+    }
+    const row = await throttleRow(testApp.db, "admin_verify_admin", { email: created.admin.id });
+    expect(row?.attempts).toBe(21);
+    expect(row?.expiresInSeconds).toBeGreaterThan(0);
+  });
+
   it("AC-12.1 answers 400 invalid_body for a malformed code", async () => {
     const res = await adminVerifyRequest(testApp.app, randomUUID(), "12345");
 
@@ -293,6 +407,22 @@ describe("admin session isolation and expiry (AC-12.2)", () => {
       );
     expect(rows).toEqual([]);
     expectApiError(await actionsRequest(testApp, session.token), 401, "unauthorized");
+
+    const logoutLogs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(and(eq(adminActions.action, "logout"), eq(adminActions.adminId, created.admin.id)));
+    expect(logoutLogs).toHaveLength(1);
+    expect(logoutLogs[0]).toMatchObject({
+      adminId: created.admin.id,
+      action: "logout",
+      targetType: null,
+      targetId: null,
+      reason: null,
+      before: null,
+      after: null,
+    });
+    expect(JSON.stringify(logoutLogs[0])).not.toContain(session.token);
   });
 });
 

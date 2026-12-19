@@ -192,17 +192,32 @@ describe("support panel views (AC-12.5)", () => {
     const prefix = await adminCall(
       session.token,
       "GET",
-      `/admin/users?query=${encodeURIComponent(driver.email.slice(0, 20))}`,
+      `/admin/users?query=${encodeURIComponent(driver.email.split("@")[0] ?? "")}`,
     );
     expect(prefix.statusCode).toBe(200);
     const prefixBody = adminUserSearchResponseSchema.parse(JSON.parse(prefix.body));
-    expect(prefixBody.users.map((user) => user.id)).toContain(driver.user.id);
+    expect(prefixBody.users).toEqual([]);
+    expect(prefix.body).not.toContain(driver.email);
 
     const byId = await adminCall(session.token, "GET", `/admin/users?query=${driver.user.id}`);
     expect(byId.statusCode).toBe(200);
     const byIdBody = adminUserSearchResponseSchema.parse(JSON.parse(byId.body));
     expect(byIdBody.users).toHaveLength(1);
     expect(byIdBody.users[0]?.id).toBe(driver.user.id);
+
+    const searchLogs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(eq(adminActions.action, "search_users"), eq(adminActions.adminId, admin.admin.id)),
+      );
+    expect(searchLogs).toHaveLength(3);
+    expect(searchLogs.map((row) => row.targetId).sort()).toEqual(["email", "email", "id"]);
+    for (const row of searchLogs) {
+      expect(row).toMatchObject({ targetType: "query", reason: null });
+      expect(JSON.stringify(row)).not.toContain(driver.email);
+      expect(row.after).toEqual({ querySha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    }
 
     const detail = await adminCall(session.token, "GET", `/admin/users/${driver.user.id}`);
     expect(detail.statusCode).toBe(200);
@@ -367,6 +382,35 @@ describe("support panel views (AC-12.5)", () => {
     expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
   });
 
+  it("AC-12.5 throttles points and receipt views after the per-admin limit", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const trip = await deliveredLoad();
+    await seedThrottle(
+      testApp.db,
+      "admin_view_points_email",
+      { email: admin.admin.email },
+      THROTTLE_RULES.admin_view_points_email.limit,
+    );
+    const points = await adminCall(session.token, "POST", `/admin/loads/${trip.loadId}/points`, {
+      reason: "teste de limite de pontos",
+    });
+    expectApiError(points, 429, "too_many_attempts");
+    expect(Number(points.headers["retry-after"])).toBeGreaterThan(0);
+
+    await seedThrottle(
+      testApp.db,
+      "admin_view_receipt_email",
+      { email: admin.admin.email },
+      THROTTLE_RULES.admin_view_receipt_email.limit,
+    );
+    const receipt = await adminCall(session.token, "POST", `/admin/loads/${trip.loadId}/receipt`, {
+      reason: "teste de limite de canhoto",
+    });
+    expectApiError(receipt, 429, "too_many_attempts");
+    expect(Number(receipt.headers["retry-after"])).toBeGreaterThan(0);
+  });
+
   it("AC-12.5 logs view_load, view_points and view_receipt with reasons and returns points, summary and the photo", async () => {
     const admin = await createAdmin(testApp.app, "support");
     const session = await loginAdmin(testApp.app, admin.admin);
@@ -387,6 +431,8 @@ describe("support panel views (AC-12.5)", () => {
     expect(detailBody.coverage.pointCount).toBe(1);
     expect(detailBody.receipt).not.toBeNull();
     expect(detailBody.receipt?.photoDeletedAt).toBeNull();
+    expect(detailBody.receipt).not.toHaveProperty("lat");
+    expect(detailBody.receipt).not.toHaveProperty("lng");
     expect(detail.body).not.toContain(trip.shipper.email);
     expect(detail.body).not.toContain(trip.driver.email);
     expect(detail.body).not.toContain(JPEG);
@@ -467,6 +513,8 @@ describe("support panel views (AC-12.5)", () => {
     const receiptBody = adminReceiptResponseSchema.parse(JSON.parse(receiptRes.body));
     expect(receiptBody.photoBase64).toBe(JPEG);
     expect(receiptBody.takenAt).toEqual(expect.any(String));
+    expect(receiptBody.lat).toBe(-22.9);
+    expect(receiptBody.lng).toBe(-43.2);
 
     const viewReceipt = await testApp.db
       .select()
@@ -475,6 +523,7 @@ describe("support panel views (AC-12.5)", () => {
     expect(viewReceipt).toHaveLength(1);
     expect(viewReceipt[0]).toMatchObject({ reason: "conferencia de entrega" });
     expect(JSON.stringify(viewReceipt[0])).not.toContain(JPEG);
+    expect(JSON.stringify(viewReceipt[0])).not.toContain("-22.9");
 
     await testApp.db.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
@@ -552,6 +601,48 @@ describe("support panel ban (AC-12.6)", () => {
       .from(adminActions)
       .where(and(eq(adminActions.action, "ban_user"), eq(adminActions.targetId, target.user.id)));
     expect(logsAfter).toHaveLength(1);
+  });
+
+  it("AC-12.6 concurrent bans yield one 200 and one 409 with a single ban_user record for the winner", async () => {
+    const first = await createAdmin(testApp.app, "superadmin");
+    const second = await createAdmin(testApp.app, "superadmin");
+    const firstSession = await loginAdmin(testApp.app, first.admin);
+    const secondSession = await loginAdmin(testApp.app, second.admin);
+    const target = await newUser("driver");
+    const contenders = [
+      { adminId: first.admin.id, token: firstSession.token, reason: "primeiro motivo" },
+      { adminId: second.admin.id, token: secondSession.token, reason: "segundo motivo" },
+    ];
+
+    const results = await Promise.all(
+      contenders.map(async (entry) => ({
+        ...entry,
+        res: await adminCall(entry.token, "POST", `/admin/users/${target.user.id}/ban`, {
+          reason: entry.reason,
+        }),
+      })),
+    );
+
+    expect(results.map((entry) => entry.res.statusCode).sort()).toEqual([200, 409]);
+    const winner = results.find((entry) => entry.res.statusCode === 200);
+    const loser = results.find((entry) => entry.res.statusCode === 409);
+    if (!winner || !loser) throw new Error("expected one winning and one losing ban");
+    const body = adminBanResponseSchema.parse(JSON.parse(winner.res.body));
+    expect(body.banReason).toBe(winner.reason);
+    expectApiError(loser.res, 409, "already_banned");
+
+    const logs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(and(eq(adminActions.action, "ban_user"), eq(adminActions.targetId, target.user.id)));
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      adminId: winner.adminId,
+      targetType: "user",
+      reason: winner.reason,
+      before: { bannedAt: null },
+      after: { bannedAt: body.bannedAt, banReason: winner.reason },
+    });
   });
 });
 
@@ -739,7 +830,12 @@ describe("support panel fraud flags, cash and reset link (AC-12.7)", () => {
           eq(adminActions.targetId, target.user.id),
         ),
       );
-    expect(logsAfter).toHaveLength(1);
+    expect(logsAfter).toHaveLength(2);
+    expect(logsAfter.map((row) => row.reason).sort()).toEqual([
+      "pedido repetido",
+      "pessoa pediu pelo telefone",
+    ]);
+    expect(logsAfter.every((row) => row.after === null)).toBe(true);
   });
 
   it("AC-12.7 refuses password reset for a banned or deleted account with 409 account_unavailable", async () => {

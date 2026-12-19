@@ -113,7 +113,10 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       local, plano 0020).
 - [ ] **Papel do banco da API separado do dono das migrations** (plano 0019, Em aberto 11): `REVOKE`
       de escrita direta nas tabelas de dinheiro (`shipper_credit_balances`) e funções de lançamento
-      `SECURITY DEFINER`; as travas do banco não valem para o dono das tabelas.
+      `SECURITY DEFINER`; as travas do banco não valem para o dono das tabelas. Esse papel também não
+      pode ter `ALTER`/`DISABLE TRIGGER`: o só de inclusão de `admin_actions` depende dos gatilhos
+      `admin_actions_append_only` e `admin_actions_no_truncate` (só o dono das tabelas consegue
+      desligá-los).
 - [ ] Consulta jurídica e contábil (seção 2). Inclui as bases legais e os
       prazos do inventário da exclusão de conta ([auth.md](../architecture/auth.md#exclusão-de-conta)).
 - [ ] **CSP e `Referrer-Policy` do site** (headers do servidor estático; o token da sessão fica no

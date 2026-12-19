@@ -112,6 +112,21 @@ export class ThrottleService implements OnModuleInit, BeforeApplicationShutdown 
   }
 
   /**
+   * True when the key already used every attempt of the current window (the next `hit` would be
+   * refused), without taking an attempt. Used to stop creating new login challenges for an admin
+   * who reached the daily failed-code ceiling.
+   */
+  async isBlocked(scope: ThrottleScope, subject: ThrottleSubject): Promise<boolean> {
+    const { limit } = THROTTLE_RULES[scope];
+    const keyHash = this.keyHash(scope, subject);
+    const [row] = await this.database.db.execute<{ attempts: number }>(
+      sql`select attempts from auth_throttles
+        where scope = ${scope} and key_hash = ${keyHash} and expires_at > now()`,
+    );
+    return row !== undefined && row.attempts >= limit;
+  }
+
+  /**
    * Gives back one attempt of the current window, in a single statement (both branches see the same
    * snapshot and exclude each other). An expired row with more than one attempt is left alone.
    */

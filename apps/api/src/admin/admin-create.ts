@@ -8,6 +8,7 @@ import { hashPassword } from "../auth/password.js";
 import { isUniqueViolation } from "../common/db-errors.js";
 import * as schema from "../db/schema.js";
 import { admins } from "../db/schema.js";
+import { AdminCreateError, describeAdminCreateError } from "./admin-create-error.js";
 
 /**
  * Server-only command to create a support panel account (part 12):
@@ -26,20 +27,20 @@ async function main(): Promise<void> {
   });
   const email = emailSchema.safeParse(values.email);
   if (!email.success) {
-    throw new Error("usage: admin:create --email <email> --role <superadmin|support>");
+    throw new AdminCreateError("usage: admin:create --email <email> --role <superadmin|support>");
   }
   const role = adminRoleSchema.safeParse(values.role);
   if (!role.success) {
-    throw new Error(`--role must be one of: ${ADMIN_ROLES.join(", ")}`);
+    throw new AdminCreateError(`--role must be one of: ${ADMIN_ROLES.join(", ")}`);
   }
   // Piped or typed until EOF (Ctrl-D on a terminal); the trailing newline is not part of it.
   const password = readFileSync(0, "utf8").replace(/\r?\n$/, "");
   const checked = passwordSchema.safeParse(password);
   if (!checked.success) {
-    throw new Error("the password on stdin must have 10 to 128 characters");
+    throw new AdminCreateError("the password on stdin must have 10 to 128 characters");
   }
   const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) throw new Error("DATABASE_URL is required");
+  if (!databaseUrl) throw new AdminCreateError("DATABASE_URL is required");
 
   const passwordHash = await hashPassword(checked.data);
   const client = postgres(databaseUrl, { max: 1, onnotice: () => {} });
@@ -49,11 +50,11 @@ async function main(): Promise<void> {
       .insert(admins)
       .values({ email: email.data, passwordHash, role: role.data })
       .returning({ id: admins.id, role: admins.role });
-    if (!created) throw new Error("insert returned no row");
+    if (!created) throw new AdminCreateError("insert returned no row");
     process.stdout.write(`created admin ${created.id} role=${created.role}\n`);
   } catch (error: unknown) {
     if (isUniqueViolation(error, "admins_email_unique")) {
-      throw new Error("an admin with this email already exists");
+      throw new AdminCreateError("an admin with this email already exists");
     }
     throw error;
   } finally {
@@ -62,7 +63,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`admin:create failed: ${message}\n`);
+  process.stderr.write(`admin:create failed: ${describeAdminCreateError(error)}\n`);
   process.exitCode = 1;
 });

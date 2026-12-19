@@ -122,7 +122,7 @@ const trustProxySchema = z
     return items;
   });
 
-/** One ADMIN_ALLOWED_IPS item: an IP or an IP/prefix CIDR. */
+/** One ADMIN_ALLOWED_IPS item: an IP or an IP/prefix CIDR, never a `/0` catch-all. */
 function checkAllowedIpItem(item: string): boolean {
   const slash = item.indexOf("/");
   if (slash === -1) return isIP(item) !== 0;
@@ -130,14 +130,15 @@ function checkAllowedIpItem(item: string): boolean {
   const prefix = item.slice(slash + 1);
   const family = isIP(address);
   if (family === 0 || !/^\d{1,3}$/.test(prefix)) return false;
-  return Number(prefix) <= (family === 4 ? 32 : 128);
+  const bits = Number(prefix);
+  return bits >= 1 && bits <= (family === 4 ? 32 : 128);
 }
 
 /**
  * IPs and CIDRs allowed to call the support panel (part 12), comma-separated. Empty (the default)
  * is accepted outside production and means loopback only (`127.0.0.1` / `::1`); production requires
- * a non-empty list. A value outside the list answers `404`. Messages point to the item by position,
- * never echo it.
+ * a non-empty list. `/0` is always refused: it would allow every address. A value outside the list
+ * answers `404`. Messages point to the item by position, never echo it.
  */
 const adminAllowedIpsSchema = z
   .string()

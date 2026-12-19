@@ -13,11 +13,13 @@ import { refundOnCapacity } from "../auth/refund-on-capacity.js";
 import { hashSessionToken } from "../auth/session-token.js";
 import { ThrottleService } from "../auth/throttle.service.js";
 import type { ThrottleSubject } from "../auth/throttle-key.js";
+import { TooManyAttemptsException } from "../common/http-errors.js";
 import { DatabaseService } from "../db/database.service.js";
 import { adminLoginCodes, admins } from "../db/schema.js";
 import { Mailer } from "../mail/mailer.js";
 import { sendInBackground } from "../mail/send-in-background.js";
 import { ADMIN_CODE_MAX_ATTEMPTS, ADMIN_CODE_TTL_MINUTES } from "./admin.constants.js";
+import { AdminActionsService } from "./admin-actions.service.js";
 import { adminLoginCodeMail } from "./admin-login.mail.js";
 import { AdminSessionService } from "./admin-session.service.js";
 
@@ -57,6 +59,7 @@ export class AdminAuthService implements OnModuleInit {
     private readonly sessions: AdminSessionService,
     private readonly throttle: ThrottleService,
     private readonly mailer: Mailer,
+    private readonly actions: AdminActionsService,
   ) {}
 
   /** Computes the dummy hash at boot, shared with the user login (auth/password.ts). */
@@ -86,7 +89,14 @@ export class AdminAuthService implements OnModuleInit {
       },
     );
 
-    const active = admin && valid && admin.disabledAt === null ? admin : undefined;
+    const passwordAdmin = admin && valid && admin.disabledAt === null ? admin : undefined;
+    // After too many failed codes in 24 h, new challenges for this admin are disabled: the
+    // response stays the same 200 { challengeId } with admin_id null and no e-mail is sent.
+    const active =
+      passwordAdmin !== undefined &&
+      !(await this.throttle.isBlocked("admin_verify_admin", { email: passwordAdmin.id, ip }))
+        ? passwordAdmin
+        : undefined;
     const code = active ? generateCode() : undefined;
     // Always a real challenge row (and a hash of a 6-digit code), so shape and timing match.
     const codeHash = hashSessionToken(code ?? generateCode());
@@ -116,6 +126,13 @@ export class AdminAuthService implements OnModuleInit {
    * Consumes the challenge and creates the admin session. Unknown, expired, used, disabled-admin
    * or over-limit challenges answer `401 invalid_credentials`; each attempt increments `attempts`
    * (up to 5) before the constant-time hash comparison. The code is single use.
+   *
+   * Known-admin challenges also count against the per-admin daily ceiling (`admin_verify_admin`,
+   * keyed by admin id): 20 failed codes in 24 h, across challenges. When the ceiling is hit the
+   * same `429 too_many_attempts` as the IP throttle is returned, a warning is logged and new
+   * challenges for that admin are disabled until the window ends. Successful verification gives
+   * the attempt back. Failed verifications of known admins are recorded as `login_failed` with no
+   * code or e-mail; successful ones as `login`.
    */
   async verify(challengeId: string, code: string, ip: string): Promise<AdminVerifyResponse> {
     await this.throttle.hitAll(VERIFY_SCOPES, { email: "", ip });
@@ -139,7 +156,24 @@ export class AdminAuthService implements OnModuleInit {
     if (!challenge) throw invalidCredentials();
 
     const matches = sameHash(hashSessionToken(code), challenge.codeHash);
-    if (!matches || challenge.adminId === null) throw invalidCredentials();
+    if (challenge.adminId === null) throw invalidCredentials();
+    const adminId = challenge.adminId;
+    const subject: ThrottleSubject = { email: adminId, ip };
+    try {
+      await this.throttle.hit("admin_verify_admin", subject);
+    } catch (error: unknown) {
+      if (error instanceof TooManyAttemptsException) {
+        this.logger.warn(
+          "admin code verification ceiling reached; new challenges disabled for 24 h",
+        );
+      }
+      await this.recordLoginFailed(adminId, ip);
+      throw error;
+    }
+    if (!matches) {
+      await this.recordLoginFailed(adminId, ip);
+      throw invalidCredentials();
+    }
 
     const created = await this.database.db.transaction(async (tx) => {
       const [used] = await tx
@@ -161,9 +195,37 @@ export class AdminAuthService implements OnModuleInit {
         .limit(1);
       if (!admin) return null;
       const token = await this.sessions.create(tx, admin.id, ip);
+      await this.actions.record(tx, {
+        adminId: admin.id,
+        ip,
+        action: "login",
+        targetType: null,
+        targetId: null,
+        reason: null,
+        before: null,
+        after: null,
+      });
       return { token, admin: { email: admin.email, role: admin.role } };
     });
-    if (!created) throw invalidCredentials();
+    if (!created) {
+      await this.recordLoginFailed(adminId, ip);
+      throw invalidCredentials();
+    }
+    await this.throttle.refund("admin_verify_admin", subject);
     return created;
+  }
+
+  /** Records a failed verification of a known admin; never the code, e-mail or other secrets. */
+  private async recordLoginFailed(adminId: string, ip: string): Promise<void> {
+    await this.actions.record(this.database.db, {
+      adminId,
+      ip,
+      action: "login_failed",
+      targetType: null,
+      targetId: null,
+      reason: null,
+      before: null,
+      after: null,
+    });
   }
 }

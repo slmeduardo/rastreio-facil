@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   type AdminBanResponse,
@@ -15,7 +16,6 @@ import {
   type AdminUserSearchResponse,
   distanceMeters,
   emailSchema,
-  type LoadReceipt,
 } from "@rastreio/shared";
 import {
   and,
@@ -68,11 +68,6 @@ function conflict(code: "already_banned" | "account_unavailable"): ConflictExcep
   return new ConflictException({ code });
 }
 
-/** Escapes `LIKE` wildcards with `!`, so a prefix search never becomes a pattern. */
-function likePrefix(value: string): string {
-  return `${value.toLowerCase().replace(/[!%_]/g, (char) => `!${char}`)}%`;
-}
-
 type FraudFlagRow = typeof fraudFlags.$inferSelect;
 
 /**
@@ -95,37 +90,55 @@ export class AdminPanelService {
   ) {}
 
   /**
-   * Search by exact email (case-insensitive), user id (uuid) or email prefix (3+ characters):
-   * at most 20 accounts, newest first, email always masked.
+   * Search by exact email (case-insensitive) or user id (uuid) only: no prefix matching, so the
+   * panel cannot be used to reconstruct an address. At most 20 accounts (one in practice), newest
+   * first, email always masked. Every search is logged as `search_users` with target `"email"` or
+   * `"id"`, never the clear e-mail, and only a sha256 of the normalized query in `after`.
    */
-  async searchUsers(query: string): Promise<AdminUserSearchResponse> {
+  async searchUsers(adminId: string, ip: string, query: string): Promise<AdminUserSearchResponse> {
     const trimmed = query.trim();
     const db = this.database.db;
-    let filter: SQL;
-    if (z.uuid().safeParse(trimmed).success) {
-      filter = eq(users.id, trimmed);
+    const uuid = z.uuid().safeParse(trimmed);
+    let targetId: "id" | "email";
+    let normalized: string;
+    let filter: SQL | undefined;
+    if (uuid.success) {
+      targetId = "id";
+      normalized = trimmed.toLowerCase();
+      filter = eq(users.id, normalized);
     } else {
+      targetId = "email";
       const email = emailSchema.safeParse(trimmed);
-      if (email.success) {
-        filter = eq(users.email, email.data);
-      } else {
-        filter = sql`${users.email} like ${likePrefix(trimmed)} escape '!'`;
-      }
+      normalized = email.success ? email.data : trimmed.toLowerCase();
+      filter = email.success ? eq(users.email, email.data) : undefined;
     }
-    const rows = await db
-      .select({
-        id: users.id,
-        role: users.role,
-        name: users.name,
-        email: users.email,
-        createdAt: users.createdAt,
-        deletedAt: users.deletedAt,
-        bannedAt: users.bannedAt,
-      })
-      .from(users)
-      .where(filter)
-      .orderBy(desc(users.createdAt), desc(users.id))
-      .limit(USER_SEARCH_LIMIT);
+    const rows =
+      filter === undefined
+        ? []
+        : await db
+            .select({
+              id: users.id,
+              role: users.role,
+              name: users.name,
+              email: users.email,
+              createdAt: users.createdAt,
+              deletedAt: users.deletedAt,
+              bannedAt: users.bannedAt,
+            })
+            .from(users)
+            .where(filter)
+            .orderBy(desc(users.createdAt), desc(users.id))
+            .limit(USER_SEARCH_LIMIT);
+    await this.actions.record(db, {
+      adminId,
+      ip,
+      action: "search_users",
+      targetType: "query",
+      targetId,
+      reason: null,
+      before: null,
+      after: { querySha256: createHash("sha256").update(normalized).digest("hex") },
+    });
     return {
       users: rows.map((row) => ({
         id: row.id,
@@ -446,8 +459,6 @@ export class AdminPanelService {
       receipt: receipt
         ? {
             takenAt: receipt.takenAt.toISOString(),
-            lat: receipt.lat,
-            lng: receipt.lng,
             isMocked: receipt.isMocked,
             sizeBytes: receipt.sizeBytes,
             photoDeletedAt: receipt.photoDeletedAt?.toISOString() ?? null,
@@ -470,14 +481,19 @@ export class AdminPanelService {
     return result;
   }
 
-  /** Raw tracking points, or the route summary once they were purged; logs view_points with reason. */
+  /**
+   * Raw tracking points, or the route summary once they were purged; logs view_points with reason.
+   * Throttled per admin (60/hour).
+   */
   async viewPoints(
     adminId: string,
+    adminEmail: string,
     ip: string,
     loadId: string,
     reason: string | null | undefined,
   ): Promise<AdminLoadPointsResponse> {
     const trimmed = this.actions.requireReason(reason);
+    await this.throttle.hit("admin_view_points_email", { email: adminEmail, ip });
     const db = this.database.db;
     const [load] = await db
       .select({ id: loads.id })
@@ -539,15 +555,20 @@ export class AdminPanelService {
     };
   }
 
-  /** The receipt photo like the shipper route; logs view_receipt with reason, never the photo. */
+  /**
+   * The receipt photo and its exact position like the support route; logs view_receipt with
+   * reason, never the photo or coordinates. Throttled per admin (60/hour).
+   */
   async viewReceipt(
     adminId: string,
+    adminEmail: string,
     ip: string,
     loadId: string,
     reason: string | null | undefined,
   ): Promise<AdminReceiptResponse> {
     const trimmed = this.actions.requireReason(reason);
-    const receipt: LoadReceipt = await this.loadsService.receiptForSupport(loadId);
+    await this.throttle.hit("admin_view_receipt_email", { email: adminEmail, ip });
+    const receipt = await this.loadsService.receiptForSupport(loadId);
     await this.actions.recordMutation(this.database.db, {
       adminId,
       ip,
@@ -618,7 +639,11 @@ export class AdminPanelService {
     return { field, value };
   }
 
-  /** Bans an account with a reason (superadmin only at the route); logs before/after. */
+  /**
+   * Bans an account with a reason (superadmin only at the route) and records `ban_user` in the
+   * same transaction. The row is locked with `FOR UPDATE`; a concurrent ban waits, sees it already
+   * banned and gets `409 already_banned` without an extra record.
+   */
   async ban(
     adminId: string,
     ip: string,
@@ -627,41 +652,46 @@ export class AdminPanelService {
   ): Promise<AdminBanResponse> {
     const trimmed = this.actions.requireReason(reason);
     const db = this.database.db;
-    const [user] = await db
-      .select({ id: users.id, bannedAt: users.bannedAt, deletedAt: users.deletedAt })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    if (!user) throw notFound();
-    if (user.bannedAt !== null) throw conflict("already_banned");
-    if (user.deletedAt !== null) throw conflict("account_unavailable");
+    return db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: users.id, bannedAt: users.bannedAt, deletedAt: users.deletedAt })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for("update");
+      if (!user) throw notFound();
+      if (user.bannedAt !== null) throw conflict("already_banned");
+      if (user.deletedAt !== null) throw conflict("account_unavailable");
 
-    await this.bans.ban(userId, trimmed);
-    const [updated] = await db
-      .select({ bannedAt: users.bannedAt, banReason: users.banReason })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    if (!updated?.bannedAt || updated.banReason === null) {
-      throw new Error("ban did not persist");
-    }
-    const bannedAt = updated.bannedAt.toISOString();
-    await this.actions.recordMutation(db, {
-      adminId,
-      ip,
-      action: "ban_user",
-      targetType: "user",
-      targetId: userId,
-      reason: trimmed,
-      before: { bannedAt: null },
-      after: { bannedAt, banReason: updated.banReason },
+      const changed = await this.bans.banInTx(tx, userId, trimmed);
+      if (!changed) throw conflict("already_banned");
+      const [updated] = await tx
+        .select({ bannedAt: users.bannedAt, banReason: users.banReason })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (!updated?.bannedAt || updated.banReason === null) {
+        throw new Error("ban did not persist");
+      }
+      const bannedAt = updated.bannedAt.toISOString();
+      await this.actions.recordMutation(tx, {
+        adminId,
+        ip,
+        action: "ban_user",
+        targetType: "user",
+        targetId: userId,
+        reason: trimmed,
+        before: { bannedAt: null },
+        after: { bannedAt, banReason: updated.banReason },
+      });
+      return { bannedAt, banReason: updated.banReason };
     });
-    return { bannedAt, banReason: updated.banReason };
   }
 
   /**
    * Sends the standard password reset link through the normal request path (per-email and IP
-   * throttles included); logs send_password_reset. Deleted or banned accounts are unavailable.
+   * throttles included). The `send_password_reset` intent is recorded BEFORE the send; a throttled
+   * or failed request keeps that record and the error goes back to the caller, without an extra
+   * row (the record explains who asked and why). Deleted or banned accounts are unavailable.
    */
   async sendPasswordReset(
     adminId: string,
@@ -686,7 +716,6 @@ export class AdminPanelService {
       throw conflict("account_unavailable");
     }
 
-    await this.passwordReset.request({ email: user.email }, ip);
     await this.actions.recordMutation(db, {
       adminId,
       ip,
@@ -695,8 +724,9 @@ export class AdminPanelService {
       targetId: userId,
       reason: trimmed,
       before: null,
-      after: { sent: true },
+      after: null,
     });
+    await this.passwordReset.request({ email: user.email }, ip);
     return { sent: true };
   }
 

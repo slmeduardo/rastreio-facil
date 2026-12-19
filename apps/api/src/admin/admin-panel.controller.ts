@@ -61,13 +61,15 @@ const reasonPipe = new ZodValidationPipe(adminReasonRequestSchema);
 export class AdminPanelController {
   constructor(private readonly panel: AdminPanelService) {}
 
-  /** Search accounts by exact email, id or email prefix; masked, newest first, max 20. */
+  /** Search accounts by exact email or id; masked, newest first, logged, max 20. */
   @Get("users")
   @Header("Cache-Control", "no-store")
   searchUsers(
+    @CurrentAdmin() admin: AdminContext,
+    @Ip() ip: string,
     @Query(new ZodValidationPipe(adminUserSearchQuerySchema)) query: AdminUserSearchQuery,
   ): Promise<AdminUserSearchResponse> {
-    return this.panel.searchUsers(query.query);
+    return this.panel.searchUsers(admin.admin.id, ip, query.query);
   }
 
   /** Account, loads, money, masked payout data, fraud flags and ban info; logs view_user. */
@@ -102,10 +104,10 @@ export class AdminPanelController {
     @Param("id", adminUuidPipe) id: string,
     @Body(reasonPipe) body: AdminReasonRequest,
   ): Promise<AdminLoadPointsResponse> {
-    return this.panel.viewPoints(admin.admin.id, ip, id, body.reason);
+    return this.panel.viewPoints(admin.admin.id, admin.admin.email, ip, id, body.reason);
   }
 
-  /** Receipt photo (`410 receipt_expired` after retention) with a reason; logs view_receipt. */
+  /** Receipt photo and exact position (`410 receipt_expired` after retention) with a reason. */
   @Post("loads/:id/receipt")
   @HttpCode(200)
   @Header("Cache-Control", "no-store")
@@ -115,7 +117,7 @@ export class AdminPanelController {
     @Param("id", adminUuidPipe) id: string,
     @Body(reasonPipe) body: AdminReasonRequest,
   ): Promise<AdminReceiptResponse> {
-    return this.panel.viewReceipt(admin.admin.id, ip, id, body.reason);
+    return this.panel.viewReceipt(admin.admin.id, admin.admin.email, ip, id, body.reason);
   }
 
   /** Clear value of one masked field with a reason; throttled, logs reveal_<field> without it. */

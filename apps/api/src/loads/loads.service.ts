@@ -1,5 +1,5 @@
 import { GoneException, Injectable, NotFoundException } from "@nestjs/common";
-import type { ApiError, Load, LoadLive, LoadReceipt } from "@rastreio/shared";
+import type { AdminReceiptResponse, ApiError, Load, LoadLive, LoadReceipt } from "@rastreio/shared";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
 import { deliveryReceipts, loadAddressEdits, loadCodes, loads, pixCharges } from "../db/schema.js";
@@ -40,23 +40,27 @@ export class LoadsService {
    * retention deleted the photo, `404` otherwise (rule 13).
    */
   async receipt(shipperId: string, loadId: string): Promise<LoadReceipt> {
-    return this.readReceipt(
+    const receipt = await this.readReceipt(
       and(eq(loads.id, loadId), eq(loads.shipperId, shipperId), eq(loads.status, "closed")),
     );
+    return { takenAt: receipt.takenAt, photoBase64: receipt.photoBase64 };
   }
 
   /**
-   * The receipt photo of a closed load for the support panel (part 12); the caller records the
-   * audit with the mandatory reason. Same `404` and `410 receipt_expired` as the shipper route.
+   * The receipt photo of a closed load for the support panel (part 12), including the exact
+   * position (only behind the audited route with reason); same `404` and `410 receipt_expired` as
+   * the shipper route.
    */
-  async receiptForSupport(loadId: string): Promise<LoadReceipt> {
+  async receiptForSupport(loadId: string): Promise<AdminReceiptResponse> {
     return this.readReceipt(and(eq(loads.id, loadId), eq(loads.status, "closed")));
   }
 
-  private async readReceipt(filter: SQL | undefined): Promise<LoadReceipt> {
+  private async readReceipt(filter: SQL | undefined): Promise<AdminReceiptResponse> {
     const [row] = await this.database.db
       .select({
         takenAt: deliveryReceipts.takenAt,
+        lat: deliveryReceipts.lat,
+        lng: deliveryReceipts.lng,
         key: deliveryReceipts.storageKey,
         photoDeletedAt: deliveryReceipts.photoDeletedAt,
       })
@@ -70,7 +74,12 @@ export class LoadsService {
     }
     const photo = await this.storage.get(row.key);
     if (!photo) throw notFound();
-    return { takenAt: row.takenAt.toISOString(), photoBase64: photo.toString("base64") };
+    return {
+      takenAt: row.takenAt.toISOString(),
+      lat: row.lat,
+      lng: row.lng,
+      photoBase64: photo.toString("base64"),
+    };
   }
 
   /**

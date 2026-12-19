@@ -2,7 +2,6 @@ import { z } from "zod";
 import { emailSchema, opaqueTokenSchema, PASSWORD_MAX_LENGTH, userRoleSchema } from "./auth.ts";
 import { shipperCreditsSchema } from "./credits.ts";
 import { loadPlaceSchema, loadTimelineEventSchema } from "./load.ts";
-import { loadReceiptSchema } from "./receipt.ts";
 import { PIX_KEY_TYPES, WITHDRAWAL_STATUSES, walletEntrySchema } from "./wallet.ts";
 
 /** Support panel roles (part 12; same list as ADMIN_ROLES in apps/api/src/db/schema.ts). */
@@ -63,7 +62,7 @@ export const adminActionsResponseSchema = z.strictObject({
 });
 export type AdminActionsResponse = z.infer<typeof adminActionsResponseSchema>;
 
-/** Search query of `GET /admin/users`: exact email, user id or email prefix (3+ characters). */
+/** Search query of `GET /admin/users`: an exact email (case-insensitive) or a user id (uuid). */
 export const adminUserSearchQuerySchema = z.object({
   query: z.string().trim().min(3).max(254),
 });
@@ -229,8 +228,6 @@ export type AdminAddressEdit = z.infer<typeof adminAddressEditSchema>;
 
 export const adminReceiptMetadataSchema = z.strictObject({
   takenAt: z.string(),
-  lat: z.number(),
-  lng: z.number(),
   isMocked: z.boolean(),
   sizeBytes: z.int().positive(),
   photoDeletedAt: z.string().nullable(),
@@ -301,8 +298,13 @@ export const adminLoadPointsResponseSchema = z.strictObject({
 });
 export type AdminLoadPointsResponse = z.infer<typeof adminLoadPointsResponseSchema>;
 
-/** Same shape as the shipper's receipt route: device time and the JPEG in base64. */
-export const adminReceiptResponseSchema = loadReceiptSchema;
+/** Same shape as the shipper's receipt route plus the exact photo position (reason is logged). */
+export const adminReceiptResponseSchema = z.strictObject({
+  takenAt: z.string(),
+  photoBase64: z.string().min(1),
+  lat: z.number(),
+  lng: z.number(),
+});
 export type AdminReceiptResponse = z.infer<typeof adminReceiptResponseSchema>;
 
 export const adminRevealResponseSchema = z.strictObject({

@@ -10,6 +10,7 @@ import {
 } from "@rastreio/shared";
 import { AdminRoute } from "../auth/access.decorators.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { DatabaseService } from "../db/database.service.js";
 import { AdminPublic, AdminRoles } from "./admin-access.decorators.js";
 import { AdminActionsService } from "./admin-actions.service.js";
 import { AdminAuthService } from "./admin-auth.service.js";
@@ -31,6 +32,7 @@ export class AdminController {
     private readonly auth: AdminAuthService,
     private readonly sessions: AdminSessionService,
     private readonly actions: AdminActionsService,
+    private readonly database: DatabaseService,
   ) {}
 
   /** Always `200 { challengeId }`, even for unknown email, wrong password or disabled admin. */
@@ -57,12 +59,22 @@ export class AdminController {
     return this.auth.verify(body.challengeId, body.code, ip);
   }
 
-  /** Deletes the admin session of the `x-admin-session` header. */
+  /** Deletes the admin session of the `x-admin-session` header and records `logout`. */
   @Post("logout")
   @HttpCode(204)
   @Header("Cache-Control", "no-store")
-  async logout(@CurrentAdmin() admin: AdminContext): Promise<void> {
+  async logout(@CurrentAdmin() admin: AdminContext, @Ip() ip: string): Promise<void> {
     await this.sessions.revoke(admin.sessionId);
+    await this.actions.record(this.database.db, {
+      adminId: admin.admin.id,
+      ip,
+      action: "logout",
+      targetType: null,
+      targetId: null,
+      reason: null,
+      before: null,
+      after: null,
+    });
   }
 
   /** The latest 100 recorded actions, newest first (superadmin only). */
