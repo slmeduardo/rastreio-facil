@@ -108,19 +108,23 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
 - [ ] **HTTPS com HSTS no domínio real** (regra 12: dados "criptografados em trânsito"): certificado e
       proxy do host; conferir no deploy real que a API chega em `https://` com os cabeçalhos e HSTS.
 - [ ] `CORS_ORIGINS` só com origens `https://`.
-- [ ] `TRUST_PROXY` com os IPs/CIDRs do proxy real ou `loopback`/`linklocal`/`uniquelocal` (nunca número,
-      `true` nem CIDR mais largo que /8 ou /7; a API recusa). **Verificado no deploy real:** um login
-      errado feito pelo proxy grava a linha `login_ip` com `throttleKeyHash(segredo, "login_ip", <IP
-  público de quem testou>)`, e não com a do IP do proxy.
-- [ ] `THROTTLE_KEY_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -base64 32`), guardado
-      como segredo do provedor, nunca no repositório.
+- [ ] `TRUST_PROXY` com os IPs/CIDRs do proxy real (no Fly, a faixa dos proxies **confirmada no
+      deploy real**; não presuma `loopback`; nunca número, `true` nem CIDR mais largo que /8 ou /7;
+      a API recusa). **Verificar no deploy real** por comportamento, a partir de duas redes
+      diferentes: esgotar o limite de IP em uma e conferir `429` nela com a outra ainda tentando
+      (se `TRUST_PROXY` estiver errado, todas caem juntas). Não ler linhas de `auth_throttles` (o IP
+      fica só em HMAC) nem criar endpoint temporário para imprimir `request.ip`.
+- [ ] `THROTTLE_KEY_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -hex 32`), guardado
+      como segredo do provedor, nunca no repositório; definido uma vez (redefinir apaga os
+      contadores/bloqueios de throttle em vigor).
 - [ ] `ADMIN_ALLOWED_IPS` com os IPs/CIDRs de onde o painel de suporte pode ser acessado (obrigatório e
       não vazio em produção; fora da lista, toda rota `/admin` responde `404`; vazio fora de produção só
       aceita loopback). O primeiro `superadmin` é criado no servidor com
       `pnpm --filter @rastreio/api admin:create --email … --role superadmin`, digitando a senha pela
       entrada padrão ([admin.md](../architecture/admin.md#criar-um-admin)).
-- [ ] `CPF_HASH_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -base64 32`), guardado como
-      segredo do provedor, nunca no repositório; nunca girar sem recalcular os hashes de `banned_cpfs`.
+- [ ] `CPF_HASH_SECRET` com pelo menos 32 bytes aleatórios (`openssl rand -hex 32`), guardado como
+      segredo do provedor, nunca no repositório; definido uma vez, nunca girar sem recalcular os
+      hashes de `banned_cpfs`.
 - [ ] **Log do Postgres sem dado pessoal:** `log_error_verbosity = terse` (tira o
       `DETAIL: Key (email)=(…)`), `log_min_error_statement = panic`, `log_parameter_max_length_on_error = 0`,
       `log_parameter_max_length = 0`, `log_statement = none`; conferir `log_min_duration_statement` e
@@ -137,11 +141,13 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       e trata o ambiente como dev (o Pix simulado só sobe com `NODE_ENV` explícito de dev/teste e banco
       local, plano 0020).
 - [x] **Papel do banco da API separado do dono das migrations** (parte 16, AC-16.2): `rastreio_app`,
-      criado por `apps/api/scripts/db-roles.sql`, não é dono, não tem `TRUNCATE` nem
+      criado por `apps/api/scripts/db-roles.sql` rodado como o mesmo usuário de
+      `MIGRATION_DATABASE_URL` (sem superusuário também funciona), não é dono, não tem `TRUNCATE` nem
       `ALTER`/`DISABLE TRIGGER` — o só de inclusão de `admin_actions` depende dos gatilhos
-      `admin_actions_append_only` e `admin_actions_no_truncate` —, e as tabelas, sequências e funções
-      futuras do dono entram por `ALTER DEFAULT PRIVILEGES`; `apps/api/src/db/db-roles.int-spec.ts`
-      prova leitura, escrita e as três recusas.
+      `admin_actions_append_only` e `admin_actions_no_truncate` —, não tem `TEMP` no banco nem
+      `CREATE` no schema `public` (revogados do `PUBLIC` e conferidos), e as tabelas, sequências e
+      funções futuras do dono entram por `ALTER DEFAULT PRIVILEGES`; `apps/api/src/db/db-roles.int-spec.ts`
+      prova leitura, escrita, as três recusas e as novas recusas de objeto temporário/`public`.
 - [ ] **Travas de dinheiro para o papel da API** (plano 0019, Em aberto 11): `REVOKE` de escrita direta
       nas tabelas de dinheiro (`shipper_credit_balances`) e funções de lançamento `SECURITY DEFINER`;
       as travas do banco não valem para o dono das tabelas.
@@ -152,11 +158,14 @@ Um item de plano só é marcado `[x]` quando o PR dele estiver **na `main`**.
       `index.html`, rotas do embarcador e ausência de segredos (`.github/scripts/ci-image-smoke.sh`).
 - [ ] **CSP e `Referrer-Policy` do site** (dono, no CDN; headers do servidor estático; o token da sessão fica no
       `localStorage`, plano 0009, Em aberto 3, `[A CONFIRMAR]`): `Content-Security-Policy: default-src
-  'self'; script-src 'self'; connect-src 'self' <API_ORIGIN>; img-src 'self' data:; style-src 'self'
-  'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
-      (`'unsafe-inline'` em estilos porque o `react-native-web` injeta `<style>`) e `Referrer-Policy:
-  no-referrer`, validados com `npx expo export -p web` (plano 0014, Testes manuais 4). A CSP
-      recomendada e os demais cabeçalhos do CDN estão em [deploy.md](../architecture/deploy.md). Nenhum script de terceiros no
+  'self'; script-src 'self'; connect-src 'self' <API_ORIGIN>; img-src 'self' data:
+  https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none';
+  base-uri 'none'; frame-ancestors 'none'; form-action 'self'` (blocos do Leaflet em
+      `tile.openstreetmap.org`; `https://tiles.openfreemap.org` é só do app nativo, não entra na CSP do
+      site; `'unsafe-inline'` em estilos porque o `react-native-web` injeta `<style>`; fontes empacotadas
+      pelo `expo-font` vêm da própria origem) e `Referrer-Policy: no-referrer`, validados com
+      `npx expo export -p web` (plano 0014, Testes manuais 4). A CSP recomendada e os demais cabeçalhos
+      do CDN estão em [deploy.md](../architecture/deploy.md). Nenhum script de terceiros no
       site; o primeiro que entrar reabre a decisão do cookie `HttpOnly`.
 - [ ] `SUPPORT_EMAIL` com uma caixa **monitorada** (a API não sobe em produção sem ele): é o endereço
       que o aviso de exclusão de conta dá a quem não pediu a exclusão (plano 0008).

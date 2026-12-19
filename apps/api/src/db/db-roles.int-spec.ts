@@ -1,36 +1,66 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runMigrations } from "./migrate.js";
 import { resolveTestDatabaseUrl } from "./test-database.js";
 
 /**
  * The API role created by `apps/api/scripts/db-roles.sql` (part 16, AC-16.2): it reads and writes
- * like the API needs, but cannot disable triggers, truncate `admin_actions` or bypass replication
- * role checks. The script stays a psql script; here its psql meta-command is stripped and the
- * `:'app_password'` variable is substituted, because psql is not guaranteed in CI.
+ * like the API needs, but cannot disable triggers, truncate `admin_actions`, bypass replication
+ * role checks, create temporary objects or create in schema public. The script runs here as a
+ * throwaway NON-superuser database owner (with CREATEROLE), on a throwaway database owned by it, so
+ * a managed Postgres without superuser support is covered too. The role and database names are
+ * unique per run: an existing developer `rastreio_app` is never dropped or altered.
  */
 
-const ROLE_NAME = "rastreio_app";
+const SUFFIX = randomBytes(6).toString("hex");
+const ROLE_NAME = `rastreio_app_test_${SUFFIX}`;
+const OWNER_ROLE = `rastreio_owner_${SUFFIX}`;
+const DATABASE_NAME = `rastreio_roles_${SUFFIX}`;
 const SCRIPT = readFileSync(new URL("../../scripts/db-roles.sql", import.meta.url), "utf8");
+const appPassword = randomBytes(32).toString("hex");
+const ownerPassword = randomBytes(32).toString("hex");
 
-/** Turns the psql script into plain SQL for the Node driver. */
-function sqlForNode(script: string, password: string): string {
+/**
+ * Turns the psql script into plain SQL for the Node driver: drops the psql guard blocks, strips
+ * meta-commands, substitutes `:'app_password'` and swaps the fixed `rastreio_app` name for the
+ * unique role of this run. The guard is psql-only (`\if`, `\echo`, `\gset`); here the password is
+ * always supplied and non-empty.
+ */
+function sqlForNode(script: string, password: string, roleName: string): string {
   const literal = `'${password.replaceAll("'", "''")}'`;
-  return script
-    .split("\n")
-    .filter((line) => !/^\s*\\/.test(line))
+  const kept: string[] = [];
+  let guardDepth = 0;
+  for (const line of script.split("\n")) {
+    if (/^\s*\\if\b/.test(line)) {
+      guardDepth += 1;
+      continue;
+    }
+    if (guardDepth > 0) {
+      if (/^\s*\\endif\b/.test(line)) guardDepth -= 1;
+      continue;
+    }
+    if (/^\s*\\/.test(line)) continue;
+    if (/\\gset\s*$/.test(line)) continue;
+    kept.push(line);
+  }
+  return kept
     .join("\n")
-    .replaceAll(":'app_password'", literal);
+    .replaceAll(":'app_password'", literal)
+    .replaceAll("rastreio_app", roleName);
 }
 
-async function dropAppRole(owner: postgres.Sql): Promise<void> {
-  const [role] = await owner<{ exists: boolean }[]>`
-    select exists(select 1 from pg_roles where rolname = ${ROLE_NAME}) as exists
-  `;
-  if (!role?.exists) return;
-  await owner.unsafe(`DROP OWNED BY ${ROLE_NAME}`);
-  await owner.unsafe(`DROP ROLE ${ROLE_NAME}`);
+function sqlLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+function databaseUrl(base: string, username: string, password: string): string {
+  const url = new URL(base);
+  url.username = username;
+  url.password = password;
+  url.pathname = `/${DATABASE_NAME}`;
+  return url.href;
 }
 
 async function permissionDenied(query: Promise<unknown>): Promise<unknown> {
@@ -44,54 +74,110 @@ async function permissionDenied(query: Promise<unknown>): Promise<unknown> {
   return caught;
 }
 
+let admin: postgres.Sql;
 let owner: postgres.Sql;
 let app: postgres.Sql;
-const appPassword = randomBytes(24).toString("base64url");
 
 beforeAll(async () => {
-  const ownerUrl = resolveTestDatabaseUrl();
-  owner = postgres(ownerUrl, { max: 1, onnotice: () => {} });
-  await dropAppRole(owner);
-  await owner.unsafe(sqlForNode(SCRIPT, appPassword));
+  const baseUrl = resolveTestDatabaseUrl();
+  admin = postgres(baseUrl, { max: 1, onnotice: () => {} });
+  await admin.unsafe(
+    `CREATE ROLE ${OWNER_ROLE} LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD ${sqlLiteral(ownerPassword)}`,
+  );
+  await admin.unsafe(`CREATE DATABASE ${DATABASE_NAME} OWNER ${OWNER_ROLE}`);
 
-  const appUrl = new URL(ownerUrl);
-  appUrl.username = ROLE_NAME;
-  appUrl.password = appPassword;
-  app = postgres(appUrl.href, { max: 1, onnotice: () => {} });
+  const ownerUrl = databaseUrl(baseUrl, OWNER_ROLE, ownerPassword);
+  await runMigrations(ownerUrl);
+  owner = postgres(ownerUrl, { max: 1, onnotice: () => {} });
+  await owner.unsafe(sqlForNode(SCRIPT, appPassword, ROLE_NAME));
+
+  app = postgres(databaseUrl(baseUrl, ROLE_NAME, appPassword), { max: 1, onnotice: () => {} });
 });
 
 afterAll(async () => {
   try {
     await app?.end();
   } finally {
-    if (owner) {
-      await dropAppRole(owner);
-      await owner.end();
+    try {
+      await owner?.end();
+    } finally {
+      if (admin) {
+        try {
+          await admin.unsafe(`DROP DATABASE IF EXISTS ${DATABASE_NAME} WITH (FORCE)`);
+          await admin.unsafe(`DROP ROLE IF EXISTS ${ROLE_NAME}`);
+          await admin.unsafe(`DROP ROLE IF EXISTS ${OWNER_ROLE}`);
+        } finally {
+          await admin.end();
+        }
+      }
     }
   }
 });
 
 describe("rastreio_app (AC-16.2)", () => {
-  it("is a plain non-owner login role (AC-16.2)", async () => {
+  it("is created by a non-superuser database owner with CREATEROLE (AC-16.2)", async () => {
+    const [ownerRow] = await admin<{ rolsuper: boolean; rolcreaterole: boolean; datdba: string }[]>`
+      select r.rolsuper, r.rolcreaterole, pg_get_userbyid(d.datdba) as datdba
+      from pg_roles r
+      join pg_database d on d.datname = ${DATABASE_NAME}
+      where r.rolname = ${OWNER_ROLE}
+    `;
+    expect(ownerRow).toEqual({
+      rolsuper: false,
+      rolcreaterole: true,
+      datdba: OWNER_ROLE,
+    });
+  });
+
+  it("is a plain non-owner login role and belongs to no other role (AC-16.2)", async () => {
     const [role] = await owner<
       {
         rolname: string;
+        rolcanlogin: boolean;
         rolsuper: boolean;
         rolcreatedb: boolean;
         rolcreaterole: boolean;
+        rolreplication: boolean;
         rolbypassrls: boolean;
       }[]
     >`
-      select rolname, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls
+      select rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication,
+             rolbypassrls
       from pg_roles where rolname = ${ROLE_NAME}
     `;
     expect(role).toEqual({
       rolname: ROLE_NAME,
+      rolcanlogin: true,
       rolsuper: false,
       rolcreatedb: false,
       rolcreaterole: false,
+      rolreplication: false,
       rolbypassrls: false,
     });
+    const memberships = await owner`
+      select 1
+      from pg_auth_members m
+      join pg_roles member on member.oid = m.member
+      where member.rolname = ${ROLE_NAME}
+    `;
+    expect(memberships).toHaveLength(0);
+  });
+
+  it("can be run again by the non-superuser owner, updating the existing role (AC-16.2)", async () => {
+    await expect(owner.unsafe(sqlForNode(SCRIPT, appPassword, ROLE_NAME))).resolves.toBeDefined();
+    const [role] = await owner<{ rolcanlogin: boolean }[]>`
+      select rolcanlogin from pg_roles where rolname = ${ROLE_NAME}
+    `;
+    expect(role?.rolcanlogin).toBe(true);
+  });
+
+  it("has neither TEMP on the database nor CREATE on schema public (AC-16.2)", async () => {
+    const [row] = await owner<{ temp_ok: boolean; create_ok: boolean }[]>`
+      select
+        has_database_privilege(${ROLE_NAME}, current_database(), 'TEMP') as temp_ok,
+        has_schema_privilege(${ROLE_NAME}, 'public', 'CREATE') as create_ok
+    `;
+    expect(row).toEqual({ temp_ok: false, create_ok: false });
   });
 
   it("reads and writes a normal table inside a transaction that rolls back (AC-16.2)", async () => {
@@ -145,6 +231,64 @@ describe("rastreio_app (AC-16.2)", () => {
 
   it("refuses SET session_replication_role = replica (AC-16.2)", async () => {
     await permissionDenied(app.unsafe("SET session_replication_role = replica"));
+  });
+
+  it("refuses CREATE TEMP TABLE (AC-16.2)", async () => {
+    await permissionDenied(app.unsafe("CREATE TEMP TABLE role_probe_temp (id integer)"));
+  });
+
+  it("refuses CREATE FUNCTION in pg_temp (AC-16.2)", async () => {
+    await permissionDenied(
+      app.unsafe(
+        "CREATE FUNCTION pg_temp.role_probe_fn() RETURNS integer LANGUAGE sql AS 'select 1'",
+      ),
+    );
+  });
+
+  it("refuses CREATE TABLE in schema public (AC-16.2)", async () => {
+    await permissionDenied(app.unsafe("CREATE TABLE public.role_probe_public (id integer)"));
+  });
+
+  it("gets DELETE refused by the admin_actions append-only trigger (AC-16.2)", async () => {
+    const adminId = randomUUID();
+    const actionId = randomUUID();
+    const email = `db-roles-${SUFFIX}@example.com`;
+    await owner`
+      insert into admins (id, email, password_hash, role)
+      values (${adminId}, ${email}, ${sqlLiteral("hash")}, 'superadmin')
+    `;
+    await owner`
+      insert into admin_actions (id, admin_id, ip, action)
+      values (${actionId}, ${adminId}, ${"203.0.113.10"}, ${"probe"})
+    `;
+
+    let caught: unknown;
+    try {
+      await app`delete from admin_actions`;
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ code: "23514" });
+    expect(String((caught as { message?: unknown }).message)).toContain(
+      "admin_actions_append_only",
+    );
+    const [row] = await app<{ count: number }[]>`select count(*)::int as count from admin_actions`;
+    expect(row?.count).toBeGreaterThanOrEqual(1);
+  });
+
+  it("pins search_path on every plpgsql function in schema public (AC-16.2)", async () => {
+    const rows = await owner<{ name: string; proconfig: string[] | null }[]>`
+      select p.proname as name, p.proconfig
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      join pg_language l on l.oid = p.prolang
+      where n.nspname = 'public' and l.lanname = 'plpgsql' and p.prokind = 'f'
+    `;
+    expect(rows.length).toBeGreaterThan(0);
+    const unpinned = rows.filter(
+      (row) => !(row.proconfig ?? []).includes("search_path=pg_catalog, public, pg_temp"),
+    );
+    expect(unpinned).toEqual([]);
   });
 
   it("gets privileges on tables, sequences and functions created later by the owner (AC-16.2)", async () => {

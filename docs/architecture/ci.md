@@ -11,14 +11,18 @@ paralelo:
   `drizzle.__drizzle_migrations` igual às entradas do journal; `pnpm test:db`. O `DATABASE_URL` existe
   **só** nos dois passos `db:migrate`; o `test:db` roda sem `.env` e sem `DATABASE_URL`.
 - **`image`** (Postgres 17, igual ao `docker-compose.yml`, timeout de 15 min): constrói a imagem da
-  API da raiz, cria um banco descartável `rastreio_image_smoke`, roda o migrador de produção
-  (`node dist/db/migrate.js`) duas vezes, aplica `apps/api/scripts/db-roles.sql` e confere o papel
-  `rastreio_app`; verifica que o container roda como `node` e não tem `.env`; confere que
-  `NODE_ENV=production` ainda recusa os provedores simulados (bloqueios de `apps/api/src/config/env.ts`
-  enquanto não há Pix e busca de endereço reais), sobe a API com `rastreio_app` para conferir
-  `/health` e os cabeçalhos de segurança; por fim gera o site estático
-  (`pnpm --filter @rastreio/mobile build:web`) e confere `index.html`, rotas do embarcador e ausência
-  de segredos. O roteiro fica em `.github/scripts/ci-image-smoke.sh` e roda igual na máquina.
+  API da raiz, confere tamanho e ausência de React Native/Expo, cria um banco descartável
+  `rastreio_image_smoke`, roda o migrador de produção (`node dist/db/migrate.js`) duas vezes, aplica
+  `apps/api/scripts/db-roles.sql` (senha por `\set` na entrada padrão) e confere o papel
+  `rastreio_app`; verifica que o container roda como `node`, que o código em `/app` é do root (não
+  gravável pelo `node`) e que não há `.env`/`.env.*` (fora `.env.example`); confere que
+  `NODE_ENV=production` recusa o boot exatamente pelas três travas esperadas (termos `"draft"`, Pix
+  real e busca de endereço real — nada além disso), e sobe a API em modo local com `rastreio_app`
+  para conferir `/health` e os cabeçalhos de segurança sem HSTS (a matriz completa de cabeçalhos e
+  o HSTS de produção ficam em `app-setup.int-spec.ts`; o papel e as recusas do banco em
+  `db-roles.int-spec.ts`); por fim gera o site estático (`pnpm --filter @rastreio/mobile build:web`)
+  e confere `index.html`, rotas do embarcador e ausência de segredos. O roteiro fica em
+  `.github/scripts/ci-image-smoke.sh` e roda igual na máquina.
 - **Migrations commitadas são append-only:** a CI reprova o PR que modifica, apaga ou renomeia um `.sql`
   ou snapshot já existente na base. O migrator não compara o hash, então uma edição nunca chegaria aos
   bancos existentes. O `_journal.json` também é append-only: as entradas da base precisam continuar

@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Deploy smoke test for part 16: proves AC-16.1 (the API image boots from a production-like setup,
-# migrations run with the production command, /health, security headers, non-root and no .env) and
-# AC-16.4 (the shipper web site builds as static files with no secret). Also checks the API role
-# (AC-16.2) is the one booting the image, and HSTS-free local/CI HTTP stays usable.
+# Deploy smoke test for part 16. Today it proves AC-16.1 as far as the code allows: the API image
+# builds and migrates twice with the production migrator, runs non-root without any .env file,
+# NODE_ENV=production refuses to boot ONLY for the three expected locks (real Pix, real geocoder
+# and draft terms — asserted as the exact error line), and a local-mode boot with `rastreio_app`
+# answers /health with the security headers (no HSTS outside production). The full header matrix
+# and HSTS in production are covered by `apps/api/src/app-setup.int-spec.ts`.
+# AC-16.2 is covered by `apps/api/src/db/db-roles.int-spec.ts`; the role is created here too.
+# Also checks the image size/React Native guard and AC-16.4 (the shipper web site builds as static
+# files with no secret).
 #
 # Requirements: Docker, pnpm, node and openssl. The Postgres service on localhost:5432 uses the
 # local/CI-only rastreio/rastreio credential (see docker-compose.yml and ci.yml).
@@ -57,18 +62,50 @@ admin_psql -c "create database ${DB_NAME}" >/dev/null
 
 echo "==> Build the API image from the repository root (AC-16.1)"
 docker build -f apps/api/Dockerfile -t "$IMAGE" .
+
+# Optional peers of the shared lockfile once pulled React Native into the API (about 1 GB).
+size_bytes="$(docker image inspect "$IMAGE" --format '{{.Size}}')"
+echo "image size: $((size_bytes / 1024 / 1024)) MB"
+if [ "$size_bytes" -gt $((500 * 1024 * 1024)) ]; then
+  echo "the API image is over 500 MB: check for app-only packages in /app/node_modules" >&2
+  exit 1
+fi
+if docker run --rm --entrypoint sh "$IMAGE" -c 'ls /app/node_modules/.pnpm | grep -E "^(react-native|expo)[@-]"' >/dev/null; then
+  echo "the API image carries React Native or Expo packages" >&2
+  exit 1
+fi
 docker image inspect "$IMAGE" --format 'image size: {{.Size}} bytes'
 
-echo "==> Image runs as node (not root) and has no .env (AC-16.1)"
+echo "==> Image runs as node (not root), code is read-only for it and has no .env (AC-16.1)"
 docker run --rm --entrypoint sh "$IMAGE" -c '
-  test "$(id -u)" != "0"
-  test "$(id -un)" = "node"
-  test ! -e /app/.env
-  if find /app -name ".env" -print -quit | grep -q .; then
-    echo "a .env file entered the image" >&2
+  set -eu
+  uid="$(id -u)"
+  if [ "$uid" = "0" ]; then
+    echo "the image runs as root" >&2
     exit 1
   fi
-  echo "container user=$(id -un) uid=$(id -u); no .env file"
+  user="$(id -un)"
+  if [ "$user" != "node" ]; then
+    echo "expected user node, got $user" >&2
+    exit 1
+  fi
+  for path in /app /app/dist /app/dist/main.js; do
+    if [ -e "$path" ] && [ -w "$path" ]; then
+      echo "$path is writable by $user; the image code must be root-owned" >&2
+      exit 1
+    fi
+  done
+  if [ -e /app/.env ]; then
+    echo "/app/.env entered the image" >&2
+    exit 1
+  fi
+  found="$(find / \( -path /proc -o -path /sys -o -path /dev \) -prune -o \
+    \( -name ".env" -o -name ".env.*" \) ! -name ".env.example" -print 2>/dev/null | head -n 1)"
+  if [ -n "$found" ]; then
+    echo "a .env file entered the image: $found" >&2
+    exit 1
+  fi
+  echo "container user=$user uid=$uid; code root-owned; no .env file"
 '
 
 echo "==> Apply migrations with the production migrator (AC-16.1)"
@@ -83,9 +120,11 @@ if [[ "$applied" != "$expected" ]]; then
 fi
 
 echo "==> Create/update the API role with the table owner (AC-16.2)"
-docker run --rm -i --network host "$PSQL_IMAGE" \
-  psql -v ON_ERROR_STOP=1 -v app_password="$APP_PASSWORD" "$OWNER_URL" \
-  < apps/api/scripts/db-roles.sql
+{
+  printf "\\set app_password '%s'\n" "$APP_PASSWORD"
+  cat apps/api/scripts/db-roles.sql
+} | docker run --rm -i --network host "$PSQL_IMAGE" \
+  psql -v ON_ERROR_STOP=1 "$OWNER_URL"
 
 echo "==> Prove the production environment locks still refuse fake providers (AC-16.1)"
 # PIX_PROVIDER and GEOCODER have no real implementation yet (parts 19/23). With NODE_ENV=production
@@ -118,18 +157,21 @@ prod_env=(
 )
 prod_status=0
 docker run --rm --network host "${prod_env[@]}" "$IMAGE" >"$PROD_LOG" 2>&1 || prod_status=$?
+expected_prod_error='Invalid environment: terms version "draft" cannot run in production; a real Pix provider is required in production (PIX_PROVIDER); a real address search is required in production (GEOCODER)'
 if [[ "$prod_status" -eq 0 ]]; then
   fail "NODE_ENV=production booted with simulated providers"
 fi
-grep -qF "a real Pix provider is required in production (PIX_PROVIDER)" "$PROD_LOG" \
-  || { cat "$PROD_LOG" >&2; fail "production boot did not report the Pix provider lock"; }
-grep -qF "a real address search is required in production (GEOCODER)" "$PROD_LOG" \
-  || { cat "$PROD_LOG" >&2; fail "production boot did not report the geocoder lock"; }
+if [[ "$(grep -c '^Error: Invalid environment:' "$PROD_LOG" || true)" -ne 1 ]]; then
+  cat "$PROD_LOG" >&2
+  fail "production boot must report exactly one Error: Invalid environment line"
+fi
+grep -qxF "Error: $expected_prod_error" "$PROD_LOG" \
+  || { cat "$PROD_LOG" >&2; fail "production boot did not report exactly the three expected locks (draft terms, Pix, geocoder) and nothing else"; }
 
 echo "==> Boot the API image as rastreio_app and check /health and security headers (AC-16.1, AC-16.3)"
 # Until a real Pix provider and geocoder exist, production cannot fully boot; this boot uses
 # NODE_ENV=development with the local (--network host) database so the HTTP surface can be checked.
-# The HSTS header is verified in app-setup.int-spec.ts, where NODE_ENV=production is exercised.
+# The full header matrix and HSTS are verified in app-setup.int-spec.ts.
 dev_env=(
   -e NODE_ENV=development
   -e "DATABASE_URL=$APP_URL"
@@ -139,6 +181,7 @@ dev_env=(
   -e "PIX_PROVIDER=fake"
   -e "GEOCODER=fake"
   -e "RECEIPT_STORAGE=local"
+  -e "RECEIPT_STORAGE_DIR=/tmp/rastreio-image-smoke-receipts"
   -e "MAIL_TRANSPORT=memory"
 )
 docker rm -f "$API_CONTAINER" >/dev/null 2>&1 || true

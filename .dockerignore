@@ -10,8 +10,8 @@
 .git
 .github
 .claude
-.evidence
-.impeccable
+**/.evidence
+**/.impeccable
 .turbo
 
 **/.env

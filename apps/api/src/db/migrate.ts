@@ -46,6 +46,41 @@ export async function runMigrations(
   }
 }
 
+const DATABASE_URL_PATTERN = /postgres(?:ql)?:\/\/[^\s"'`]+/gi;
+
+/** Never let a connection URL (it carries a password) reach the log. */
+export function redactDatabaseUrls(text: string): string {
+  return text.replace(DATABASE_URL_PATTERN, "postgres://[redacted]");
+}
+
+type ErrorFields = { message?: unknown; code?: unknown; cause?: unknown };
+
+/**
+ * Drizzle wraps the driver error in "Failed query: ..." and hides the real cause. Report both
+ * messages and the driver's SQLSTATE/code, never the URL (`postgres://` substrings are redacted).
+ */
+export function formatMigrationError(error: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (typeof current !== "object" || current === null || seen.has(current)) break;
+    seen.add(current);
+    const fields = current as ErrorFields;
+    const message = typeof fields.message === "string" ? fields.message.trim() : "";
+    const code =
+      typeof fields.code === "string" && fields.code !== "" ? fields.code.trim() : undefined;
+    if (message !== "" || code !== undefined) {
+      const suffix = code === undefined ? "" : ` (code ${code})`;
+      const text = redactDatabaseUrls(`${message}${suffix}`).trim();
+      if (text !== "") parts.push(depth === 0 ? text : `cause: ${text}`);
+    }
+    current = fields.cause;
+  }
+  const detail = parts.filter((part) => part !== "").join("; ");
+  return detail === "" ? "unknown error" : detail;
+}
+
 const entry = process.argv[1];
 if (entry !== undefined && resolve(entry) === fileURLToPath(import.meta.url)) {
   runMigrations().then(
@@ -53,8 +88,7 @@ if (entry !== undefined && resolve(entry) === fileURLToPath(import.meta.url)) {
       process.stdout.write("migrations applied\n");
     },
     (error: unknown) => {
-      const message = error instanceof Error ? error.message : "unknown error";
-      process.stderr.write(`migrate failed: ${message}\n`);
+      process.stderr.write(`migrate failed: ${formatMigrationError(error)}\n`);
       process.exitCode = 1;
     },
   );

@@ -431,7 +431,7 @@ describe("THROTTLE_KEY_SECRET", () => {
     const message = errorOf({ NODE_ENV: "production" });
 
     expect(message).toContain("THROTTLE_KEY_SECRET");
-    expect(message).toContain("openssl rand -base64 32");
+    expect(message).toContain("openssl rand -hex 32");
   });
 
   it.each(["development", "test"])("may be absent in %s", (nodeEnv) => {
@@ -469,7 +469,7 @@ describe("CPF_HASH_SECRET", () => {
     const message = errorOf({ NODE_ENV: "production", THROTTLE_KEY_SECRET: SECRET_32 });
 
     expect(message).toContain("CPF_HASH_SECRET");
-    expect(message).toContain("openssl rand -base64 32");
+    expect(message).toContain("openssl rand -hex 32");
   });
 
   it.each(["development", "test"])("may be absent in %s", (nodeEnv) => {
