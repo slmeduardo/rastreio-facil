@@ -153,6 +153,11 @@ describe("daily fraud signals (AC-09.6)", () => {
     });
     await deliver(shortTripPair.driver.token, shortLoadId, new Date().toISOString(), false);
 
+    // short_trip without a single tracked point: no_points.
+    const noPointsTrip = await trackedLoad();
+    const noPointsLoadId = noPointsTrip.id;
+    await deliver(noPointsTrip.driver.token, noPointsLoadId, new Date().toISOString(), false);
+
     // repeated_pair: same shipper and driver in 5 completed loads within 30 days.
     const pairShipper = await newUser("shipper");
     const pairDriver = await newUser("driver");
@@ -210,6 +215,9 @@ describe("daily fraud signals (AC-09.6)", () => {
       "mocked_location",
       "repeated_pair",
       "short_trip",
+      "short_trip",
+      "short_trip",
+      "short_trip",
     ]);
     expect(first.filter((flag) => flag.details === null)).toEqual([]);
 
@@ -234,9 +242,12 @@ describe("daily fraud signals (AC-09.6)", () => {
     ).toBe(false);
     expect(first.find((flag) => flag.kind === "fast_receipt")?.loadId).toBe(fastLoadId);
     expect(first.find((flag) => flag.kind === "fast_receipt")?.details).toEqual({ seconds: 300 });
-    const shortTrip = first.find((flag) => flag.kind === "short_trip");
-    expect(shortTrip?.loadId).toBe(shortLoadId);
+    const shortTrips = first.filter((flag) => flag.kind === "short_trip");
+    const shortTrip = shortTrips.find((flag) => flag.loadId === shortLoadId);
     expect(shortTrip?.details).toMatchObject({ trackedMeters: 0 });
+    expect(shortTrip?.details).not.toHaveProperty("reason");
+    const noPoints = shortTrips.find((flag) => flag.loadId === noPointsLoadId);
+    expect(noPoints?.details).toMatchObject({ trackedMeters: 0, reason: "no_points" });
     const repeated = first.find((flag) => flag.kind === "repeated_pair");
     expect(repeated).toMatchObject({
       loadId: null,
@@ -265,5 +276,31 @@ describe("daily fraud signals (AC-09.6)", () => {
     await expect(
       testApp.db.delete(fraudFlags).where(eq(fraudFlags.id, stored.id)),
     ).rejects.toMatchObject(constraint("fraud_flags_append_only"));
+  });
+
+  it("AC-09.6 still scans a load closed 9 days ago by a late receipt upload", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update loads set closed_at = now() - interval '9 days', tracking_started_at = now() - interval '10 days', closed_by = 'receipt' where id = ${loadId}`,
+      );
+    });
+
+    await testApp.app.get(FraudFlagsService).run();
+
+    const rows = await testApp.db.select().from(fraudFlags).where(eq(fraudFlags.loadId, loadId));
+    expect(rows).toMatchObject([
+      {
+        kind: "short_trip",
+        details: { trackedMeters: 0, reason: "no_points" },
+      },
+    ]);
   });
 });

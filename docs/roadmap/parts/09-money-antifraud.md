@@ -108,8 +108,9 @@ docs/architecture/payments.md, CHANGELOG.md alterar
 ### AC-09.4 — Conta bloqueada
 
 - **Dado** uma conta bloqueada pelo serviço
-- **Quando** ela tenta entrar, usar a sessão antiga ou sacar
-- **Então** recebe `403 account_banned` e as sessões somem
+- **Quando** ela tenta entrar, usar a sessão antiga, confirmar uma nova senha ou sacar
+- **Então** a sessão antiga recebe `401` (as sessões foram apagadas), login e recuperação de senha recebem
+  `403 account_banned` sem criar sessão, e o saque recebe `403 account_banned`
 - **Prova:** teste `apps/api/src/auth/ban.int-spec.ts`
 
 ### AC-09.5 — CPF bloqueado
@@ -136,15 +137,18 @@ docs/architecture/payments.md, CHANGELOG.md alterar
 
 ## Riscos e em aberto
 
-| Risco ou pergunta                                              | Padrão se ninguém responder                                                    |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Tamanho do fundo                                               | R$ 0,80 por carga concluída (10% da margem)                                    |
-| Quando o fundo é usado                                         | Só pelo suporte, com registro (parte 12)                                       |
-| Saldo do provedor real                                         | Depende da API do provedor escolhido (parte 11)                                |
-| Uma falta de caixa por erro de conta trava todos os saques     | Aceito: é a regra 11. O suporte confere e a próxima conferência libera         |
-| GPS falso detectado só pelo aviso do próprio celular           | Aceito no MVP; o celular adulterado pode mentir. Os sinais de distância ajudam |
-| Canhoto "no destino" logo depois do início (risco da parte 14) | Vira alerta "canhoto rápido"; o prêmio segue pago, com os 7 dias de segurança  |
-| Bloquear também quem pagou (embarcador)                        | Sim: a conta não entra; cargas em andamento seguem até o fim                   |
+| Risco ou pergunta                                              | Padrão se ninguém responder                                                     |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Tamanho do fundo                                               | R$ 0,80 por carga concluída (10% da margem)                                     |
+| Quando o fundo é usado                                         | Só pelo suporte, com registro (parte 12)                                        |
+| Saldo do provedor real                                         | Depende da API do provedor escolhido (parte 11)                                 |
+| Uma falta de caixa por erro de conta trava todos os saques     | Aceito: é a regra 11. O suporte confere e a próxima conferência libera          |
+| GPS falso detectado só pelo aviso do próprio celular           | Aceito no MVP; o celular adulterado pode mentir. Os sinais de distância ajudam  |
+| Canhoto "no destino" logo depois do início (risco da parte 14) | Vira alerta "canhoto rápido"; o prêmio segue pago, com os 7 dias de segurança   |
+| Bloquear também quem pagou (embarcador)                        | Sim: a conta não entra; cargas em andamento seguem até o fim                    |
+| Saque já em `processing` quando a conta é bloqueada            | Pode ainda ser enviado pelo reenvio; aceito no MVP, o suporte trata na parte 12 |
+| Conta bloqueada não exporta nem exclui os próprios dados       | O suporte faz a pedido (LGPD), na parte 12                                      |
+| Conferência diária que falha mantém o último resultado         | Saques não são pausados por falta de execução; vale a última linha gravada      |
 
 ## Decisões tomadas na execução
 

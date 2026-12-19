@@ -253,6 +253,13 @@
       "when": 1797639158277,
       "tag": "0035_bans_and_fraud_flags",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797640107431,
+      "tag": "0036_money_review_fixes",
+      "breakpoints": true
     }
   ]
 }

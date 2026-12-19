@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   doublePrecision,
@@ -420,6 +421,8 @@ export const loads = pgTable(
     index("loads_shipper_awaiting_payment_idx")
       .on(t.shipperId)
       .where(sql`${t.status} = 'awaiting_payment'`),
+    // Daily fraud scan of closed loads (part 09).
+    index("loads_closed_idx").on(t.closedAt).where(sql`${t.status} = 'closed'`),
   ],
 );
 
@@ -511,6 +514,8 @@ export const loadCodes = pgTable(
     uniqueIndex("load_codes_one_active_per_load").on(t.loadId).where(sql`${t.status} = 'active'`),
     // A driver's last result without an active load looks up their revoked codes.
     index("load_codes_driver_revoked_idx").on(t.usedBy).where(sql`${t.status} = 'revoked'`),
+    // Daily fraud scan of recent revocations (part 09).
+    index("load_codes_revoked_at_idx").on(t.revokedAt).where(sql`${t.revokedAt} is not null`),
   ],
 );
 
@@ -634,8 +639,8 @@ export const fraudFlags = pgTable(
     userId: uuid().references(() => users.id),
     /** The shipper of a `repeated_pair` signal. */
     otherUserId: uuid().references(() => users.id),
-    /** Counts and measures only, never coordinates or other personal data. */
-    details: jsonb().$type<Record<string, number | boolean>>().notNull().default({}),
+    /** Counts, measures and reason codes only, never coordinates or other personal data. */
+    details: jsonb().$type<Record<string, number | boolean | string>>().notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1037,7 +1042,7 @@ export const reserveFundEntries = pgTable(
       .notNull()
       .references(() => loads.id),
     /** One completion sets aside one entry; the trigger writes 80 = RULES.RESERVE_FUND_CENTS_PER_LOAD. */
-    amountCents: integer().notNull(),
+    amountCents: bigint({ mode: "number" }).notNull(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1056,22 +1061,31 @@ export const cashReconciliations = pgTable(
   {
     id: uuid().primaryKey().defaultRandom(),
     ranAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-    /** `PixProvider.balanceCents()`. */
-    providerBalanceCents: integer().notNull(),
+    /** `PixProvider.balanceCents()` (the latest read when the two reads differ). */
+    providerBalanceCents: bigint({ mode: "number" }).notNull(),
     /** Sum of `shipper_credit_balances.balance_cents`. */
-    shipperCreditsCents: integer().notNull(),
+    shipperCreditsCents: bigint({ mode: "number" }).notNull(),
     /** Sum of `loads.driver_reward_cents` of loads in `paid`, `linked` or `tracking`. */
-    activeRewardsCents: integer().notNull(),
+    activeRewardsCents: bigint({ mode: "number" }).notNull(),
+    /**
+     * Sum of `loads.credit_applied_cents` of loads in `awaiting_payment`: credit already debited
+     * from the shipper balance and not yet received by Pix, so still owed to the shipper.
+     */
+    pendingCreditCents: bigint({ mode: "number" }).notNull().default(0),
     /** Sum of `driver_wallet_entries.amount_cents` (pending plus available, not yet withdrawn). */
-    driverBalancesCents: integer().notNull(),
+    driverBalancesCents: bigint({ mode: "number" }).notNull(),
     /** Sum of `withdrawals.amount_cents` with status `processing`. */
-    withdrawalsInFlightCents: integer().notNull(),
+    withdrawalsInFlightCents: bigint({ mode: "number" }).notNull(),
     /** Sum of `reserve_fund_entries.amount_cents`. */
-    reserveFundCents: integer().notNull(),
+    reserveFundCents: bigint({ mode: "number" }).notNull(),
     /** Count of balances that differ from their shipper credit ledger (`findCreditBalanceMismatches`). */
     creditMismatches: integer().notNull(),
-    /** `max(0, owed - provider balance)`, where `owed` is the five liability columns. */
-    shortfallCents: integer().notNull(),
+    /**
+     * `max(0, owed - provider balance)`, where `owed` is the six liability columns. When the
+     * provider balance was not stable across the snapshot and both reads did not confirm the
+     * shortfall, it is recorded as 0 (see `CashReconciliationService.run`).
+     */
+    shortfallCents: bigint({ mode: "number" }).notNull(),
     ok: boolean().notNull(),
   },
   (t) => [
@@ -1079,7 +1093,7 @@ export const cashReconciliations = pgTable(
     check("cash_reconciliations_credit_mismatches_non_negative", sql`${t.creditMismatches} >= 0`),
     check(
       "cash_reconciliations_parts_non_negative",
-      sql`${t.shipperCreditsCents} >= 0 and ${t.activeRewardsCents} >= 0 and ${t.driverBalancesCents} >= 0 and ${t.withdrawalsInFlightCents} >= 0 and ${t.reserveFundCents} >= 0`,
+      sql`${t.shipperCreditsCents} >= 0 and ${t.activeRewardsCents} >= 0 and ${t.pendingCreditCents} >= 0 and ${t.driverBalancesCents} >= 0 and ${t.withdrawalsInFlightCents} >= 0 and ${t.reserveFundCents} >= 0`,
     ),
     check(
       "cash_reconciliations_ok_matches",

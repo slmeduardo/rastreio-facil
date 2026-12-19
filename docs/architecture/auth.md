@@ -232,17 +232,19 @@ volta: o gatilho `users_ban_immutable` (`drizzle/0035_bans_and_fraud_flags.sql`)
 `auth/ban.service.ts` (`ban(userId, reason)`, sem rota HTTP; o painel da parte 12 chama e registra a auditoria)
 não loga o motivo nem o CPF: numa transação, trava a linha de `users` (`FOR UPDATE`), grava `banned_at` pelo
 relógio do banco e o motivo, apaga **todas** as `sessions` do usuário e, se ele já tiver `driver_payout_profiles`,
-grava `HMAC-SHA256(THROTTLE_KEY_SECRET, "cpf\0" + cpf)` em `banned_cpfs` (só o hash, nunca o CPF; o mesmo
-segredo dos contadores com domínio próprio — girar o segredo invalida os hashes guardados). Repetir o bloqueio
+grava `HMAC-SHA256(CPF_HASH_SECRET, "cpf\0" + cpf)` em `banned_cpfs` (só o hash, nunca o CPF; segredo
+próprio, separado de `THROTTLE_KEY_SECRET` — girar `CPF_HASH_SECRET` sem recalcular os hashes invalida os
+hashes guardados). Repetir o bloqueio
 de uma conta já bloqueada não muda nada; conta excluída ou inexistente é recusada. `banned_cpfs` é só de inclusão
 (gatilhos recusam mudar, apagar e `TRUNCATE`) e fica apontando para o pseudônimo depois da exclusão.
 
 **Login de conta bloqueada:** a senha é conferida primeiro e só então `403 account_banned`; senha errada (e
 e-mail inexistente ou excluído) continua `401 invalid_credentials`, para a resposta não revelar quais e-mails
-existem a quem não sabe a senha. O login também relê `banned_at` sob `FOR SHARE` na transação que cria a sessão,
-então um bloqueio concorrente vence. As sessões já apagadas deixam o token antigo em `401 unauthorized`; se uma
-sessão ainda existir para conta bloqueada (corrida ou defesa), o `SessionGuard` responde `403 account_banned` sem
-renovar. **Saque:** `WalletService` relê `banned_at` sob trava (`403 account_banned`) e recusa CPF em `banned_cpfs`
+existem a quem não sabe a senha. A confirmação de nova senha também responde `403 account_banned` para conta
+bloqueada, sem mudar a senha nem criar sessão. O login também relê `banned_at` sob `FOR SHARE` na transação que
+cria a sessão, então um bloqueio concorrente vence. As sessões já apagadas deixam o token antigo em `401
+unauthorized`; se uma sessão ainda existir para conta bloqueada (corrida ou defesa), o `SessionGuard` responde
+`403 account_banned` sem renovar. **Saque:** `WalletService` relê `banned_at` sob trava (`403 account_banned`) e recusa CPF em `banned_cpfs`
 tanto ao criar/alterar o perfil de recebimento (`POST /driver/wallet/pix-key`) quanto no saque
 (`409 cpf_banned`); ver [payments.md](payments.md). Os textos do app são "Sua conta foi bloqueada. Fale com o
 suporte." e "Este CPF não pode receber saques. Fale com o suporte.".

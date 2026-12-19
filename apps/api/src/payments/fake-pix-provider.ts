@@ -52,6 +52,10 @@ export class FakePixProvider extends PixProvider {
   private readonly database: Database | undefined;
   /** Tests only: shifts `balanceCents()` to force a shortfall in the reconciliation. */
   private balanceOffsetCents = 0;
+  /** Tests only: offsets returned by the next `balanceCents()` calls, in order. */
+  private balanceOffsetsQueue: number[] = [];
+  private balanceReadsCount = 0;
+  private balanceFailurePending = false;
 
   constructor(options: {
     nodeEnv: Env["NODE_ENV"];
@@ -188,6 +192,11 @@ export class FakePixProvider extends PixProvider {
    * The platform share stays in the provider account, so the balance normally exceeds the debts.
    */
   async balanceCents(): Promise<number> {
+    this.balanceReadsCount += 1;
+    if (this.balanceFailurePending) {
+      this.balanceFailurePending = false;
+      throw new PixProviderUnavailableError();
+    }
     const database = this.database;
     if (!database) throw new Error("FakePixProvider needs the database to compute its balance");
     const rows = await database.execute<{ balance: string }>(sql`
@@ -204,12 +213,28 @@ export class FakePixProvider extends PixProvider {
         ), 0)
       )::bigint as balance
     `);
-    return Number(rows[0]?.balance ?? 0) + this.balanceOffsetCents;
+    const offset = this.balanceOffsetsQueue.shift() ?? this.balanceOffsetCents;
+    return Number(rows[0]?.balance ?? 0) + offset;
   }
 
   /** Tests only: shifts the reported balance (negative values force a shortfall). */
   setBalanceOffsetCents(cents: number): void {
     this.balanceOffsetCents = cents;
+  }
+
+  /** Tests only: the next `balanceCents()` calls use these offsets in order. */
+  queueBalanceOffsetsCents(offsets: readonly number[]): void {
+    this.balanceOffsetsQueue = [...offsets];
+  }
+
+  /** Tests only: makes the next `balanceCents()` call fail. */
+  failNextBalance(): void {
+    this.balanceFailurePending = true;
+  }
+
+  /** Tests only: how many times `balanceCents()` was called. */
+  get balanceReadCount(): number {
+    return this.balanceReadsCount;
   }
 
   /** Tests only: makes the next `createCharge` fail. */

@@ -4,8 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Env } from "../config/env.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { bannedCpfs, driverPayoutProfiles, sessions, users } from "../db/schema.js";
-import { cpfHash } from "./cpf-hash.js";
-import { resolveThrottleKeySecret } from "./throttle.service.js";
+import { cpfHash, resolveCpfHashSecret } from "./cpf-hash.js";
 
 /** Same limit as `users_ban_reason_length`. */
 export const BAN_REASON_MAX_LENGTH = 500;
@@ -24,9 +23,8 @@ export class BanService {
     private readonly database: DatabaseService,
     config: ConfigService<Env, true>,
   ) {
-    this.secret = resolveThrottleKeySecret(
-      config.get("THROTTLE_KEY_SECRET", { infer: true }),
-      (message) => this.logger.warn(message),
+    this.secret = resolveCpfHashSecret(config.get("CPF_HASH_SECRET", { infer: true }), (message) =>
+      this.logger.warn(message),
     );
   }
 

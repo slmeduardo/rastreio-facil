@@ -1,7 +1,11 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "vitest/config";
-import { resolveTestDatabaseUrl, TEST_THROTTLE_KEY_SECRET } from "./src/db/test-database.js";
+import {
+  resolveTestDatabaseUrl,
+  TEST_CPF_HASH_SECRET,
+  TEST_THROTTLE_KEY_SECRET,
+} from "./src/db/test-database.js";
 
 /** Tests that need a real Postgres: only `pnpm db:up` first (globalSetup recreates rastreio_test). */
 export default defineConfig({
@@ -18,6 +22,7 @@ export default defineConfig({
       NODE_ENV: "test",
       DATABASE_URL: resolveTestDatabaseUrl(),
       THROTTLE_KEY_SECRET: TEST_THROTTLE_KEY_SECRET,
+      CPF_HASH_SECRET: TEST_CPF_HASH_SECRET,
       // Emails stay in the process (MemoryMailer); APP_URL keeps its default (http://localhost:8081).
       MAIL_TRANSPORT: "memory",
       PIX_PROVIDER: "fake",

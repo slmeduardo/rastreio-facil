@@ -9,13 +9,14 @@ import {
   sessions,
   users,
 } from "../db/schema.js";
-import { TEST_THROTTLE_KEY_SECRET } from "../db/test-database.js";
+import { TEST_CPF_HASH_SECRET } from "../db/test-database.js";
 import {
   createUserWithSession,
   expectApiError,
   FIXTURE_PASSWORD,
   inject,
   insertLoad,
+  issueEmailToken,
   userRow,
 } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
@@ -145,7 +146,7 @@ describe("account ban (AC-09.4)", () => {
       .from(bannedCpfs)
       .where(eq(bannedCpfs.sourceUserId, driver.user.id));
     expect(cpfs).toHaveLength(1);
-    expect(cpfs[0]?.cpfHash).toBe(cpfHash(TEST_THROTTLE_KEY_SECRET, driver.cpf));
+    expect(cpfs[0]?.cpfHash).toBe(cpfHash(TEST_CPF_HASH_SECRET, driver.cpf));
     expect(cpfs[0]?.cpfHash).toMatch(/^[0-9a-f]{64}$/);
     expect(cpfs[0]?.cpfHash).not.toContain(driver.cpf);
 
@@ -175,6 +176,31 @@ describe("account ban (AC-09.4)", () => {
     await expect(wallet.withdraw(driver.user.id, withdrawalBody())).rejects.toMatchObject({
       response: { code: "account_banned" },
     });
+  });
+
+  it("AC-09.4 refuses a password reset confirm for a banned account without a session or password change", async () => {
+    const driver = await newUser("driver");
+    const token = await issueEmailToken(testApp.app, driver.user.id, "password_reset");
+    const before = await userRow(testApp.db, driver.user.id);
+    await testApp.app.get(BanService).ban(driver.user.id, "Fraude confirmada");
+
+    const res = await inject(testApp.app, {
+      method: "POST",
+      url: "/auth/password-reset/confirm",
+      payload: { token, password: "a brand new password" },
+    });
+
+    expectApiError(res, 403, "account_banned");
+    const after = await userRow(testApp.db, driver.user.id);
+    expect(after?.passwordHash).toBe(before?.passwordHash);
+    expect(after?.passwordChangedAt).toBeNull();
+    const sessionsLeft = await testApp.db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, driver.user.id));
+    expect(sessionsLeft).toEqual([]);
+    expectApiError(await login(driver.email, FIXTURE_PASSWORD), 403, "account_banned");
+    expectApiError(await login(driver.email, "a brand new password"), 401, "invalid_credentials");
   });
 
   it("AC-09.4 refuses clearing or changing a ban in the database", async () => {

@@ -16,6 +16,7 @@ export interface CashReconciliationReport {
   providerBalanceCents: number;
   shipperCreditsCents: number;
   activeRewardsCents: number;
+  pendingCreditCents: number;
   driverBalancesCents: number;
   withdrawalsInFlightCents: number;
   reserveFundCents: number;
@@ -32,6 +33,7 @@ export function cashReconciliationMail(to: string, report: CashReconciliationRep
   const owed =
     report.shipperCreditsCents +
     report.activeRewardsCents +
+    report.pendingCreditCents +
     report.driverBalancesCents +
     report.withdrawalsInFlightCents +
     report.reserveFundCents;
@@ -46,6 +48,7 @@ export function cashReconciliationMail(to: string, report: CashReconciliationRep
       `Devido pela plataforma: ${brlCents(owed)}`,
       `Créditos dos embarcadores: ${brlCents(report.shipperCreditsCents)}`,
       `Prêmios de cargas ativas: ${brlCents(report.activeRewardsCents)}`,
+      `Créditos em cargas aguardando pagamento: ${brlCents(report.pendingCreditCents)}`,
       `Saldo dos motoristas: ${brlCents(report.driverBalancesCents)}`,
       `Saques em andamento: ${brlCents(report.withdrawalsInFlightCents)}`,
       `Fundo de reserva: ${brlCents(report.reserveFundCents)}`,

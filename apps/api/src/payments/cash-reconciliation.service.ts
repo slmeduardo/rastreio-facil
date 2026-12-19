@@ -23,17 +23,39 @@ export type CashReconciliation = typeof cashReconciliations.$inferSelect;
 type PartTotals = {
   shipper_credits: string;
   active_rewards: string;
+  pending_credit: string;
   driver_balances: string;
   withdrawals_in_flight: string;
   reserve_fund: string;
 };
 
+type LiabilityPartTotals = {
+  shipperCreditsCents: number;
+  activeRewardsCents: number;
+  pendingCreditCents: number;
+  driverBalancesCents: number;
+  withdrawalsInFlightCents: number;
+  reserveFundCents: number;
+  creditMismatches: number;
+};
+
+type BalanceSnapshot = {
+  snapshot: LiabilityPartTotals;
+  before: number;
+  after: number;
+  stable: boolean;
+};
+
+const MAX_BALANCE_ATTEMPTS = 3;
+
 /**
  * Daily cash reconciliation (rule 11; plan 09) and the withdrawal pause it controls.
  *
- * What the platform owes is the sum of five liabilities:
+ * What the platform owes is the sum of six liabilities:
  * - shipper credit balances (stored balance, which must equal its ledger);
  * - the reward (`driver_reward_cents`) of every load still in `paid`, `linked` or `tracking`;
+ * - the credit applied (`credit_applied_cents`) to loads still in `awaiting_payment`: already
+ *   debited from the shipper balance and not yet received by Pix, so still owed to the shipper;
  * - every driver wallet entry (pending plus available, not yet withdrawn; a withdrawal debits it);
  * - withdrawals still `processing` (already debited from the wallet, not yet paid by the provider);
  * - the reserve fund entries.
@@ -41,6 +63,12 @@ type PartTotals = {
  * provider account, so a healthy balance normally exceeds what is owed. A credit ledger mismatch
  * also makes the row not ok. While the latest row is not ok, new withdrawals get `503
  * withdrawals_paused`; the next ok row lets them through again.
+ *
+ * The provider balance is read before and after the snapshot transaction; if the two reads differ
+ * the whole computation is retried (up to 3 attempts), so the snapshot and the balance describe the
+ * same moment. If it is still unstable after the last attempt, the latest values are recorded and
+ * a shortfall is only marked when both reads confirm it (owed exceeds both balances); otherwise the
+ * shortfall is recorded as 0 rather than pausing withdrawals on an unconfirmed read.
  */
 @Injectable()
 export class CashReconciliationService
@@ -50,7 +78,15 @@ export class CashReconciliationService
   private readonly supportEmail: string | undefined;
   private readonly reconcile = new PeriodicTask(
     async () => {
-      await this.run();
+      try {
+        await this.run();
+      } catch (error: unknown) {
+        // At boot or on a scheduled run, a provider failure records nothing and keeps the last
+        // row (and so the withdrawal pause state) instead of bringing the API down.
+        new Logger(CashReconciliationService.name).error(
+          `cash reconciliation failed; no row recorded\n${describeError(error)}`,
+        );
+      }
     },
     RECONCILE_EVERY_MS,
     new Logger(CashReconciliationService.name),
@@ -75,7 +111,66 @@ export class CashReconciliationService
 
   /** Reads every part in one repeatable-read snapshot, writes the row and alerts support if not ok. */
   async run(): Promise<CashReconciliation> {
-    const row = await this.database.db.transaction(
+    const { snapshot, before, after, stable } = await this.computeSnapshot();
+    const owed =
+      snapshot.shipperCreditsCents +
+      snapshot.activeRewardsCents +
+      snapshot.pendingCreditCents +
+      snapshot.driverBalancesCents +
+      snapshot.withdrawalsInFlightCents +
+      snapshot.reserveFundCents;
+    const confirmed = stable || (owed > before && owed > after);
+    const shortfallCents = confirmed ? Math.max(owed - after, 0) : 0;
+    const ok = shortfallCents === 0 && snapshot.creditMismatches === 0;
+    const [row] = await this.database.db
+      .insert(cashReconciliations)
+      .values({
+        providerBalanceCents: after,
+        shipperCreditsCents: snapshot.shipperCreditsCents,
+        activeRewardsCents: snapshot.activeRewardsCents,
+        pendingCreditCents: snapshot.pendingCreditCents,
+        driverBalancesCents: snapshot.driverBalancesCents,
+        withdrawalsInFlightCents: snapshot.withdrawalsInFlightCents,
+        reserveFundCents: snapshot.reserveFundCents,
+        creditMismatches: snapshot.creditMismatches,
+        shortfallCents,
+        ok,
+      })
+      .returning();
+    if (!row) throw new Error("insert returned no row");
+
+    this.logger.log(
+      `cash reconciliation ok=${row.ok} shortfall_cents=${row.shortfallCents} credit_mismatches=${row.creditMismatches}`,
+    );
+    if (!row.ok) {
+      this.logger.error(
+        `cash reconciliation not ok: shortfall_cents=${row.shortfallCents} credit_mismatches=${row.creditMismatches}`,
+      );
+      await this.notifySupport(row);
+    }
+    return row;
+  }
+
+  /**
+   * Reads the provider balance, the liability snapshot (one repeatable-read transaction) and the
+   * balance again, retrying whole attempts until both reads agree (max 3 attempts).
+   */
+  private async computeSnapshot(): Promise<BalanceSnapshot> {
+    let attempt = 0;
+    for (;;) {
+      attempt += 1;
+      const before = await this.provider.balanceCents();
+      const snapshot = await this.readSnapshot();
+      const after = await this.provider.balanceCents();
+      if (before === after || attempt >= MAX_BALANCE_ATTEMPTS) {
+        return { snapshot, before, after, stable: before === after };
+      }
+    }
+  }
+
+  /** Every liability part and the credit mismatch count, in one repeatable-read transaction. */
+  private readSnapshot(): Promise<LiabilityPartTotals> {
+    return this.database.db.transaction(
       async (tx) => {
         const rows = await tx.execute<PartTotals>(sql`
           select
@@ -86,6 +181,10 @@ export class CashReconciliationService
               select sum("driver_reward_cents") from "loads"
               where "status" in ('paid', 'linked', 'tracking')
             ), 0)::bigint as active_rewards,
+            coalesce((
+              select sum("credit_applied_cents") from "loads"
+              where "status" = 'awaiting_payment'
+            ), 0)::bigint as pending_credit,
             coalesce((
               select sum("amount_cents") from "driver_wallet_entries"
             ), 0)::bigint as driver_balances,
@@ -98,51 +197,19 @@ export class CashReconciliationService
             ), 0)::bigint as reserve_fund
         `);
         const totals = rows[0];
-        const shipperCreditsCents = Number(totals?.shipper_credits ?? 0);
-        const activeRewardsCents = Number(totals?.active_rewards ?? 0);
-        const driverBalancesCents = Number(totals?.driver_balances ?? 0);
-        const withdrawalsInFlightCents = Number(totals?.withdrawals_in_flight ?? 0);
-        const reserveFundCents = Number(totals?.reserve_fund ?? 0);
         const creditMismatches = (await findCreditBalanceMismatches(tx)).length;
-        const providerBalanceCents = await this.provider.balanceCents();
-        const owed =
-          shipperCreditsCents +
-          activeRewardsCents +
-          driverBalancesCents +
-          withdrawalsInFlightCents +
-          reserveFundCents;
-        const shortfallCents = Math.max(owed - providerBalanceCents, 0);
-        const ok = shortfallCents === 0 && creditMismatches === 0;
-        const [inserted] = await tx
-          .insert(cashReconciliations)
-          .values({
-            providerBalanceCents,
-            shipperCreditsCents,
-            activeRewardsCents,
-            driverBalancesCents,
-            withdrawalsInFlightCents,
-            reserveFundCents,
-            creditMismatches,
-            shortfallCents,
-            ok,
-          })
-          .returning();
-        if (!inserted) throw new Error("insert returned no row");
-        return inserted;
+        return {
+          shipperCreditsCents: Number(totals?.shipper_credits ?? 0),
+          activeRewardsCents: Number(totals?.active_rewards ?? 0),
+          pendingCreditCents: Number(totals?.pending_credit ?? 0),
+          driverBalancesCents: Number(totals?.driver_balances ?? 0),
+          withdrawalsInFlightCents: Number(totals?.withdrawals_in_flight ?? 0),
+          reserveFundCents: Number(totals?.reserve_fund ?? 0),
+          creditMismatches,
+        };
       },
       { isolationLevel: "repeatable read" },
     );
-
-    this.logger.log(
-      `cash reconciliation ok=${row.ok} shortfall_cents=${row.shortfallCents} credit_mismatches=${row.creditMismatches}`,
-    );
-    if (!row.ok) {
-      this.logger.error(
-        `cash reconciliation not ok: shortfall_cents=${row.shortfallCents} credit_mismatches=${row.creditMismatches}`,
-      );
-      await this.notifySupport(row);
-    }
-    return row;
   }
 
   /** True when the newest reconciliation exists and is not ok (withdrawals pause). */

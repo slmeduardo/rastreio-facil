@@ -19,8 +19,12 @@ import {
 } from "../db/schema.js";
 
 const FRAUD_FLAGS_EVERY_MS = 24 * 60 * 60_000;
-/** Loads closed within this window are scanned: a daily run never misses one. */
-const SCAN_DAYS = 8;
+/**
+ * Loads closed within this window are scanned: a daily run never misses one. Tracking lasts up to
+ * 96 h and a receipt taken within 96 h of its end can be uploaded later; `closed_at = takenAt`, so
+ * 96 h + 96 h plus a margin: 10 days.
+ */
+const SCAN_DAYS = 10;
 
 type FraudFlagInsert = typeof fraudFlags.$inferInsert;
 
@@ -36,7 +40,7 @@ interface PointRow {
  * Daily anti-fraud signals (part 09; sections 4.2 and 11). Append-only records for support; never
  * changes money. Each signal is recorded once thanks to `dedupe_key` (ON CONFLICT DO NOTHING):
  * load signals by load, and repeated pairs / many releases once per ISO week of the run. Only
- * recent data is scanned (loads closed in the last 8 days, pairs in 30 days, releases in 7 days).
+ * recent data is scanned (loads closed in the last 10 days, pairs in 30 days, releases in 7 days).
  */
 @Injectable()
 export class FraudFlagsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -170,7 +174,8 @@ export class FraudFlagsService implements OnApplicationBootstrap, BeforeApplicat
       }
 
       if (row.outcome === "completed" && row.closedBy === "receipt") {
-        let trackedMeters: number | null = null;
+        let trackedMeters = 0;
+        let noPoints = false;
         if (loadPoints.length > 0) {
           let total = 0;
           for (let index = 1; index < loadPoints.length; index++) {
@@ -181,24 +186,26 @@ export class FraudFlagsService implements OnApplicationBootstrap, BeforeApplicat
           trackedMeters = total;
         } else if (summary !== undefined && summary.pointCount > 0) {
           trackedMeters = summary.distanceMeters;
+        } else {
+          // Completed by receipt without a single tracked point: zero tracked distance.
+          noPoints = true;
         }
-        if (trackedMeters !== null) {
-          const straightLineMeters = distanceMeters(
-            { lat: row.pickupLat, lng: row.pickupLng },
-            { lat: row.dropoffLat, lng: row.dropoffLng },
-          );
-          if (trackedMeters < (straightLineMeters * RULES.FRAUD_SHORT_TRIP_PERCENT) / 100) {
-            flags.push({
-              kind: "short_trip",
-              dedupeKey: `short_trip:${row.id}`,
-              loadId: row.id,
-              userId,
-              details: {
-                trackedMeters: Math.round(trackedMeters),
-                straightLineMeters: Math.round(straightLineMeters),
-              },
-            });
-          }
+        const straightLineMeters = distanceMeters(
+          { lat: row.pickupLat, lng: row.pickupLng },
+          { lat: row.dropoffLat, lng: row.dropoffLng },
+        );
+        if (trackedMeters < (straightLineMeters * RULES.FRAUD_SHORT_TRIP_PERCENT) / 100) {
+          flags.push({
+            kind: "short_trip",
+            dedupeKey: `short_trip:${row.id}`,
+            loadId: row.id,
+            userId,
+            details: {
+              trackedMeters: Math.round(trackedMeters),
+              straightLineMeters: Math.round(straightLineMeters),
+              ...(noPoints ? { reason: "no_points" } : {}),
+            },
+          });
         }
       }
     }

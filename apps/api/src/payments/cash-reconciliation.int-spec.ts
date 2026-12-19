@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { isValidCpf, RULES } from "@rastreio/shared";
+import { isValidCpf, type LoadQuote, RULES } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cashReconciliations, reserveFundEntries, users, withdrawals } from "../db/schema.js";
@@ -285,6 +285,128 @@ describe("daily cash reconciliation (AC-09.2)", () => {
     await expect(testApp.db.delete(cashReconciliations).where(mine)).rejects.toMatchObject(
       constraint("cash_reconciliations_append_only"),
     );
+  });
+
+  it("keeps the owed total unchanged for a load awaiting payment that used credit", async () => {
+    const service = testApp.app.get(CashReconciliationService);
+    const fake = getFakePixProvider(testApp.app);
+    fake.setBalanceOffsetCents(0);
+    const shipper = await newUser("shipper");
+    const cancelledId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "closed",
+    });
+    // A cancelled load of R$ 5,00 gives a R$ 5,00 credit (the normal price is R$ 15,00).
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update loads set price_cents = 500, driver_reward_cents = 0, platform_share_cents = 500 where id = ${cancelledId}`,
+      );
+    });
+    await insertCreditEntry(testApp.db, {
+      shipperId: shipper.user.id,
+      loadId: cancelledId,
+      kind: "cancelled",
+      amountCents: 500,
+    });
+
+    const before = await service.run();
+    expect(before.ok).toBe(true);
+    const quoteRes = await call(shipper.token, "GET", "/loads/quote");
+    expect(quoteRes.statusCode).toBe(200);
+    const quote = quoteRes.json<LoadQuote>();
+    expect(quote.creditAppliedCents).toBe(500);
+    const create = await call(shipper.token, "POST", "/loads", {
+      requestId: randomUUID(),
+      pickup: { address: "Rua A, 1", lat: -23.55, lng: -46.63 },
+      dropoff: { address: "Rua B, 2", lat: -22.9, lng: -43.2 },
+      expectedPixTotalCents: quote.pixTotalCents,
+    });
+    expect(create.statusCode).toBe(201);
+    expect(create.json<{ status: string; creditAppliedCents: number }>()).toMatchObject({
+      status: "awaiting_payment",
+      creditAppliedCents: 500,
+    });
+
+    const after = await service.run();
+    expect(after.ok).toBe(true);
+    expect(after.pendingCreditCents).toBe(before.pendingCreditCents + 500);
+    expect(after.shipperCreditsCents).toBe(before.shipperCreditsCents - 500);
+    const owed = (row: typeof before) =>
+      row.shipperCreditsCents +
+      row.activeRewardsCents +
+      row.pendingCreditCents +
+      row.driverBalancesCents +
+      row.withdrawalsInFlightCents +
+      row.reserveFundCents;
+    expect(owed(after)).toBe(owed(before));
+  });
+
+  it("retries the snapshot when the provider balance changes between the two reads", async () => {
+    const service = testApp.app.get(CashReconciliationService);
+    const fake = getFakePixProvider(testApp.app);
+    fake.setBalanceOffsetCents(0);
+    const base = await fake.balanceCents();
+    const readsBefore = fake.balanceReadCount;
+    fake.queueBalanceOffsetsCents([-100_000_000, 0, 0, 0]);
+
+    const row = await service.run();
+
+    expect(fake.balanceReadCount - readsBefore).toBe(4);
+    expect(row.ok).toBe(true);
+    expect(row.providerBalanceCents).toBe(base);
+    expect(row.shortfallCents).toBe(0);
+  });
+
+  it("records the latest values after 3 unstable attempts without an unconfirmed shortfall", async () => {
+    const service = testApp.app.get(CashReconciliationService);
+    const fake = getFakePixProvider(testApp.app);
+    fake.setBalanceOffsetCents(0);
+    const base = await fake.balanceCents();
+    const readsBefore = fake.balanceReadCount;
+    fake.queueBalanceOffsetsCents([-100_000_000, 0, -100_000_000, 0, -100_000_000, 0]);
+
+    const row = await service.run();
+
+    expect(fake.balanceReadCount - readsBefore).toBe(6);
+    expect(row.ok).toBe(true);
+    expect(row.providerBalanceCents).toBe(base);
+    expect(row.shortfallCents).toBe(0);
+  });
+
+  it("records a shortfall after 3 unstable attempts when both reads confirm it", async () => {
+    const service = testApp.app.get(CashReconciliationService);
+    const fake = getFakePixProvider(testApp.app);
+    fake.setBalanceOffsetCents(0);
+    fake.queueBalanceOffsetsCents([
+      -100_000_000, -100_000_001, -100_000_000, -100_000_001, -100_000_000, -100_000_001,
+    ]);
+
+    try {
+      const row = await service.run();
+      expect(row.ok).toBe(false);
+      expect(row.shortfallCents).toBeGreaterThan(0);
+    } finally {
+      const recovered = await service.run();
+      expect(recovered.ok).toBe(true);
+    }
+  });
+
+  it("does not crash at boot or record a row when the provider throws", async () => {
+    const service = testApp.app.get(CashReconciliationService);
+    const fake = getFakePixProvider(testApp.app);
+    const before = await testApp.db
+      .select({ id: cashReconciliations.id })
+      .from(cashReconciliations);
+    const pausedBefore = await service.withdrawalsPaused();
+    fake.failNextBalance();
+
+    await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
+
+    const after = await testApp.db.select({ id: cashReconciliations.id }).from(cashReconciliations);
+    expect(after).toHaveLength(before.length);
+    expect(await service.withdrawalsPaused()).toBe(pausedBefore);
+    await service.beforeApplicationShutdown();
   });
 });
 

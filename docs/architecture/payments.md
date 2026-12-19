@@ -106,14 +106,20 @@ para carga que não está concluída. Só o suporte usa o fundo.
 tudo numa transação `REPEATABLE READ` e grava uma linha em `cash_reconciliations` (só de inclusão,
 com checks para `ok = (shortfall_cents = 0 e credit_mismatches = 0)`). O que a plataforma deve é a
 soma de: créditos dos embarcadores (`shipper_credit_balances`); `driver_reward_cents` das cargas em
-`paid`, `linked` ou `tracking`; saldo das carteiras (`driver_wallet_entries`, a receber e disponível);
-saques em `processing` (`withdrawals.amount_cents`); e o fundo de reserva. `shortfall_cents` é
-`max(0, devido − saldo do provedor)`. O saldo vem de `PixProvider.balanceCents()`; o provedor simulado
-soma `price_cents − credit_applied_cents` das cargas já pagas (`paid`, `linked`, `tracking` ou
-`closed`) e subtrai `amount_cents` dos saques `paid` (o valor sacado inclui a taxa que o provedor
-retém). A margem da plataforma fica no provedor, então um saldo saudável normalmente é maior que o
-devido. `credit_mismatches` conta os saldos diferentes do livro
-(`findCreditBalanceMismatches` em `payments/credit-reconciliation.ts`).
+`paid`, `linked` ou `tracking`; créditos já usados em cargas ainda em `awaiting_payment`
+(`loads.credit_applied_cents`, coluna `pending_credit_cents`); saldo das carteiras
+(`driver_wallet_entries`, a receber e disponível); saques em `processing` (`withdrawals.amount_cents`);
+e o fundo de reserva. `shortfall_cents` é `max(0, devido − saldo do provedor)`. O saldo vem de
+`PixProvider.balanceCents()`, lido antes e depois da transação do instantâneo: se os dois valores
+diferem, a conferência inteira é refeita (até 3 tentativas); se ainda assim não estabilizar, grava os
+valores mais recentes e só marca falta quando os dois valores confirmam (`devido` maior que ambos),
+senão grava falta zero. O provedor simulado soma `price_cents − credit_applied_cents` das cargas já
+pagas (`paid`, `linked`, `tracking` ou `closed`) e subtrai `amount_cents` dos saques `paid` (o valor
+sacado inclui a taxa que o provedor retém). A margem da plataforma fica no provedor, então um saldo
+saudável normalmente é maior que o devido. `credit_mismatches` conta os saldos diferentes do livro
+(`findCreditBalanceMismatches` em `payments/credit-reconciliation.ts`). Se o provedor falhar no boot
+ou numa execução agendada, a conferência registra o erro e não grava linha: o último resultado (e o
+estado da pausa de saques) fica valendo.
 
 **Saques pausados:** enquanto a última linha de `cash_reconciliations` tiver `ok = false`, um saque
 novo recebe `503 withdrawals_paused` ("Saques pausados para conferência. Seu saldo está seguro.

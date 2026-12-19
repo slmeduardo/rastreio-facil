@@ -11,6 +11,7 @@ const REPORT = {
   providerBalanceCents: 500,
   shipperCreditsCents: 1500,
   activeRewardsCents: 700,
+  pendingCreditCents: 200,
   driverBalancesCents: 1400,
   withdrawalsInFlightCents: 700,
   reserveFundCents: 80,
@@ -32,9 +33,10 @@ describe("cashReconciliationMail", () => {
   it("shows how much the provider holds against what the platform owes", () => {
     const { text } = cashReconciliationMail(TO, REPORT);
     expect(text).toContain("Saldo do provedor: R$ 5,00");
-    expect(text).toContain("Devido pela plataforma: R$ 43,80");
+    expect(text).toContain("Devido pela plataforma: R$ 45,80");
     expect(text).toContain("Créditos dos embarcadores: R$ 15,00");
     expect(text).toContain("Prêmios de cargas ativas: R$ 7,00");
+    expect(text).toContain("Créditos em cargas aguardando pagamento: R$ 2,00");
     expect(text).toContain("Saldo dos motoristas: R$ 14,00");
     expect(text).toContain("Saques em andamento: R$ 7,00");
     expect(text).toContain("Fundo de reserva: R$ 0,80");

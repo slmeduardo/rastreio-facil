@@ -29,7 +29,10 @@ CREATE INDEX "cash_reconciliations_ran_at_idx" ON "cash_reconciliations" USING b
 CREATE UNIQUE INDEX "reserve_fund_entries_load_unique" ON "reserve_fund_entries" USING btree ("load_id");
 --> statement-breakpoint
 -- Reserve fund (ADR 0038; rule 15 item 5): R$ 0,80 per completed load. Loads completed before the
--- ledger existed get their entry once, like the wallet rewards of 0022 did.
+-- ledger existed get their entry once, like the wallet rewards of 0022 did. Lock loads and
+-- reserve_fund_entries against concurrent writes until the triggers are in place.
+LOCK TABLE "loads" IN SHARE ROW EXCLUSIVE MODE;
+--> statement-breakpoint
 INSERT INTO "reserve_fund_entries" ("load_id", "amount_cents")
   SELECT "id", 80 FROM "loads"
   WHERE "status" = 'closed' AND "outcome" = 'completed';

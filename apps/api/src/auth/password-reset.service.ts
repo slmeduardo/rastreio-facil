@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   type ApiError,
@@ -107,10 +107,11 @@ export class PasswordResetService {
    *    counts, so whoever shares the IP with someone insisting still gets through;
    * 2. the hash runs outside the transaction (a `503` keeps the token valid and does not count);
    * 3. one transaction, in this order: the UPDATE of the user row first (it locks the row, so a
-   *    login in progress, an `issue`, another change and the account deletion wait for it), then
-   *    the token is consumed (gone meanwhile → rollback, one attempt and `400`), every session is
-   *    deleted (also one created by a login that committed while this waited) and a new one is
-   *    created;
+   *    login in progress, an `issue`, another change and the account deletion wait for it). A
+   *    banned account (part 09) rolls the transaction back and gets `403 account_banned`: the
+   *    password does not change and no session is created. Then the token is consumed (gone
+   *    meanwhile → rollback, one attempt and `400`), every session is deleted (also one created
+   *    by a login that committed while this waited) and a new one is created;
    * 4. after the commit, best effort: the login locks of the email are cleared. A failure is logged
    *    and the new session is returned anyway, because the password already changed.
    * Opening the link proves the email is received, so it is marked as verified.
@@ -163,6 +164,11 @@ export class PasswordResetService {
         .returning();
       // Deleted while the hash ran (plan 0008): `400`, never a `500` from `users_deleted_final`.
       if (!user) throw new TokenLost();
+      // A banned account cannot recover access: the throw rolls back the UPDATE above.
+      if (user.bannedAt !== null) {
+        const body: ApiError = { code: "account_banned" };
+        throw new ForbiddenException(body);
+      }
       const consumed = await this.emailTokens.consume(tx, {
         userId,
         token,
