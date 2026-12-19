@@ -203,6 +203,7 @@ export const accountExportSchema = z.strictObject({
     email: emailSchema,
     createdAt: z.string(),
     emailVerifiedAt: z.string().nullable(),
+    notifyByEmail: z.boolean(),
   }),
   consents: z.array(
     z.strictObject({

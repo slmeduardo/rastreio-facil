@@ -1612,6 +1612,7 @@ describe("notification outbox (part 08)", () => {
     "load_completed",
     "reward_pending",
     "load_unproven",
+    "load_cancelled",
     "address_edited",
     "driver_released",
     "reward_available",
@@ -1628,7 +1629,7 @@ describe("notification outbox (part 08)", () => {
     };
   }
 
-  it("accepts exactly the eight kinds", async () => {
+  it("accepts exactly the nine kinds", async () => {
     await inRollback(async (tx) => {
       const loadId = await insertLoad(tx, validLoad("paid"));
       const accepted: string[] = [];

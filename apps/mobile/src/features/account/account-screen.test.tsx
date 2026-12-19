@@ -46,6 +46,7 @@ function exportFor(session: AuthResponse): AccountExport {
       email: session.user.email,
       createdAt: "2026-12-01T12:00:00.000Z",
       emailVerifiedAt: session.user.emailVerified ? "2026-12-02T12:00:00.000Z" : null,
+      notifyByEmail: session.user.notifyByEmail,
     },
     consents: [{ kind: "terms" as const, version: "draft", at: "2026-12-01T12:00:00.000Z" }],
     loads: [],

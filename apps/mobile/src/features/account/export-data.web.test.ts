@@ -10,6 +10,7 @@ const DATA: AccountExport = {
     email: "bia@example.com",
     createdAt: "2026-12-01T12:00:00.000Z",
     emailVerifiedAt: null,
+    notifyByEmail: true,
   },
   consents: [{ kind: "terms", version: "draft", at: "2026-12-01T12:00:00.000Z" }],
   loads: [],

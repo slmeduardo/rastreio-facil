@@ -171,6 +171,7 @@ describe("GET /auth/account/export (rule 13)", () => {
       name: shipperName,
       email: shipper.email,
       emailVerifiedAt: null,
+      notifyByEmail: true,
     });
     expect(shipperExport.consents).toEqual(
       expect.arrayContaining([
@@ -237,6 +238,7 @@ describe("GET /auth/account/export (rule 13)", () => {
       name: driverName,
       email: driver.email,
       emailVerifiedAt: expect.any(String),
+      notifyByEmail: true,
     });
     expect(driverExport.consents).toEqual(
       expect.arrayContaining([
@@ -309,6 +311,19 @@ describe("GET /auth/account/export (rule 13)", () => {
       expect(driverText).not.toContain(secret);
     }
     expect(driverText).not.toContain("photoBase64");
+  });
+
+  it("includes the e-mail notification preference in the exported account", async () => {
+    const shipper = await newUser("shipper");
+    const updated = await call(shipper.token, "PATCH", "/auth/account/notifications", {
+      notifyByEmail: false,
+    });
+    expect(updated.statusCode).toBe(200);
+
+    const response = await call(shipper.token, "GET", "/auth/account/export");
+    expect(response.statusCode).toBe(200);
+    const parsed = accountExportSchema.parse(response.json());
+    expect(parsed.account.notifyByEmail).toBe(false);
   });
 
   it("AC-10.1 gives a released driver the load but never the next driver's receipt or points", async () => {

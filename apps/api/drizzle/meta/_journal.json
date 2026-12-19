@@ -288,6 +288,13 @@
       "when": 1797645986812,
       "tag": "0040_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797647205894,
+      "tag": "0041_notification_cancelled",
+      "breakpoints": true
     }
   ]
 }

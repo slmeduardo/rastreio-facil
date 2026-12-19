@@ -48,6 +48,7 @@ export class AccountExportService {
         email: users.email,
         createdAt: users.createdAt,
         emailVerifiedAt: users.emailVerifiedAt,
+        notifyByEmail: users.notifyByEmail,
       })
       .from(users)
       .where(and(eq(users.id, user.id), isNull(users.deletedAt)))
@@ -196,6 +197,7 @@ export class AccountExportService {
         email: account.email,
         createdAt: account.createdAt.toISOString(),
         emailVerifiedAt: account.emailVerifiedAt?.toISOString() ?? null,
+        notifyByEmail: account.notifyByEmail,
       },
       consents,
       loads: exportedLoads,

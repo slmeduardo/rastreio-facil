@@ -1234,6 +1234,7 @@ export const NOTIFICATION_KINDS = [
   "load_completed",
   "reward_pending",
   "load_unproven",
+  "load_cancelled",
   "address_edited",
   "driver_released",
   "reward_available",

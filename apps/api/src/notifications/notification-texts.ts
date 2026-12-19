@@ -9,25 +9,60 @@ export interface NotificationLoad {
   dropoffAddress: string;
 }
 
-/** The part after the last " - " without the UF, as the app writes "São Paulo → Curitiba". */
-export function cityOf(address: string): string {
-  const separator = address.lastIndexOf(" - ");
-  if (separator === -1) {
-    return address;
+/**
+ * The city of an address: the part after the last " - ", without the UF (", SP"), as the app writes
+ * "São Paulo → Curitiba". Returns null when the address cannot be reduced to a city: an address
+ * without the " - " separator could be free text or a full street address, and "Ponto no mapa
+ * (lat, lng)" carries coordinates. Neither may ever be put in an e-mail.
+ */
+export function cityOf(address: string): string | null {
+  const trimmed = address.trim();
+  if (trimmed.toLowerCase().startsWith("ponto no mapa")) {
+    return null;
   }
-  return address
+  const separator = trimmed.lastIndexOf(" - ");
+  if (separator === -1) {
+    return null;
+  }
+  const city = trimmed
     .slice(separator + 3)
     .replace(/,\s*[A-Z]{2}$/, "")
     .trim();
+  return city.length > 0 ? city : null;
 }
 
-/** The load name, or "Carga de {cidade} para {cidade}" (part 08 content rule). */
-export function notificationLoadLabel(load: NotificationLoad): string {
-  const name = load.name?.trim() ?? "";
-  if (name.length > 0) {
-    return name;
+/** Shipper free text: control characters, line breaks and runs of whitespace become single spaces. */
+function cleanedLoadName(name: string | null): string {
+  if (name === null) {
+    return "";
   }
-  return `Carga de ${cityOf(load.pickupAddress)} para ${cityOf(load.dropoffAddress)}`;
+  return name
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The load label: `Carga “{name}”` when the shipper named it, otherwise
+ * `Carga de {cidade} para {cidade}` when both addresses give a city, or "Sua carga" when either
+ * city is unavailable (part 08 content rule). Never a full address or coordinates.
+ */
+export function notificationLoadLabel(load: NotificationLoad): string {
+  const name = cleanedLoadName(load.name);
+  if (name.length > 0) {
+    return `Carga “${name}”`;
+  }
+  const pickup = cityOf(load.pickupAddress);
+  const dropoff = cityOf(load.dropoffAddress);
+  if (pickup === null || dropoff === null) {
+    return "Sua carga";
+  }
+  return `Carga de ${pickup} para ${dropoff}`;
+}
+
+/** Lowercases only the first letter so the label fits after an article mid-sentence. */
+function inlineLabel(label: string): string {
+  return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
 /** Intl puts a non-breaking space after R$; plain text uses a normal one. */
@@ -46,6 +81,8 @@ export function notificationSubject(kind: NotificationKind): string {
       return `Carga concluída: ${reward} a caminho`;
     case "load_unproven":
       return "Sua carga foi encerrada sem comprovação";
+    case "load_cancelled":
+      return "A carga foi cancelada pelo embarcador";
     case "address_edited":
       return "O embarcador corrigiu um endereço";
     case "driver_released":
@@ -69,54 +106,54 @@ export function notificationText(
   appUrl: string,
 ): string {
   const label = notificationLoadLabel(load);
+  const inline = inlineLabel(label);
   const link = appHomeLink(appUrl);
   switch (kind) {
     case "driver_linked":
-      return [
-        `Um motorista pegou a sua carga: ${label}.`,
-        "",
-        `Acompanhe no Rastreio Fácil: ${link}`,
-      ].join("\n");
+      return [`Um motorista pegou a ${inline}.`, "", `Acompanhe no Rastreio Fácil: ${link}`].join(
+        "\n",
+      );
     case "tracking_started":
-      return [
-        `O rastreio da sua carga começou: ${label}.`,
-        "",
-        `Acompanhe no Rastreio Fácil: ${link}`,
-      ].join("\n");
+      return [`O rastreio da ${inline} começou.`, "", `Acompanhe no Rastreio Fácil: ${link}`].join(
+        "\n",
+      );
     case "load_completed":
-      return [
-        `Sua carga chegou: ${label}.`,
-        "",
-        `Veja os detalhes no Rastreio Fácil: ${link}`,
-      ].join("\n");
+      return [`${label} chegou.`, "", `Veja os detalhes no Rastreio Fácil: ${link}`].join("\n");
     case "reward_pending":
       return [
-        `A carga ${label} foi concluída.`,
+        `${label} foi concluída.`,
         `O prêmio de ${reward} fica disponível para saque depois do período de segurança.`,
         "",
         `Acompanhe no Rastreio Fácil: ${link}`,
       ].join("\n");
     case "load_unproven":
       return [
-        `A carga ${label} foi encerrada sem comprovação de entrega.`,
+        `${label} foi encerrada sem comprovação de entrega.`,
         "",
         `Veja os detalhes no Rastreio Fácil: ${link}`,
       ].join("\n");
+    case "load_cancelled":
+      return [
+        `${label} foi cancelada pelo embarcador.`,
+        "O código desta carga não funciona mais.",
+        "",
+        `Você já pode pegar outra carga no Rastreio Fácil: ${link}`,
+      ].join("\n");
     case "address_edited":
       return [
-        `O embarcador corrigiu um endereço da carga ${label}.`,
+        `O embarcador corrigiu um endereço da ${inline}.`,
         "",
         `Confira no Rastreio Fácil: ${link}`,
       ].join("\n");
     case "driver_released":
       return [
-        `Você foi liberado da carga ${label}.`,
+        `Você foi liberado da ${inline}.`,
         "",
         `Você já pode pegar outra carga no Rastreio Fácil: ${link}`,
       ].join("\n");
     case "reward_available":
       return [
-        `Seus ${reward} já podem ser sacados. O prêmio da carga ${label} passou do período de segurança.`,
+        `Seus ${reward} já podem ser sacados. O prêmio da ${inline} passou do período de segurança.`,
         "",
         `Acesse o Rastreio Fácil: ${link}`,
       ].join("\n");

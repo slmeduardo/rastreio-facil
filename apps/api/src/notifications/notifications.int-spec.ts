@@ -99,6 +99,9 @@ const editAddresses = (token: string, loadId: string, payload: object) =>
 
 const closeLoad = (token: string, loadId: string) => call(token, "POST", `/loads/${loadId}/close`);
 
+const cancelLoad = (token: string, loadId: string) =>
+  call(token, "POST", `/loads/${loadId}/cancel`);
+
 const releaseDriver = (token: string, loadId: string) =>
   call(token, "POST", `/loads/${loadId}/release-driver`);
 
@@ -215,6 +218,83 @@ describe("notifications: events (AC-08.1)", () => {
     expect((await interrupt(driver.token, trackedId)).statusCode).toBe(200);
     expect(await outboxForLoad(trackedId)).toMatchObject([
       { kind: "load_unproven", userId: shipper.user.id, loadId: trackedId },
+    ]);
+  });
+
+  it("AC-08.1 notifies the linked driver when the shipper cancels the load", async () => {
+    const { shipper, loadId, code } = await paidLoad();
+    const driver = await newUser("driver");
+    expect((await link(driver.token, code)).statusCode).toBe(200);
+    expect((await cancelLoad(shipper.token, loadId)).statusCode).toBe(200);
+
+    expect((await outboxForLoad(loadId)).map(({ kind, userId }) => ({ kind, userId }))).toEqual([
+      { kind: "driver_linked", userId: shipper.user.id },
+      { kind: "load_cancelled", userId: driver.user.id },
+    ]);
+
+    await service().drain();
+    const messages = mailsTo(testApp.app, driver.email);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      subject: notificationSubject("load_cancelled"),
+      to: driver.email,
+    });
+    expect(messages[0]?.text).toContain("cancelada pelo embarcador");
+    expect(messages[0]?.text).toContain("O código desta carga não funciona mais.");
+  });
+
+  it("AC-08.1 cancelling a paid load with no driver enqueues nothing for drivers", async () => {
+    const { shipper, loadId } = await paidLoad();
+    expect((await cancelLoad(shipper.token, loadId)).statusCode).toBe(200);
+
+    expect(await outboxForLoad(loadId)).toEqual([]);
+  });
+
+  it("AC-08.1 addresses the still-linked driver once and skips the row after a release", async () => {
+    const { shipper, loadId, code } = await paidLoad();
+    const driver = await newUser("driver");
+    expect((await link(driver.token, code)).statusCode).toBe(200);
+    expect(
+      (
+        await editAddresses(shipper.token, loadId, {
+          dropoff: { address: "Rua Nova, 9", lat: -22.9, lng: -43.2 },
+        })
+      ).statusCode,
+    ).toBe(200);
+    const [editRow] = (await outboxForLoad(loadId)).filter((row) => row.kind === "address_edited");
+    if (!editRow) throw new Error("the address edit must enqueue a row");
+    expect(editRow).toMatchObject({ userId: driver.user.id, status: "pending" });
+
+    // Released before the drain: the row no longer belongs to the load's current driver.
+    expect((await releaseDriver(shipper.token, loadId)).statusCode).toBe(200);
+    await service().drain();
+
+    expect(await outboxRow(editRow.id)).toMatchObject({
+      status: "failed",
+      attempts: 0,
+      sentAt: null,
+    });
+    const subjects = mailsTo(testApp.app, driver.email).map((message) => message.subject);
+    expect(subjects).not.toContain(notificationSubject("address_edited"));
+    expect(subjects).toContain(notificationSubject("driver_released"));
+  });
+
+  it("AC-08.2 sends address_edited to the linked driver", async () => {
+    const { shipper, loadId, code } = await paidLoad();
+    const driver = await newUser("driver");
+    expect((await link(driver.token, code)).statusCode).toBe(200);
+    expect(
+      (
+        await editAddresses(shipper.token, loadId, {
+          dropoff: { address: "Rua Nova, 9", lat: -22.9, lng: -43.2 },
+        })
+      ).statusCode,
+    ).toBe(200);
+    await service().drain();
+
+    const messages = mailsTo(testApp.app, driver.email);
+    expect(messages).toMatchObject([
+      { subject: notificationSubject("address_edited"), to: driver.email },
     ]);
   });
 
@@ -359,6 +439,47 @@ describe("notifications: reliable delivery (AC-08.2)", () => {
 
     expect(await outboxRow(rowId)).toMatchObject({ status: "sent", attempts: 1 });
     expect(mailsTo(testApp.app, shipper.email)).toHaveLength(1);
+  });
+
+  it("AC-08.2 counts a send that never settles as a failed attempt with backoff", async () => {
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const rowId = await enqueue(shipper.user.id, loadId);
+    const mailer = memoryMailer();
+    const original = mailer.send.bind(mailer);
+    vi.spyOn(mailer, "send").mockImplementation((message) => {
+      if (message.to === shipper.email) {
+        return new Promise<void>(() => {});
+      }
+      return original(message);
+    });
+
+    const outbox = service();
+    const previousTimeout = outbox.sendTimeoutMs;
+    outbox.sendTimeoutMs = 20;
+    try {
+      await outbox.drain();
+    } finally {
+      outbox.sendTimeoutMs = previousTimeout;
+    }
+
+    expect(await outboxRow(rowId)).toMatchObject({
+      status: "pending",
+      attempts: 1,
+      sentAt: null,
+    });
+    expect(mailsTo(testApp.app, shipper.email)).toHaveLength(0);
+    const [wait] = await testApp.db
+      .select({
+        seconds: sql<number>`extract(epoch from ${notificationOutbox.nextAttemptAt} - now())::int`,
+      })
+      .from(notificationOutbox)
+      .where(eq(notificationOutbox.id, rowId));
+    expect(wait?.seconds).toBeGreaterThanOrEqual(60);
+    expect(wait?.seconds).toBeLessThanOrEqual(125);
   });
 
   it("AC-08.2 fails after 5 attempts and logs only describeError, never the recipient or message", async () => {

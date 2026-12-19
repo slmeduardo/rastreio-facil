@@ -6,8 +6,9 @@ Avisos de carga por e-mail para embarcador e motorista (parte 08; regras 5 e 6 d
 
 ## Caixa de saída transacional
 
-`notification_outbox` (`drizzle/0040_notifications.sql`) grava uma linha por destinatário e evento na
-**mesma transação** do evento, por gatilhos do banco. `dedupe_key` é única
+`notification_outbox` (`drizzle/0040_notifications.sql`; o tipo `load_cancelled` e o gatilho
+`notify_load_closed` atualizado em `drizzle/0041_notification_cancelled.sql`) grava uma linha por
+destinatário e evento na **mesma transação** do evento, por gatilhos do banco. `dedupe_key` é única
 (`<kind>:<load_id>:<user_id>`; em `address_edited`, também o `created_at` da correção): repetir o
 evento não duplica o aviso.
 
@@ -18,6 +19,7 @@ evento não duplica o aviso.
 | `load_completed`   | `loads` → encerrada concluída                         | embarcador | `load_completed:<load>:<shipper>`               |
 | `reward_pending`   | `loads` → encerrada concluída                         | motorista  | `reward_pending:<load>:<driver>`                |
 | `load_unproven`    | `loads` → encerrada sem comprovação                   | embarcador | `load_unproven:<load>:<shipper>`                |
+| `load_cancelled`   | `loads` → encerrada cancelada com motorista vinculado | motorista  | `load_cancelled:<load>:<driver>`                |
 | `address_edited`   | `load_address_edits` inserida com motorista vinculado | motorista  | `address_edited:<load>:<driver>:<created_at>`   |
 | `driver_released`  | `load_codes` revogado com `revoked_by = 'shipper'`    | motorista  | `driver_released:<load>:<driver>`               |
 | `reward_available` | varredura horária de `driver_wallet_entries`          | motorista  | `reward_available:<load>:<driver>`              |
@@ -32,16 +34,20 @@ O `schema.int-spec.ts` cobre essas travas.
 `NotificationOutboxService` (`apps/api/src/notifications/notification-outbox.service.ts`) roda em
 `PeriodicTask`:
 
-- **Envio (30 s):** busca até 50 linhas `pending` vencidas com `FOR UPDATE SKIP LOCKED`, em uma
-  transação por lote, e envia aguardando o `Mailer` (não usa `sendInBackground`, porque precisa saber
-  se deu certo). Sucesso marca `sent` com `sent_at`; erro grava `attempts + 1` e
+- **Envio (30 s):** busca uma linha `pending` vencida por transação, com `FOR UPDATE SKIP LOCKED`,
+  a mais antiga primeiro (`created_at`, `id`), e envia aguardando o `Mailer` (não usa
+  `sendInBackground`, porque precisa saber se deu certo). O laço para quando não há linha vencida ou
+  depois de 200 linhas numa execução, para um atraso grande não prender o ciclo. O envio tem limite de
+  20 s (`NOTIFICATION_SEND_TIMEOUT_MS`); um envio que não termina conta como tentativa falha, no mesmo
+  caminho de espera. Sucesso marca `sent` com `sent_at`; erro grava `attempts + 1` e
   `next_attempt_at = now() + 2^attempts minutos` (2, 4, 8, 16 min); na 5ª falha marca `failed` e loga
   `logger.error` só com `describeError` (nunca destinatário, assunto, texto ou mensagem do erro).
   Conta excluída, bloqueada ou com `notify_by_email = false` não recebe: a linha vira `failed` com
   `attempts` inalterado (0 quando pulada antes de qualquer tentativa), distinguindo-a de falha de
-  entrega. Dois workers em paralelo não enviam a mesma linha, e envio e marcação ficam na mesma
-  transação; a garantia é **ao menos uma vez** apenas se o processo morrer entre o transporte aceitar
-  a mensagem e o commit.
+  entrega. Uma linha `address_edited` cujo `driver_id` atual da carga já não é o destinatário (o
+  motorista foi liberado antes do envio) é pulada do mesmo jeito. Dois workers em paralelo não enviam
+  a mesma linha, e envio e marcação ficam na mesma transação; a garantia é **ao menos uma vez** apenas
+  se o processo morrer entre o transporte aceitar a mensagem e o commit.
 - **Prêmio liberado (1 h):** insere `reward_available` para entradas `reward` da carteira com
   `available_at <= now()` e `>= now() - 8 dias`, de motoristas não excluídos, com `ON CONFLICT DO
   NOTHING` pela chave única (uma vez por carga e motorista).
@@ -49,10 +55,14 @@ O `schema.int-spec.ts` cobre essas travas.
 
 ## Textos e preferência
 
-`notification-texts.ts` concentra os assuntos exatos da spec e o corpo em texto simples, pt-BR, com
-o nome da carga ou "Carga de {cidade} para {cidade}" (a cidade é extraída do endereço como o app
-faz em `São Paulo → Curitiba`), o valor de `RULES` quando cabe e o link do app (`mail/app-link.ts`).
-Nunca inclui endereço completo, código da carga ou dado de outra pessoa.
+`notification-texts.ts` concentra os assuntos exatos da spec e o corpo em texto simples, pt-BR, com o
+nome da carga entre aspas (`Carga “NF 4821”`, depois de trocar caracteres de controle e quebras de
+linha por espaço, colapsar espaços e aparar), ou "Carga de {cidade} para {cidade}" (a cidade é
+extraída do endereço como o app faz em `São Paulo → Curitiba`), ou "Sua carga" quando um dos endereços
+não tem " - " ou é "Ponto no mapa". O valor de `RULES` quando cabe e o link do app (`mail/app-link.ts`)
+entram no corpo; as frases encaixam o rótulo em qualquer um dos formatos ("Sua carga chegou", "A
+carga “NF 4821” chegou"). Nunca inclui endereço completo, coordenadas, código da carga ou dado de
+outra pessoa.
 
 `users.notify_by_email` (padrão `true`) controla só estes avisos; senha, verificação e exclusão saem
 sempre. `PATCH /auth/account/notifications` com `{ notifyByEmail: boolean }` responde `200 AuthUser`

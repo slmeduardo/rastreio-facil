@@ -9,35 +9,36 @@
 ## Objetivo
 
 Embarcador e motorista ficam sabendo dos momentos que importam sem abrir o app: motorista vinculado, rastreio
-iniciado, carga concluída, entrega não comprovada, endereço corrigido, motorista liberado e prêmio liberado. Deu
-certo quando cada evento gera um e-mail, uma vez só, mesmo se a API cair no meio, e quem desligou os avisos não
-recebe.
+iniciado, carga concluída, entrega não comprovada, endereço corrigido, motorista liberado, carga cancelada e prêmio
+liberado. Deu certo quando cada evento gera um e-mail, uma vez só, mesmo se a API cair no meio, e quem desligou os
+avisos não recebe.
 
 ## Decisões fixas
 
 Em 2026-12-18 o dono pediu que o trabalho seguisse sem esperar por ele ("vai embora fazendo, se precisar trocar a
 gente vai fazendo"). As escolhas abaixo são padrões do Claude, listadas também em "Riscos e em aberto".
 
-| Tema        | Decisão                                                                                                                                                                                      |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canal       | Só e-mail, pela porta `Mailer` que já existe. Push fica para quando `expo-notifications` e a conta EAS estiverem aprovadas                                                                   |
-| Garantia    | Caixa de saída `notification_outbox` gravada **na mesma transação** do evento, por gatilhos do banco; uma tarefa a cada 30 s envia e marca. Cada aviso tem chave única: nunca sai duas vezes |
-| Falhas      | Até 5 tentativas com espera crescente; depois fica `failed` e aparece no log                                                                                                                 |
-| Quem recebe | Ver tabela de eventos. Conta excluída ou bloqueada não recebe                                                                                                                                |
-| Preferência | `users.notify_by_email`, ligada por padrão; "Avisos por e-mail" na Conta. Os e-mails de segurança (senha, verificação, exclusão) saem sempre                                                 |
-| Conteúdo    | Texto simples, em português, com o nome da carga ou "Carga de {cidade} para {cidade}", e o link do app. Sem endereço completo, código ou dado de outra pessoa                                |
-| Limpeza     | Avisos enviados saem da tabela depois de 30 dias                                                                                                                                             |
+| Tema        | Decisão                                                                                                                                                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canal       | Só e-mail, pela porta `Mailer` que já existe. Push fica para quando `expo-notifications` e a conta EAS estiverem aprovadas                                                                                                                          |
+| Garantia    | Caixa de saída `notification_outbox` gravada **na mesma transação** do evento, por gatilhos do banco; uma tarefa a cada 30 s envia e marca. Cada aviso tem chave única: nunca sai duas vezes                                                        |
+| Falhas      | Até 5 tentativas com espera crescente; depois fica `failed` e aparece no log                                                                                                                                                                        |
+| Quem recebe | Ver tabela de eventos. Conta excluída ou bloqueada não recebe                                                                                                                                                                                       |
+| Preferência | `users.notify_by_email`, ligada por padrão; "Avisos por e-mail" na Conta. Os e-mails de segurança (senha, verificação, exclusão) saem sempre                                                                                                        |
+| Conteúdo    | Texto simples, em português, com o nome da carga entre aspas, ou "Carga de {cidade} para {cidade}" quando faltar o nome, ou "Sua carga" quando faltar a cidade, e o link do app. Sem endereço completo, coordenadas, código ou dado de outra pessoa |
+| Limpeza     | Avisos enviados saem da tabela depois de 30 dias                                                                                                                                                                                                    |
 
-| Evento             | Quando                                       | Para       | Assunto                                   |
-| ------------------ | -------------------------------------------- | ---------- | ----------------------------------------- |
-| `driver_linked`    | carga paga vira vinculada                    | embarcador | "Um motorista pegou a sua carga"          |
-| `tracking_started` | carga vinculada vira em rastreio             | embarcador | "O rastreio da sua carga começou"         |
-| `load_completed`   | carga concluída (canhoto ou embarcador)      | embarcador | "Sua carga chegou"                        |
-| `reward_pending`   | carga concluída                              | motorista  | "Carga concluída: R$ 7,00 a caminho"      |
-| `load_unproven`    | carga encerrada sem comprovação              | embarcador | "Sua carga foi encerrada sem comprovação" |
-| `address_edited`   | correção de endereço com motorista vinculado | motorista  | "O embarcador corrigiu um endereço"       |
-| `driver_released`  | o embarcador libera o motorista              | motorista  | "Você foi liberado da carga"              |
-| `reward_available` | o prêmio passa a poder ser sacado            | motorista  | "Seus R$ 7,00 já podem ser sacados"       |
+| Evento             | Quando                                        | Para       | Assunto                                   |
+| ------------------ | --------------------------------------------- | ---------- | ----------------------------------------- |
+| `driver_linked`    | carga paga vira vinculada                     | embarcador | "Um motorista pegou a sua carga"          |
+| `tracking_started` | carga vinculada vira em rastreio              | embarcador | "O rastreio da sua carga começou"         |
+| `load_completed`   | carga concluída (canhoto ou embarcador)       | embarcador | "Sua carga chegou"                        |
+| `reward_pending`   | carga concluída                               | motorista  | "Carga concluída: R$ 7,00 a caminho"      |
+| `load_unproven`    | carga encerrada sem comprovação               | embarcador | "Sua carga foi encerrada sem comprovação" |
+| `load_cancelled`   | carga cancelada pelo embarcador com motorista | motorista  | "A carga foi cancelada pelo embarcador"   |
+| `address_edited`   | correção de endereço com motorista vinculado  | motorista  | "O embarcador corrigiu um endereço"       |
+| `driver_released`  | o embarcador libera o motorista               | motorista  | "Você foi liberado da carga"              |
+| `reward_available` | o prêmio passa a poder ser sacado             | motorista  | "Seus R$ 7,00 já podem ser sacados"       |
 
 ## Fora do escopo
 
@@ -55,6 +56,7 @@ Dono: `database` nas migrations; `backend` na API e no `shared`; `mobile-ui` no 
 ```text
 packages/shared/src/auth.ts             alterar  notifyByEmail no usuário e o pedido de mudar
 apps/api/drizzle/0040_notifications.sql criar    notification_outbox, users.notify_by_email, gatilhos dos eventos
+apps/api/drizzle/0041_notification_cancelled.sql criar    tipo load_cancelled e gatilho de carga cancelada
 apps/api/src/db/schema.ts               alterar  tabela e coluna novas
 apps/api/src/notifications/             criar    envio da caixa de saída, textos, prêmio liberado, limpeza
 apps/api/src/auth/account.controller.ts alterar  PATCH /auth/account/notifications
@@ -84,8 +86,8 @@ docs/architecture/overview.md, CHANGELOG.md alterar
 
 ### AC-08.1 — Cada evento vira um aviso
 
-- **Dado** uma carga que passa por vínculo, rastreio, correção de endereço e conclusão, e outra que termina sem
-  comprovação, e um motorista liberado
+- **Dado** uma carga que passa por vínculo, rastreio, correção de endereço e conclusão, outra que termina sem
+  comprovação, outra cancelada com motorista vinculado, e um motorista liberado
 - **Quando** cada evento acontece
 - **Então** a caixa de saída ganha o aviso certo para a pessoa certa, na mesma transação, e repetir o evento não
   duplica

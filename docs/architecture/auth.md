@@ -224,8 +224,9 @@ Subir o teto depende de `UV_THREADPOOL_SIZE` no ambiente do processo (deploy).
 
 **Exportação (`GET /auth/account/export`, regra 13; `auth/account-export.service.ts`):** `@AnyRole()`,
 `Cache-Control: no-store`, `200 AccountExport` (validado por `accountExportSchema` no `shared`) com
-os dados da própria conta: conta (sem hash de senha, sessões ou tokens), aceites de termos e
-consentimentos de rastreio, cargas com endereços, correções, canhoto só com hora/lugar/`photoDeletedAt`
+os dados da própria conta: conta (sem hash de senha, sessões ou tokens, com a preferência
+`notifyByEmail`), aceites de termos e consentimentos de rastreio, cargas com endereços, correções,
+canhoto só com hora/lugar/`photoDeletedAt`
 (nunca a foto) e, para o papel: o embarcador leva as próprias cargas, cobranças Pix e créditos; o
 motorista leva as cargas em que foi motorista (`loads.driver_id` ou `load_codes.used_by`, o que mantém
 cargas antigas depois de uma troca só para quem usou o código), carteira, saques e os pontos ainda
