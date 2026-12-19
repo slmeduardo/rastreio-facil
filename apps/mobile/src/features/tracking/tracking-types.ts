@@ -3,6 +3,19 @@ import type { DriverLoad, ReceiptRequest, TrackingPoint } from "@rastreio/shared
 /** The load tracked on this device and the account that consented to it. */
 export type ActiveTracking = { loadId: string; userId: string };
 
+/** API codes that refuse a receipt photo for good; only the code is kept on the device. */
+export const RECEIPT_REFUSAL_CODES = [
+  "receipt_too_far",
+  "invalid_receipt",
+  "invalid_body",
+  "payload_too_large",
+] as const;
+export type ReceiptRefusalCode = (typeof RECEIPT_REFUSAL_CODES)[number];
+
+export function isReceiptRefusalCode(code: string): code is ReceiptRefusalCode {
+  return (RECEIPT_REFUSAL_CODES as readonly string[]).includes(code);
+}
+
 export type TrackingStore = {
   getActive(): Promise<ActiveTracking | null>;
   /** Drops the points of another load; keeps those of the same one. */
@@ -21,6 +34,10 @@ export type TrackingStore = {
   setReceipt(loadId: string, receipt: ReceiptRequest): Promise<void>;
   getReceipt(): Promise<ReceiptRequest | null>;
   removeReceipt(): Promise<void>;
-  /** Wipes the active load, every point and the photo. */
+  /** The API code of a receipt refused in background, cleared by a new photo. */
+  setReceiptRefusal(code: ReceiptRefusalCode): Promise<void>;
+  getReceiptRefusal(): Promise<ReceiptRefusalCode | null>;
+  removeReceiptRefusal(): Promise<void>;
+  /** Wipes the active load, every point, the photo and the load snapshot. */
   clear(): Promise<void>;
 };

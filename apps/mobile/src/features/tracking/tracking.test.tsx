@@ -71,6 +71,7 @@ jest.mock("./tracking-store", () => {
   let active: unknown = null;
   let points: { recordedAt: string }[] = [];
   let receipt: unknown = null;
+  let refusal: string | null = null;
   let snapshot: { userId: string; load: unknown } | null = null;
   return {
     trackingStore: {
@@ -96,14 +97,23 @@ jest.mock("./tracking-store", () => {
       },
       setReceipt: async (_loadId: string, next: unknown) => {
         receipt = next;
+        refusal = null;
       },
       getReceipt: async () => receipt,
       removeReceipt: async () => {
         receipt = null;
       },
+      setReceiptRefusal: async (code: string) => {
+        refusal = code;
+      },
+      getReceiptRefusal: async () => refusal,
+      removeReceiptRefusal: async () => {
+        refusal = null;
+      },
       count: async () => points.length,
       clear: async () => {
         receipt = null;
+        refusal = null;
         active = null;
         points = [];
         snapshot = null;
@@ -349,6 +359,8 @@ describe("AC-23.2 — GPS que não responde", () => {
 it("the account cleaners stop the collection and wipe the queue", async () => {
   await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
   await trackingStore.add(LOAD_ID, points(1));
+  await trackingStore.setLoadSnapshot(DRIVER.id, PHOTO_LOAD);
+  await trackingStore.setReceiptRefusal("receipt_too_far");
   const cleaner = LOCAL_DATA_CLEANERS.find(({ name }) => name === "tracking-queue");
 
   await cleaner?.stop?.();
@@ -357,6 +369,8 @@ it("the account cleaners stop the collection and wipe the queue", async () => {
   expect(updates.stopLocationUpdates).toHaveBeenCalled();
   expect(await trackingStore.oldest(10)).toEqual([]);
   expect(await trackingStore.getActive()).toBeNull();
+  expect(await trackingStore.getLoadSnapshot(DRIVER.id)).toBeNull();
+  expect(await trackingStore.getReceiptRefusal()).toBeNull();
 });
 
 it("sends the points before the receipt, keeps it offline and drops a refused one", async () => {
@@ -392,6 +406,47 @@ it("sends the points before the receipt, keeps it offline and drops a refused on
   await expect(uploadPending(store.api, scope)).resolves.toBe("ended");
   expect(await trackingStore.getActive()).toBeNull();
   expect(await trackingStore.getReceipt()).toBeNull();
+});
+
+it("AC-23.5 keeps only the refused code and shows its existing message until a new photo is taken", async () => {
+  jest.useFakeTimers();
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  const route = `POST /driver/loads/${LOAD_ID}/receipt`;
+  const photo = { takenAt: new Date().toISOString(), lat: 1, lng: 1, photoBase64: "/9j/" };
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await trackingStore.setReceipt(LOAD_ID, photo);
+  http.script(route, { status: 409, body: { code: "receipt_too_far" } }, "network");
+
+  await expect(uploadPending(store.api, scope)).resolves.toBe("refused");
+  expect(await trackingStore.getReceipt()).toBeNull();
+  expect(await trackingStore.getReceiptRefusal()).toBe("receipt_too_far");
+
+  await render(
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <AuthProvider store={store}>
+        <ReceiptHarness load={PHOTO_LOAD} />
+      </AuthProvider>
+    </SafeAreaProvider>,
+  );
+  await flush();
+  await flush();
+
+  expect(screen.getByText("A foto precisa ser tirada a até 2 km do destino.")).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Fotografar canhoto" }));
+  await flush();
+  expect(screen.getByText("Enquadre o canhoto inteiro")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Tirar foto e enviar" }));
+  await flush();
+  await flush();
+
+  expect(await trackingStore.getReceiptRefusal()).toBeNull();
+  expect(screen.queryByText("A foto precisa ser tirada a até 2 km do destino.")).toBeNull();
+  expect(await trackingStore.getReceipt()).not.toBeNull();
 });
 
 it("AC-14.6 syncTracking ends tracking and wipes the queue when the API answers the load as closed", async () => {

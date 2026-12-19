@@ -3,6 +3,7 @@ import { CameraView } from "expo-camera";
 import { useEffect } from "react";
 import { BackHandler, Linking, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { messageForApiCode } from "@/api/error-messages";
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -137,7 +138,15 @@ function ReceiptStatus({
   return (
     <View style={{ gap: spacing.sm }}>
       <Text style={line}>Entregou? Envie o canhoto.</Text>
-      <FormAlert message={flow.problem === "failed" ? FAILED_TEXT : null} />
+      <FormAlert
+        message={
+          flow.problem === "failed"
+            ? FAILED_TEXT
+            : flow.refusal === null
+              ? null
+              : messageForApiCode(flow.refusal)
+        }
+      />
       <Button
         label="Fotografar canhoto"
         busyLabel="Abrindo…"

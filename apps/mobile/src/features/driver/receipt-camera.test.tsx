@@ -78,6 +78,9 @@ jest.mock("@/features/tracking/tracking-store", () => ({
     setReceipt: (loadId: string, receipt: ReceiptRequest) => mockSetReceipt(loadId, receipt),
     getReceipt: () => mockGetReceipt(),
     removeReceipt: jest.fn(async () => {}),
+    setReceiptRefusal: jest.fn(async () => {}),
+    getReceiptRefusal: jest.fn(async () => null),
+    removeReceiptRefusal: jest.fn(async () => {}),
     clear: jest.fn(async () => {}),
     count: jest.fn(async () => 0),
   },
@@ -106,11 +109,13 @@ function makeFlow(overrides: Partial<ReceiptFlow> = {}): ReceiptFlow {
     busy: false,
     opening: false,
     problem: null,
+    refusal: null,
     stillQueued: false,
     openCamera: jest.fn(async () => {}),
     closeCamera: jest.fn(),
     takePhoto: jest.fn(async () => {}),
     send: jest.fn(async () => {}),
+    refreshStored: jest.fn(async () => {}),
     clearProblem: jest.fn(),
   };
   return { ...base, ...overrides };

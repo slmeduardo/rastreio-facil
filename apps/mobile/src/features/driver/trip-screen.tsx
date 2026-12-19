@@ -209,6 +209,7 @@ export function TripScreen({
   const interrupting = useSubmit<DriverActiveLoad>();
   const [recheckMessage, setRecheckMessage] = useState<string | null>(null);
   const receipt = useReceipt(load, reload);
+  const refreshReceipt = receipt.refreshStored;
 
   useEffect(() => {
     void load.id; // a new load starts a fresh read
@@ -222,6 +223,7 @@ export function TripScreen({
       } catch {
         // Keep the last receipt state.
       }
+      void refreshReceipt();
       try {
         const total = await trackingStore.count();
         if (active) {
@@ -248,7 +250,7 @@ export function TripScreen({
       active = false;
       clearInterval(timer);
     };
-  }, [load.id, trackingState]);
+  }, [load.id, trackingState, refreshReceipt]);
 
   const numbers = tripNumbers({ position, dropoff: load.dropoff, queued });
 
