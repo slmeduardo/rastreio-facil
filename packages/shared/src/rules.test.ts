@@ -21,4 +21,14 @@ describe("RULES", () => {
     expect(RULES.RESERVE_FUND_CENTS_PER_LOAD).toBe(80);
     expect(RULES.RESERVE_FUND_CENTS_PER_LOAD).toBeLessThanOrEqual(RULES.PLATFORM_SHARE_CENTS);
   });
+
+  it("keeps the fraud thresholds from part 09 (section 11)", () => {
+    expect(RULES.FRAUD_FAST_RECEIPT_MINUTES).toBe(10);
+    expect(RULES.FRAUD_SHORT_TRIP_PERCENT).toBe(20);
+    expect(RULES.FRAUD_MOCKED_POINTS_PERCENT).toBe(20);
+    expect(RULES.FRAUD_REPEATED_PAIR_LOADS).toBe(5);
+    expect(RULES.FRAUD_REPEATED_PAIR_DAYS).toBe(30);
+    expect(RULES.FRAUD_RELEASES).toBe(3);
+    expect(RULES.FRAUD_RELEASES_DAYS).toBe(7);
+  });
 });

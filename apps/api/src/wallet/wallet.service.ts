@@ -20,6 +20,7 @@ import {
 } from "@rastreio/shared";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
+import { BanService } from "../auth/ban.service.js";
 import { verifyPassword } from "../auth/password.js";
 import { refundOnCapacity } from "../auth/refund-on-capacity.js";
 import { ThrottleService } from "../auth/throttle.service.js";
@@ -44,6 +45,7 @@ const HISTORY_LIMIT = 50;
 
 type PixKeyInput = z.output<typeof setPixKeyRequestSchema>;
 type ConflictCode =
+  | "cpf_banned"
   | "cpf_in_use"
   | "cpf_locked"
   | "email_not_verified"
@@ -83,6 +85,7 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
     private readonly provider: PayoutProvider,
     private readonly throttle: ThrottleService,
     private readonly reconciliation: CashReconciliationService,
+    private readonly bans: BanService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -197,6 +200,7 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
     if (cpf === undefined) throw invalidField("cpf");
     if (input.pixKeyType === "cpf" && input.pixKey !== cpf) throw invalidField("pixKey");
     const key = { pixKeyType: input.pixKeyType, pixKey: input.pixKey };
+    if (await this.bans.isCpfBanned(tx, cpf)) throw conflict("cpf_banned");
     // Asked before writing: a unique violation would put the CPF in the Postgres log. The index
     // still decides a race.
     if (!profile) {
@@ -239,10 +243,17 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
       }
       if (!user.emailVerifiedAt) throw conflict("email_not_verified");
       const [state] = await tx
-        .select({ pixKey: driverPayoutProfiles.pixKey, blockedUntil: this.blockedUntil() })
+        .select({
+          pixKey: driverPayoutProfiles.pixKey,
+          cpf: driverPayoutProfiles.cpf,
+          blockedUntil: this.blockedUntil(),
+        })
         .from(users)
         .leftJoin(driverPayoutProfiles, eq(driverPayoutProfiles.driverId, users.id))
         .where(eq(users.id, driverId));
+      if (state?.cpf && (await this.bans.isCpfBanned(tx, state.cpf))) {
+        throw conflict("cpf_banned");
+      }
       if (!state?.pixKey) throw conflict("pix_key_required");
       if (state.blockedUntil) throw conflict("withdrawal_blocked");
       const feeCents = this.provider.payoutFeeCents(request.amountCents);
@@ -326,13 +337,21 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
 
   private async lockUser(tx: DbExecutor, userId: string) {
     const [user] = await tx
-      .select({ passwordHash: users.passwordHash, emailVerifiedAt: users.emailVerifiedAt })
+      .select({
+        passwordHash: users.passwordHash,
+        emailVerifiedAt: users.emailVerifiedAt,
+        bannedAt: users.bannedAt,
+      })
       .from(users)
       .where(and(eq(users.id, userId), isNull(users.deletedAt)))
       .for("no key update");
     if (!user) {
       const body: ApiError = { code: "unauthorized" };
       throw new UnauthorizedException(body);
+    }
+    if (user.bannedAt !== null) {
+      const body: ApiError = { code: "account_banned" };
+      throw new ForbiddenException(body);
     }
     return user;
   }

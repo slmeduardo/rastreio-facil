@@ -88,6 +88,11 @@ resultado desconhecido fica `processing` e é reenviado com o mesmo id. CPF e ch
 mascarados e nunca vão para log. Mínimo R$ 7 ([0049](../decisions/0049-withdrawal-minimum-seven.md)), taxa simulada R$ 1 e bloqueio de 24 h
 após trocar senha ou chave `[A CONFIRMAR]`.
 
+**Contas bloqueadas e CPF bloqueado** (parte 09; ver [auth.md](auth.md#bloqueio-de-conta-e-cpf)):
+`POST /driver/wallet/pix-key` e `POST /driver/wallet/withdrawals` respondem `403 account_banned` para a conta
+bloqueada e `409 cpf_banned` quando o CPF está em `banned_cpfs` (também na criação do perfil de recebimento). O
+saque continua recusando `503 withdrawals_paused` enquanto a última conferência não estiver ok.
+
 ## Fundo de reserva
 
 **Fundo de reserva** (regra 15, item 5; [0038](../decisions/0038-reserve-fund.md)): `reserve_fund_entries`

@@ -66,7 +66,7 @@ const sessions = {
 const guard = new SessionGuard(new Reflector(), sessions as unknown as SessionService);
 
 beforeEach(() => {
-  found = { sessionId: "session-1", needsRenewal: false, user: DRIVER };
+  found = { sessionId: "session-1", needsRenewal: false, banned: false, user: DRIVER };
   events = [];
   sessions.find.mockClear();
   sessions.renew.mockClear();
@@ -133,13 +133,23 @@ describe("SessionGuard: session", () => {
   });
 
   it("waits for the renewal before letting the request through", async () => {
-    found = { sessionId: "session-1", needsRenewal: true, user: DRIVER };
+    found = { sessionId: "session-1", needsRenewal: true, banned: false, user: DRIVER };
 
     await guard.canActivate(contextFor("anyone", bearer()));
     events.push("allowed");
 
     expect(sessions.renew).toHaveBeenCalledWith("session-1");
     expect(events).toEqual(["renewed", "allowed"]);
+  });
+
+  it("answers 403 account_banned for a banned account without renewing", async () => {
+    found = { sessionId: "session-1", needsRenewal: true, banned: true, user: DRIVER };
+
+    const attempt = guard.canActivate(contextFor("anyone", bearer()));
+
+    await expect(attempt).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(attempt).rejects.toMatchObject({ response: { code: "account_banned" } });
+    expect(sessions.renew).not.toHaveBeenCalled();
   });
 });
 
@@ -152,7 +162,12 @@ describe("SessionGuard: roles", () => {
   });
 
   it("lets a shipper through on a shipper route", async () => {
-    found = { sessionId: "session-2", needsRenewal: false, user: { ...DRIVER, role: "shipper" } };
+    found = {
+      sessionId: "session-2",
+      needsRenewal: false,
+      banned: false,
+      user: { ...DRIVER, role: "shipper" },
+    };
 
     await expect(guard.canActivate(contextFor("shippersOnly", bearer()))).resolves.toBe(true);
   });

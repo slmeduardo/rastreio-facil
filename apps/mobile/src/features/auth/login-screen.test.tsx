@@ -115,6 +115,18 @@ describe("LoginScreen: sending", () => {
     expect(button()).toBeEnabled();
   });
 
+  it("AC-09.7 403 account_banned: the ban text, still on the login", async () => {
+    const { http } = await openLogin();
+    http.script(LOGIN, { status: 403, body: { code: "account_banned" } });
+    await fill("ana@example.com", "segredo-123");
+    await pressEnter();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Sua conta foi bloqueada. Fale com o suporte.",
+    );
+    expect(screen).toHavePathname("/login");
+    expect(button()).toBeEnabled();
+  });
+
   it("AC-03.5 429 with Retry-After 292: Muitas tentativas counting down, password and Entrar off, only Esqueci a senha visible, then everything is back", async () => {
     const { http } = await openLogin();
     http.script(LOGIN, {

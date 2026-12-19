@@ -98,3 +98,28 @@ com 2 casas `[A CONFIRMAR]`) e as fotos dos canhotos saem do armazenamento e gan
 `photo_deleted_at` (`receipt-retention.service.ts`, 1 h, em lotes de 100; apagar um arquivo que já
 não existe não falha); cobranças e livros de crédito saem depois de `financial_retention()`
 (24 h), com as travas ligadas.
+
+## Sinais de fraude
+
+**Sinais de fraude** (parte 09; `loads/fraud-flags.service.ts`): tarefa diária (`PeriodicTask`, `run()` público)
+que grava em `fraud_flags` (só de inclusão; gatilhos recusam `UPDATE`, `DELETE` e `TRUNCATE`) e **nunca mexe em
+dinheiro**. Cada sinal tem `dedupe_key` único e a gravação usa `ON CONFLICT DO NOTHING`, então rodar duas vezes não
+duplica. Só olha dados recentes: cargas fechadas nos últimos 8 dias; `repeated_pair` conta cargas `closed` +
+`completed` dos últimos 30 dias; `many_releases` conta códigos `revoked` (com `revoked_by` preenchido e `used_by`
+motorista) dos últimos 7 dias. Sinais por carga (`mocked_location`, `fast_receipt`, `short_trip`) usam a carga na
+`dedupe_key`; os dois por janela usam o início da semana ISO pelo relógio do banco (`date_trunc('week', now())`),
+um alerta por par (embarcador + motorista) ou por motorista por semana:
+
+- `mocked_location`: canhoto com `is_mocked` ou mais de `RULES.FRAUD_MOCKED_POINTS_PERCENT`% dos pontos com
+  `is_mocked` (dos `tracking_points`, ou `route_summaries.mocked_count` quando os pontos já foram resumidos);
+- `fast_receipt`: `delivery_receipts.taken_at - tracking_started_at < RULES.FRAUD_FAST_RECEIPT_MINUTES`;
+- `short_trip`: carga concluída por canhoto em que a distância percorrida (soma dos pontos, ou
+  `route_summaries.distance_meters`) é menor que `RULES.FRAUD_SHORT_TRIP_PERCENT`% da distância em linha reta
+  coleta→entrega (`distanceMeters` do `shared`); sem pontos nem resumo, não há sinal;
+- `repeated_pair`: mesmo embarcador e motorista com `RULES.FRAUD_REPEATED_PAIR_LOADS` ou mais cargas concluídas em
+  `RULES.FRAUD_REPEATED_PAIR_DAYS` dias; `details` leva a contagem;
+- `many_releases`: motorista com `RULES.FRAUD_RELEASES` ou mais códigos revogados em `RULES.FRAUD_RELEASES_DAYS`
+  dias (liberação pelo embarcador, desistência do motorista ou prazo ocioso).
+
+`details` guarda só contagens e medidas (nunca coordenadas). O suporte decide na parte 12; nenhum sinal bloqueia
+uma conta sozinho.

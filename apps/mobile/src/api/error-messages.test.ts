@@ -58,6 +58,18 @@ describe("messageForError", () => {
     expect(messageForError(apiError(code))).toBe(expected);
   });
 
+  it("AC-09.7 maps the new ban texts and the paused withdrawal text", () => {
+    expect(messageForError(apiError("account_banned", null, 403))).toBe(
+      "Sua conta foi bloqueada. Fale com o suporte.",
+    );
+    expect(messageForError(apiError("cpf_banned", null, 409))).toBe(
+      "Este CPF não pode receber saques. Fale com o suporte.",
+    );
+    expect(messageForError(apiError("withdrawals_paused", null, 503))).toBe(
+      "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde.",
+    );
+  });
+
   it("network and unexpected", () => {
     expect(messageForError({ kind: "network" })).toBe(
       "Não foi possível falar com o servidor. Confira a internet e tente de novo.",

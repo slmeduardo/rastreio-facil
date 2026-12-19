@@ -35,7 +35,8 @@ import {
  * the driver trip end guards in drizzle/0028_driver_trip_end.sql; the pay-on-arrival closing guards
  * in drizzle/0031_pay_on_arrival.sql; the receipt photo retention guard in
  * drizzle/0033_receipt_retention.sql; the reserve fund and cash reconciliation guards in
- * drizzle/0034_money_antifraud.sql.
+ * drizzle/0034_money_antifraud.sql; the ban and fraud flag guards in
+ * drizzle/0035_bans_and_fraud_flags.sql.
  * Do not import @rastreio/shared here: db:generate must not depend on its build.
  * Value lists in checks need `.inlineParams()`: drizzle-kit drops bound parameters.
  */
@@ -77,6 +78,10 @@ export const users = pgTable(
     updatedAt: updatedAt(),
     /** Set once by the account deletion (plan 0008); the row stays for the FKs, with no personal data. */
     deletedAt: timestamp({ withTimezone: true }),
+    /** Set by the ban service (part 09); once set it never changes (`users_ban_immutable`). */
+    bannedAt: timestamp({ withTimezone: true }),
+    /** Why the account was banned (part 09), 1 to 500 characters; kept after deletion. */
+    banReason: text(),
   },
   (t) => [
     check("users_role_valid", sql`${t.role} in ${USER_ROLES}`.inlineParams()),
@@ -89,7 +94,35 @@ export const users = pgTable(
       "users_deleted_anonymized",
       sql`${t.deletedAt} is null or (${t.email} = 'deleted-' || ${t.id}::text || '@invalid' and ${t.passwordHash} = '!' and ${t.name} is null and ${t.emailVerifiedAt} is null and ${t.passwordChangedAt} is null)`,
     ),
+    check("users_ban_complete", sql`(${t.bannedAt} is null) = (${t.banReason} is null)`),
+    check(
+      "users_ban_reason_length",
+      sql`${t.banReason} is null or char_length(${t.banReason}) between 1 and 500`,
+    ),
     uniqueIndex("users_email_unique").on(t.email),
+  ],
+);
+
+/**
+ * CPFs of banned accounts (part 09; rule 11): only the HMAC-SHA256 hash (`auth/cpf-hash.ts`), never
+ * the CPF. Append-only; another account cannot set a payout profile or withdraw with this CPF.
+ */
+export const bannedCpfs = pgTable(
+  "banned_cpfs",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** Lowercase hex `HMAC-SHA256(secret, "cpf\0" + cpf)`. */
+    cpfHash: text().notNull(),
+    /** Account banned with this CPF; the row stays after deletion. */
+    sourceUserId: uuid()
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("banned_cpfs_hash_format", sql`${t.cpfHash} ~ '^[0-9a-f]{64}$'`),
+    uniqueIndex("banned_cpfs_cpf_hash_unique").on(t.cpfHash),
+    index("banned_cpfs_source_user_idx").on(t.sourceUserId),
   ],
 );
 
@@ -573,6 +606,52 @@ export const deliveryReceipts = pgTable(
     check("delivery_receipts_size_valid", sql`${t.sizeBytes} > 0`),
     uniqueIndex("delivery_receipts_storage_key_unique").on(t.storageKey),
     index("delivery_receipts_driver_idx").on(t.driverId),
+  ],
+);
+
+const FRAUD_FLAG_KINDS = [
+  "mocked_location",
+  "fast_receipt",
+  "short_trip",
+  "repeated_pair",
+  "many_releases",
+] as const;
+
+/**
+ * Signals found by the daily fraud task (part 09; sections 4.2 and 11), append-only. No signal moves
+ * money by itself: support decides in part 12. `dedupe_key` makes each signal appear once.
+ */
+export const fraudFlags = pgTable(
+  "fraud_flags",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    kind: text({ enum: FRAUD_FLAG_KINDS }).notNull(),
+    /** Stable key of the signal: kind + load, pair and week, or driver and week. */
+    dedupeKey: text().notNull(),
+    /** The load of a load signal (`mocked_location`, `fast_receipt`, `short_trip`). */
+    loadId: uuid().references(() => loads.id),
+    /** The driver under observation (the account the signal points to). */
+    userId: uuid().references(() => users.id),
+    /** The shipper of a `repeated_pair` signal. */
+    otherUserId: uuid().references(() => users.id),
+    /** Counts and measures only, never coordinates or other personal data. */
+    details: jsonb().$type<Record<string, number | boolean>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("fraud_flags_kind_valid", sql`${t.kind} in ${FRAUD_FLAG_KINDS}`.inlineParams()),
+    check("fraud_flags_dedupe_key_length", sql`char_length(${t.dedupeKey}) between 1 and 200`),
+    check(
+      "fraud_flags_load_matches_kind",
+      sql`(${t.kind} in ('mocked_location', 'fast_receipt', 'short_trip')) = (${t.loadId} is not null)`,
+    ),
+    check(
+      "fraud_flags_other_user_matches_kind",
+      sql`(${t.kind} = 'repeated_pair') = (${t.otherUserId} is not null)`,
+    ),
+    uniqueIndex("fraud_flags_dedupe_key_unique").on(t.dedupeKey),
+    index("fraud_flags_created_at_idx").on(t.createdAt.desc()),
+    index("fraud_flags_user_idx").on(t.userId),
   ],
 );
 

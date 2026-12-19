@@ -38,6 +38,8 @@ export const API_ERROR_CODES = [
   "pix_key_required",
   "withdrawal_blocked",
   "withdrawals_paused",
+  "account_banned",
+  "cpf_banned",
   "insufficient_balance",
   "withdrawal_pending",
   "cpf_in_use",

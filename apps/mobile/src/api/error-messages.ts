@@ -141,6 +141,10 @@ function defaultMessage(code: ApiErrorCode): string {
       return "O saque está bloqueado por um tempo depois da troca de senha ou de chave Pix.";
     case "withdrawals_paused":
       return "Saques pausados para conferência. Seu saldo está seguro. Tente mais tarde.";
+    case "account_banned":
+      return "Sua conta foi bloqueada. Fale com o suporte.";
+    case "cpf_banned":
+      return "Este CPF não pode receber saques. Fale com o suporte.";
     case "insufficient_balance":
       return "Saldo disponível insuficiente.";
     case "withdrawal_pending":
