@@ -1,6 +1,6 @@
 # 23 — Viagem sem internet e canhoto que não se perde
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `fix/offline-trip`
 - **Regras:** 6.2, 6.4 e 13 de [business-rules.md](../../product/business-rules.md)
 

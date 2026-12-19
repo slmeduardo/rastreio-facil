@@ -3,6 +3,22 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 23 — Viagem sem internet e canhoto que não se perde (2026-12-19)
+
+O que a auditoria do app e do deploy de 2026-12-19 achou e que fazia um motorista perder os R$ 7.
+
+### Corrigido
+
+- Reabrir o app sem internet no meio da viagem mostra a viagem e o botão do canhoto, religa o rastreio e tenta a API
+  de novo a cada 30 s (antes, só "Sua carga continua", sem câmera).
+- A posição do canhoto espera no máximo 20 s pelo GPS e depois usa a última posição de até 10 min; "Cancelar"
+  funciona durante a espera.
+- O canhoto não exige mais a localização "o tempo todo": basta "durante o uso".
+- "Sair da conta" com canhoto ou pontos ainda não enviados pede confirmação.
+- Canhoto recusado em segundo plano mostra o motivo até o motorista tirar outra foto.
+- A API não sobe em produção sem `TRUST_PROXY`.
+- Um app antigo instalado não quebra quando a API ganhar um campo novo, e o app tem uma tela "Algo deu errado".
+
 ## Parte 22 — Correções da auditoria de acesso (2026-12-19)
 
 O que a auditoria de login, rastreio e dados pessoais de 2026-12-19 achou.
