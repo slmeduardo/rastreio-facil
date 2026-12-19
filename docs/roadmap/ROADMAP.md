@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                       | Entrega                                                                                                                           | Spec                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 17 Aparelho e versão do app | O suporte vê aparelho e versão de cada conta; aparelho de conta banida não volta; vários cadastros no mesmo aparelho viram alerta | [em execução](parts/17-device-info.md) |
 
 ## Próximo
 

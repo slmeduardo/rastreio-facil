@@ -1,0 +1,159 @@
+# 17 — Aparelho e versão do app
+
+- **Status:** em execução
+- **Branch:** `feat/device-info`
+- **Regras:** 3, 11, 12 e 13 de [business-rules.md](../../product/business-rules.md)
+
+<!-- Status: rascunho → aprovada → em execução → entregue. Só o dono aprova. -->
+
+## Objetivo
+
+O suporte vê em qual aparelho e em qual versão do app cada conta entra, a plataforma bloqueia o aparelho junto com a
+conta banida, e um aparelho com vários cadastros vira alerta. Deu certo quando o painel mostra os aparelhos de uma
+conta, um aparelho bloqueado não cria conta nova nem entra, e três contas no mesmo aparelho geram um alerta.
+
+## Decisões fixas
+
+Em 2026-12-19 o dono pediu que o trabalho seguisse sem ele. As escolhas abaixo são padrões do Claude, listadas também
+em "Riscos e em aberto".
+
+| Tema                      | Decisão                                                                                                                                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identificador do aparelho | Um id de instalação: UUID v4 sorteado na primeira abertura, guardado no `SecureStore` (celular) ou no `localStorage` (site). Some ao reinstalar. Nenhum identificador do sistema, nenhuma biblioteca nova |
+| O que o app manda         | Em toda requisição: `x-installation-id`, `x-app-platform` (`ios`, `android` ou `web`), `x-app-version` (versão do app) e `x-os-version` (versão do sistema). Nada de modelo, nome ou número do aparelho   |
+| Validação                 | Cabeçalho ausente ou fora do formato é ignorado, nunca recusa a requisição (versões antigas do app). Id: UUID; versões: até 32 caracteres de `[0-9A-Za-z.+-]`                                             |
+| Onde guarda               | Tabela `user_devices`: conta, id de instalação, plataforma, versões, primeira e última vez visto. Uma linha por conta e aparelho                                                                          |
+| Frequência de escrita     | No cadastro, no login e, numa requisição autenticada, no máximo uma vez por hora por conta e aparelho                                                                                                     |
+| Prazo                     | Aparelho não visto há 90 dias é apagado (tarefa diária), o mesmo prazo dos pontos. Some também na exclusão da conta                                                                                       |
+| Bloqueio                  | Ao banir uma conta (parte 12), os aparelhos vistos nela nos últimos 90 dias entram em `banned_installations`. Cadastro ou login de um aparelho bloqueado: `403 account_banned`, o mesmo código de hoje    |
+| Alerta                    | Novo tipo `shared_device` em `fraud_flags`: 3 ou mais contas no mesmo aparelho em 30 dias, na varredura diária, uma vez por aparelho por mês                                                              |
+| Painel                    | A conta ganha "Aparelhos": plataforma, versão do sistema, versão do app, id encurtado (8 primeiros caracteres), primeira e última vez. Sem motivo para ver (não é dado sensível)                          |
+| Exportar meus dados       | O arquivo da parte 10 ganha os aparelhos da própria conta                                                                                                                                                 |
+| CORS                      | Os quatro cabeçalhos entram na lista permitida                                                                                                                                                            |
+| Termos                    | O texto (ainda `draft`) diz que guardamos plataforma, versões e um id de instalação por 90 dias, para suporte e antifraude                                                                                |
+
+## Fora do escopo
+
+| Item                                           | Onde entra                                   |
+| ---------------------------------------------- | -------------------------------------------- |
+| Exigir versão mínima do app                    | Quando houver a primeira versão nas lojas    |
+| Permissões do motorista (localização, bateria) | Parte 07                                     |
+| Identificador do sistema (Android ID, IDFV)    | Só com biblioteca nova e aprovação do dono   |
+| Desbloquear aparelho                           | Junto com o desbloqueio de conta, se pedirem |
+
+## Arquivos
+
+Dono: `database` na migration; `backend` na API e no `shared`; `mobile-ui` no app; `test-engineer` nos testes.
+
+```text
+packages/shared/src/device.ts (ou no arquivo de contratos existente)  criar  nomes e formatos dos cabeçalhos
+apps/api/drizzle/0043_device_info.sql       criar   user_devices, banned_installations, fraud kind shared_device
+apps/api/src/db/schema.ts                   alterar
+apps/api/src/auth/device-info.ts            criar   lê e valida os cabeçalhos
+apps/api/src/auth/device.service.ts         criar   grava, bloqueia, apaga os vencidos
+apps/api/src/auth/auth.service.ts, session guard, ban.service.ts  alterar
+apps/api/src/loads/fraud-flags.service.ts   alterar  shared_device
+apps/api/src/admin/*                        alterar  aparelhos na conta
+apps/api/src/auth/account-export.service.ts alterar
+apps/api/src/app-setup.ts                   alterar  CORS
+apps/mobile/src/api/device-headers.ts (+ .web.ts)  criar  id de instalação e cabeçalhos
+apps/mobile/src/api/client.ts               alterar  manda os cabeçalhos
+apps/mobile/src/features/admin/admin-user-screen.tsx alterar  "Aparelhos"
+apps/mobile/src/features/legal/terms-content.ts alterar
+docs/architecture/auth.md, admin.md, api.md alterar
+```
+
+## Contratos
+
+```ts
+// cabeçalhos (todos opcionais)
+"x-installation-id": string; // UUID v4
+"x-app-platform": "ios" | "android" | "web";
+"x-app-version": string;     // [0-9A-Za-z.+-]{1,32}
+"x-os-version": string;      // [0-9A-Za-z.+-]{1,32}
+
+// GET /admin/users/:id ganha
+devices: {
+  installationIdShort: string; // 8 primeiros caracteres
+  platform: "ios" | "android" | "web" | null;
+  osVersion: string | null;
+  appVersion: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  banned: boolean;
+}[];
+
+// GET /auth/account/export ganha
+devices: { installationId: string; platform: string | null; osVersion: string | null; appVersion: string | null; firstSeenAt: string; lastSeenAt: string }[];
+```
+
+| Onde              | Texto                                        |
+| ----------------- | -------------------------------------------- |
+| Painel, título    | "Aparelhos"                                  |
+| Painel, vazio     | "Nenhum aparelho visto nos últimos 90 dias." |
+| Painel, bloqueado | "Bloqueado"                                  |
+| Alerta            | "Mesmo aparelho em {n} contas"               |
+
+## Etapas
+
+1. **Banco e API.** Fecha AC-17.1 a AC-17.4.
+2. **App e painel.** Fecha AC-17.5 e AC-17.6.
+3. **Documentos, revisão e PR.**
+
+## Critérios de aceite
+
+### AC-17.1 — A API anota o aparelho de cada conta
+
+- **Dado** um app que manda os quatro cabeçalhos
+- **Quando** cadastra, entra e faz requisições autenticadas
+- **Então** existe uma linha por conta e aparelho com plataforma e versões, a última vez visto anda no máximo uma vez
+  por hora, e cabeçalhos ausentes ou inválidos não recusam nada nem gravam lixo
+- **Prova:** teste `apps/api/src/auth/device.int-spec.ts`
+
+### AC-17.2 — Aparelho de conta banida não volta
+
+- **Dado** uma conta banida pelo painel, vista num aparelho
+- **Quando** alguém tenta criar conta ou entrar com outra conta nesse aparelho
+- **Então** recebe `403 account_banned`, e um aparelho de outra pessoa continua entrando
+- **Prova:** teste `apps/api/src/auth/device.int-spec.ts`
+
+### AC-17.3 — Vários cadastros no mesmo aparelho viram alerta
+
+- **Dado** três contas vistas no mesmo aparelho em 30 dias
+- **Quando** a varredura diária roda duas vezes
+- **Então** existe um único alerta `shared_device` com as contas
+- **Prova:** teste `apps/api/src/loads/fraud-flags.int-spec.ts`
+
+### AC-17.4 — Painel, exportação e prazo
+
+- **Dado** uma conta com aparelhos, um visto há mais de 90 dias
+- **Quando** o suporte abre a conta, a pessoa exporta os dados e a limpeza diária roda
+- **Então** o painel e o arquivo mostram os aparelhos (o painel só com o id encurtado), e o aparelho antigo some
+- **Prova:** teste `apps/api/src/auth/device.int-spec.ts`
+
+### AC-17.5 — O app manda os cabeçalhos com um id estável
+
+- **Dado** o app aberto duas vezes
+- **Quando** faz requisições
+- **Então** manda os quatro cabeçalhos, com o mesmo id de instalação nas duas aberturas
+- **Prova:** teste `apps/mobile/src/api/device-headers.test.ts`
+
+### AC-17.6 — "Aparelhos" no painel
+
+- **Dado** uma conta com dois aparelhos, um bloqueado
+- **Quando** o suporte abre a conta no painel
+- **Então** vê os dois, com plataforma, versões e datas, e "Bloqueado" no segundo; sem aparelhos, vê o texto de vazio
+- **Prova:** teste `apps/mobile/src/features/admin/admin-screens.web.test.tsx`
+
+## Riscos e em aberto
+
+| Risco ou pergunta                                | Padrão se ninguém responder                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------- |
+| O id vem do próprio app: quem frauda pode trocar | Aceito: o bloqueio de aparelho é uma barreira a mais, não a principal |
+| Reinstalar o app gera outro id                   | Aceito; um identificador do sistema pede biblioteca nova e aprovação  |
+| Duas pessoas honestas no mesmo celular (família) | O alerta só avisa o suporte; nada é bloqueado sozinho                 |
+| Guardar versão do sistema é dado pessoal?        | Pouco sensível; entra nos termos e some em 90 dias                    |
+
+## Decisões tomadas na execução
+
+Só o que a spec não previa. Vazio até a parte começar.
