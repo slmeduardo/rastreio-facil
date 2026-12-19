@@ -1,6 +1,6 @@
 # 21 — Celular com relógio errado
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/phone-clock`
 - **Regras:** 6.2, 6.4 e 8 de [business-rules.md](../../product/business-rules.md)
 

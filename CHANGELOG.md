@@ -3,6 +3,20 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 21 — Celular com relógio errado (2026-12-19)
+
+Um motorista com o relógio do celular errado não perde mais pontos nem o canhoto.
+
+### Adicionado
+
+- A API manda a hora do servidor em toda resposta (`x-server-time`), e o app mede a diferença para o relógio do
+  celular.
+- Com diferença de 1 minuto ou mais, o app corrige a hora dos pontos e do canhoto antes de guardar na fila; um
+  ponto com hora do GPS fica como está.
+- Com diferença de 2 minutos ou mais, o painel de rastreio mostra "O relógio do celular está errado. Ative data e
+  hora automáticas nas configurações do celular."
+- Se o motorista acerta o relógio sem internet, o app percebe o salto e para de corrigir.
+
 ## Parte 20 — Correções da auditoria de dinheiro (2026-12-19)
 
 Três falhas achadas na auditoria de dinheiro de 2026-12-19.

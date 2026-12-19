@@ -11,10 +11,9 @@ Nada em execução: a próxima parte sai de "Depois".
 
 A interface vem antes das features, para tudo nascer no padrão visual.
 
-| Parte                                                    | Entrega                                                                                                                                                                                                                                                                                                                     | Regras       |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| [21 Celular com relógio errado](parts/21-phone-clock.md) | O app corrige a hora dos pontos e do canhoto pela hora do servidor e avisa para ligar a hora automática                                                                                                                                                                                                                     | 6.2, 6.4, 8  |
-| 07 Rastreio em aparelho                                  | **Guardada: só executar quando o dono pedir.** Viagem de até 7 dias com o app minimizado, com ou sem internet: 1 ponto a cada 5 min (10 parado), envio quando houver rede, aviso "O rastreio parou", guia de bateria, início automático a 500 m e "Entregou? Envie o canhoto". [Spec aprovada](parts/07-device-tracking.md) | 6.1 a 6.4, 7 |
+| Parte                   | Entrega                                                                                                                                                                                                                                                                                                                     | Regras       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 07 Rastreio em aparelho | **Guardada: só executar quando o dono pedir.** Viagem de até 7 dias com o app minimizado, com ou sem internet: 1 ponto a cada 5 min (10 parado), envio quando houver rede, aviso "O rastreio parou", guia de bateria, início automático a 500 m e "Entregou? Envie o canhoto". [Spec aprovada](parts/07-device-tracking.md) | 6.1 a 6.4, 7 |
 
 ## Depois
 
@@ -27,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [21 Celular com relógio errado](parts/21-phone-clock.md)                                                      | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [20 Correções da auditoria de dinheiro](parts/20-audit-money-fixes.md)                                        | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [19 Página pública para excluir a conta](parts/19-web-account-deletion.md)                                    | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [18 Restaurar backup sem trazer contas excluídas](parts/18-restore-deletions.md)                              | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
