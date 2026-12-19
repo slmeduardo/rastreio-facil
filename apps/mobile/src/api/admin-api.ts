@@ -175,6 +175,21 @@ export function banUser(
   });
 }
 
+export function releaseCpf(
+  api: ApiClient,
+  token: string,
+  id: string,
+  body: AdminReasonRequest,
+): Promise<ApiResult<undefined>> {
+  return api.request({
+    method: "POST",
+    path: `/admin/users/${encodeURIComponent(id)}/release-cpf`,
+    body,
+    response: null,
+    ...adminSession(token),
+  });
+}
+
 export function unbanDevice(
   api: ApiClient,
   token: string,

@@ -269,10 +269,13 @@ volta: o gatilho `users_ban_immutable` (`drizzle/0035_bans_and_fraud_flags.sql`)
 `banned_at`/`ban_reason` (um desbloqueio futuro pede fluxo próprio no suporte). O serviço interno
 `auth/ban.service.ts` (`ban(userId, reason)`, sem rota HTTP; o painel da parte 12 chama e registra a auditoria)
 não loga o motivo nem o CPF: numa transação, trava a linha de `users` (`FOR UPDATE`), grava `banned_at` pelo
-relógio do banco e o motivo, apaga **todas** as `sessions` do usuário e, se ele já tiver `driver_payout_profiles`,
-grava `HMAC-SHA256(CPF_HASH_SECRET, "cpf\0" + cpf)` em `banned_cpfs` (só o hash, nunca o CPF; segredo
+relógio do banco e o motivo, apaga **todas** as `sessions` do usuário e, se ele já tiver
+`driver_payout_profiles` e já tiver **saque pago** (parte 22), grava
+`HMAC-SHA256(CPF_HASH_SECRET, "cpf\0" + cpf)` em `banned_cpfs` (só o hash, nunca o CPF; segredo
 próprio, separado de `THROTTLE_KEY_SECRET` — girar `CPF_HASH_SECRET` sem recalcular os hashes invalida os
-hashes guardados). Na mesma transação, os aparelhos vistos na conta nos últimos 90 dias entram em
+hashes guardados). Sem saque pago o CPF não é banido: pode ter sido cadastrado por engano em outra
+conta, e o superadmin libera o perfil pelo painel (`release-cpf`, que apaga o perfil e responde
+`409 cpf_has_withdrawals` se houve qualquer saque; ver [admin.md](admin.md)). Na mesma transação, os aparelhos vistos na conta nos últimos 90 dias entram em
 `banned_installations` (id de instalação e `source_user_id`) num único `INSERT ... SELECT ... ON
 CONFLICT DO NOTHING`, sem parâmetros por linha; não há índice único em `installation_id`, então um
 bloqueio posterior a um desbloqueio insere uma nova linha. Repetir o bloqueio

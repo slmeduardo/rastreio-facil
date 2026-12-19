@@ -68,9 +68,9 @@ Os contratos ficam em `packages/shared/src/admin.ts`; as rotas em `apps/api/src/
 
 Todas exigem o cabeçalho `x-admin-session`, exceto `POST /admin/login` e `POST /admin/login/verify`; fora de
 `ADMIN_ALLOWED_IPS` qualquer uma responde `404 not_found`. Toda resposta traz `Cache-Control: no-store`.
-`support` e `superadmin` podem usar todas, menos `GET /admin/actions`, `POST /admin/users/:id/ban` e
-`POST /admin/users/:id/devices/:shortId/unban`, que são só `superadmin` (`403 admin_forbidden` para o
-outro papel).
+`support` e `superadmin` podem usar todas, menos `GET /admin/actions`, `POST /admin/users/:id/ban`,
+`POST /admin/users/:id/release-cpf` e `POST /admin/users/:id/devices/:shortId/unban`, que são só
+`superadmin` (`403 admin_forbidden` para o outro papel).
 
 | Rota                                                        | Papel      | O que faz                                                                                                                                                                                                                                                                                                                                                  | Registro em `admin_actions`                                                                                                                             |
 | ----------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -85,6 +85,7 @@ outro papel).
 | `POST /admin/loads/:id/receipt` `{ reason }`                | qualquer   | `{ takenAt, photoBase64, lat, lng }`; `410 receipt_expired` quando a foto já foi apagada. Motivo obrigatório; limite `admin_view_receipt_email` de 60/h.                                                                                                                                                                                                   | `view_receipt` com motivo (sem a foto nem coordenadas)                                                                                                  |
 | `POST /admin/users/:id/reveal` `{ field, reason }`          | qualquer   | Valor claro de `email`, `cpf` ou `pixKey`. Motivo obrigatório; limite `admin_reveal_email` de 30 por hora por admin.                                                                                                                                                                                                                                       | `reveal_<field>` com motivo, sem o valor claro                                                                                                          |
 | `POST /admin/users/:id/ban` `{ reason }`                    | superadmin | Bloqueia na mesma transação do registro (linha travada por `FOR UPDATE`), derruba sessões, grava em `banned_installations` (nova linha, sem índice único no aparelho) os aparelhos vistos nos últimos 90 dias e recusa cadastro/login (`403 account_banned`); já bloqueada → `409 already_banned` sem novo registro; excluída → `409 account_unavailable`. | `ban_user` com motivo, `before { bannedAt: null }` e `after { bannedAt, banReason }`                                                                    |
+| `POST /admin/users/:id/release-cpf` `{ reason }`            | superadmin | Apaga o perfil de pagamento (CPF e chave Pix) de um motorista que nunca teve saque (nenhuma linha em `withdrawals`), liberando o CPF para outra conta; com qualquer saque → `409 cpf_has_withdrawals`; conta que não é motorista com perfil → `404 not_found`.                                                                                             | `release_cpf` com motivo, `before { hasPayoutProfile: true }` e `after { hasPayoutProfile: false }`, sem o CPF                                          |
 | `POST /admin/users/:id/devices/:shortId/unban` `{ reason }` | superadmin | Desbloqueia o aparelho da conta do id encurtado (8 hex): grava `installation_ban_lifts` e o registro na mesma transação; aparelho desconhecido → `404 not_found`; depois de um bloqueio de conta posterior o aparelho volta a ser recusado.                                                                                                                | `unban_device` com motivo, `before { installationIdShort, banned: true }` e `after { installationIdShort, banned: false, liftedAt }`, só o id encurtado |
 | `POST /admin/users/:id/password-reset` `{reason}`           | qualquer   | Manda o link padrão de redefinição pelo caminho normal (com os limites por e-mail e IP); conta excluída ou bloqueada → `409 account_unavailable`.                                                                                                                                                                                                          | `send_password_reset` com motivo, como intenção gravada antes do envio                                                                                  |
 | `GET /admin/fraud-flags?kind=`                              | qualquer   | Os 100 alertas mais novos, filtro opcional por `kind`, e-mails das contas envolvidas mascarados (em `shared_device`, todos em `involvedEmails`).                                                                                                                                                                                                           | —                                                                                                                                                       |
@@ -110,8 +111,8 @@ no detalhe de todas elas e a lista de alertas mostra os e-mails mascarados de to
   CPF: `***.456.789-**`. Chave Pix: e-mail como o e-mail, CPF como o CPF, telefone e chave aleatória
   guardam os 4 últimos caracteres. O valor claro só sai em `POST /admin/users/:id/reveal` (logado sem ele,
   com motivo e limite por admin).
-- Rotas que mudam algo ou revelam dado (`points`, `receipt`, `reveal`, `ban`, `devices/.../unban`,
-  `password-reset`) exigem `reason` não vazia de 1 a 500 caracteres via
+- Rotas que mudam algo ou revelam dado (`points`, `receipt`, `reveal`, `ban`, `release-cpf`,
+  `devices/.../unban`, `password-reset`) exigem `reason` não vazia de 1 a 500 caracteres via
   `AdminActionsService.requireReason`, respondendo `400 invalid_body` com `fields: ["reason"]` sem
   ela. `view_user` e `view_load` são registradas sem motivo.
 - Ações nunca guardam valor claro, senha, token, foto nem coordenada no registro; só identificadores,
@@ -121,7 +122,9 @@ no detalhe de todas elas e a lista de alertas mostra os e-mails mascarados de to
   falhar, o registro permanece e nenhum outro é criado.
 - Senha nunca é revelada nem definida pelo painel: o reset só dispara o mesmo e-mail do app. O painel
   não cria, move ou desbloqueia dinheiro nem desbloqueia conta; aparelho bloqueado tem o desbloqueio
-  auditado próprio.
+  auditado próprio. A única ação sobre CPF é `release-cpf`, que apaga o perfil de pagamento de uma
+  conta de motorista que nunca teve saque para outra pessoa cadastrar o mesmo CPF; o CPF não entra no
+  registro.
 
 ## Criar um admin
 

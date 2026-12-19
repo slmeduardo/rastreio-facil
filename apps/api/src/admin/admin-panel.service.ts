@@ -66,7 +66,9 @@ function notFound(): NotFoundException {
   return new NotFoundException(body);
 }
 
-function conflict(code: "already_banned" | "account_unavailable"): ConflictException {
+function conflict(
+  code: "already_banned" | "account_unavailable" | "cpf_has_withdrawals",
+): ConflictException {
   return new ConflictException({ code });
 }
 
@@ -741,6 +743,55 @@ export class AdminPanelService {
         after: { bannedAt, banReason: updated.banReason },
       });
       return { bannedAt, banReason: updated.banReason };
+    });
+  }
+
+  /**
+   * Releases the CPF and Pix key of a driver who never had a withdrawal (part 22; superadmin only
+   * at the route): deletes the payout profile row and records `release_cpf` in `admin_actions`, in
+   * the same transaction. Any withdrawal row (paid, processing or failed) refuses with
+   * `409 cpf_has_withdrawals`; an account that is not a driver with a payout profile is
+   * `404 not_found`. The CPF is never stored in the audit log.
+   */
+  async releaseCpf(
+    adminId: string,
+    ip: string,
+    userId: string,
+    reason: string | null | undefined,
+  ): Promise<void> {
+    const trimmed = this.actions.requireReason(reason);
+    const db = this.database.db;
+    await db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: users.id, role: users.role, deletedAt: users.deletedAt })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for("update");
+      if (!user) throw notFound();
+      if (user.role !== "driver" || user.deletedAt !== null) throw notFound();
+      const [profile] = await tx
+        .select({ driverId: driverPayoutProfiles.driverId })
+        .from(driverPayoutProfiles)
+        .where(eq(driverPayoutProfiles.driverId, userId))
+        .for("update");
+      if (!profile) throw notFound();
+      const [withdrawal] = await tx
+        .select({ id: withdrawals.id })
+        .from(withdrawals)
+        .where(eq(withdrawals.driverId, userId))
+        .limit(1);
+      if (withdrawal) throw conflict("cpf_has_withdrawals");
+      await tx.delete(driverPayoutProfiles).where(eq(driverPayoutProfiles.driverId, userId));
+      await this.actions.recordMutation(tx, {
+        adminId,
+        ip,
+        action: "release_cpf",
+        targetType: "user",
+        targetId: userId,
+        reason: trimmed,
+        before: { hasPayoutProfile: true },
+        after: { hasPayoutProfile: false },
+      });
     });
   }
 

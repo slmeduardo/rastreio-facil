@@ -3,7 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Env } from "../config/env.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
-import { bannedCpfs, driverPayoutProfiles, sessions, users } from "../db/schema.js";
+import { bannedCpfs, driverPayoutProfiles, sessions, users, withdrawals } from "../db/schema.js";
 import { cpfHash, resolveCpfHashSecret } from "./cpf-hash.js";
 import { DeviceService } from "./device.service.js";
 
@@ -32,9 +32,11 @@ export class BanService {
 
   /**
    * Sets `banned_at` and the reason, deletes every session and records the HMAC of the account's
-   * CPF (if it already has a payout profile) in `banned_cpfs`, all in one transaction. Returns
-   * whether the ban changed the row: repeating for an already banned account is a no-op and
-   * answers `false`; a deleted or unknown account is refused. Never log the reason or the CPF.
+   * CPF (if it already has a payout profile and had a paid withdrawal) in `banned_cpfs`, all in one
+   * transaction. Without a paid withdrawal the CPF is not banned, so a wrong CPF can be released
+   * (part 22). Returns whether the ban changed the row: repeating for an already banned account is
+   * a no-op and answers `false`; a deleted or unknown account is refused. Never log the reason or
+   * the CPF.
    */
   async ban(userId: string, reason: string): Promise<boolean> {
     const trimmed = this.checkReason(reason);
@@ -69,10 +71,19 @@ export class BanService {
       .from(driverPayoutProfiles)
       .where(eq(driverPayoutProfiles.driverId, userId));
     if (profile) {
-      await executor
-        .insert(bannedCpfs)
-        .values({ cpfHash: this.hashCpf(profile.cpf), sourceUserId: userId })
-        .onConflictDoNothing({ target: bannedCpfs.cpfHash });
+      // Only a CPF that actually received money is banned (part 22): the owner of a wrong CPF must
+      // still be able to register it and withdraw.
+      const [paid] = await executor
+        .select({ id: withdrawals.id })
+        .from(withdrawals)
+        .where(and(eq(withdrawals.driverId, userId), eq(withdrawals.status, "paid")))
+        .limit(1);
+      if (paid) {
+        await executor
+          .insert(bannedCpfs)
+          .values({ cpfHash: this.hashCpf(profile.cpf), sourceUserId: userId })
+          .onConflictDoNothing({ target: bannedCpfs.cpfHash });
+      }
     }
     // Devices seen on the account in the last 90 days are banned with it, in the same transaction.
     await this.devices.banForUser(executor, userId);

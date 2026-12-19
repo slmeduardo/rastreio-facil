@@ -104,8 +104,10 @@ após trocar senha ou chave `[A CONFIRMAR]`.
 
 **Contas bloqueadas e CPF bloqueado** (parte 09; ver [auth.md](auth.md#bloqueio-de-conta-e-cpf)):
 `POST /driver/wallet/pix-key` e `POST /driver/wallet/withdrawals` respondem `403 account_banned` para a conta
-bloqueada e `409 cpf_banned` quando o CPF está em `banned_cpfs` (também na criação do perfil de recebimento). O
-saque continua recusando `503 withdrawals_paused` enquanto a última conferência não estiver ok.
+bloqueada e `409 cpf_banned` quando o CPF está em `banned_cpfs` (também na criação do perfil de recebimento).
+O banimento só grava o CPF em `banned_cpfs` se a conta já teve saque pago; um motorista sem saques tem o perfil
+apagado (CPF e chave) pelo `POST /admin/users/:id/release-cpf` do superadmin, liberando o CPF para outra conta.
+O saque continua recusando `503 withdrawals_paused` enquanto a última conferência não estiver ok.
 
 ## Fundo de reserva
 

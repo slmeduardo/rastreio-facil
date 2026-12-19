@@ -149,6 +149,20 @@ export class AdminPanelController {
     return this.panel.ban(admin.admin.id, ip, id, body.reason);
   }
 
+  /** Releases the CPF and Pix key of a driver with no withdrawals, superadmin only; logs release_cpf. */
+  @AdminRoles("superadmin")
+  @Post("users/:id/release-cpf")
+  @HttpCode(204)
+  @Header("Cache-Control", "no-store")
+  releaseCpf(
+    @CurrentAdmin() admin: AdminContext,
+    @Ip() ip: string,
+    @Param("id", adminUuidPipe) id: string,
+    @Body(reasonPipe) body: AdminReasonRequest,
+  ): Promise<void> {
+    return this.panel.releaseCpf(admin.admin.id, ip, id, body.reason);
+  }
+
   /** Lifts one device ban of an account with a reason, superadmin only; logs unban_device. */
   @AdminRoles("superadmin")
   @Post("users/:id/devices/:shortId/unban")

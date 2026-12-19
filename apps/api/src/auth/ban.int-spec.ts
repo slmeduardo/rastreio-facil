@@ -8,8 +8,11 @@ import {
   driverPayoutProfiles,
   sessions,
   users,
+  withdrawals,
 } from "../db/schema.js";
 import { TEST_CPF_HASH_SECRET } from "../db/test-database.js";
+import { FakePayoutProvider } from "../payments/fake-payout-provider.js";
+import { PayoutProvider } from "../payments/payout-provider.js";
 import {
   createUserWithSession,
   expectApiError,
@@ -103,6 +106,23 @@ function withdrawalBody() {
   return { requestId: randomUUID(), amountCents: 700, feeCents: 100 };
 }
 
+/** Runs one withdrawal of the R$ 7 reward and checks its final status. */
+async function withdrawOnce(
+  driver: { user: { id: string }; token: string },
+  expected: "paid" | "failed" = "paid",
+): Promise<void> {
+  await ensureWithdrawalsUnpaused();
+  const res = await call(driver.token, "POST", "/driver/wallet/withdrawals", withdrawalBody());
+  expect(res.statusCode).toBe(200);
+  const [row] = await testApp.db
+    .select({ status: withdrawals.status })
+    .from(withdrawals)
+    .where(eq(withdrawals.driverId, driver.user.id))
+    .orderBy(desc(withdrawals.createdAt), desc(withdrawals.id))
+    .limit(1);
+  expect(row?.status).toBe(expected);
+}
+
 async function ensureWithdrawalsUnpaused(): Promise<void> {
   const [latest] = await testApp.db
     .select({ ok: cashReconciliations.ok })
@@ -127,6 +147,7 @@ async function ensureWithdrawalsUnpaused(): Promise<void> {
 describe("account ban (AC-09.4)", () => {
   it("AC-09.4 bans the account, deletes its sessions, records the CPF hash and refuses login", async () => {
     const driver = await readyDriver();
+    await withdrawOnce(driver);
     const bannedAtBefore = (await userRow(testApp.db, driver.user.id))?.bannedAt;
     expect(bannedAtBefore).toBeNull();
     const bans = testApp.app.get(BanService);
@@ -227,8 +248,44 @@ describe("account ban (AC-09.4)", () => {
 });
 
 describe("banned CPF (AC-09.5)", () => {
+  it("AC-22.2 records the CPF hash only when the account had a paid withdrawal", async () => {
+    const bans = testApp.app.get(BanService);
+
+    const withoutWithdrawal = await readyDriver();
+    await bans.ban(withoutWithdrawal.user.id, "Fraude confirmada");
+    expect(await userRow(testApp.db, withoutWithdrawal.user.id)).toMatchObject({
+      banReason: "Fraude confirmada",
+    });
+    const none = await testApp.db
+      .select()
+      .from(bannedCpfs)
+      .where(eq(bannedCpfs.sourceUserId, withoutWithdrawal.user.id));
+    expect(none).toEqual([]);
+
+    const failedOnly = await readyDriver();
+    testApp.app.get<FakePayoutProvider>(PayoutProvider).failNext("rejected");
+    await withdrawOnce(failedOnly, "failed");
+    await bans.ban(failedOnly.user.id, "Fraude confirmada");
+    const failedRows = await testApp.db
+      .select()
+      .from(bannedCpfs)
+      .where(eq(bannedCpfs.sourceUserId, failedOnly.user.id));
+    expect(failedRows).toEqual([]);
+
+    const paid = await readyDriver();
+    await withdrawOnce(paid, "paid");
+    await bans.ban(paid.user.id, "Fraude confirmada");
+    const paidRows = await testApp.db
+      .select()
+      .from(bannedCpfs)
+      .where(eq(bannedCpfs.sourceUserId, paid.user.id));
+    expect(paidRows).toHaveLength(1);
+    expect(paidRows[0]?.cpfHash).toBe(cpfHash(TEST_CPF_HASH_SECRET, paid.cpf));
+  });
+
   it("AC-09.5 refuses another account's payout profile with the banned CPF", async () => {
     const banned = await readyDriver();
+    await withdrawOnce(banned);
     await testApp.app.get(BanService).ban(banned.user.id, "Fraude confirmada");
     const other = await newUser("driver");
 
@@ -249,6 +306,7 @@ describe("banned CPF (AC-09.5)", () => {
 
   it("AC-09.5 refuses a withdrawal with the banned CPF even in an existing profile", async () => {
     const banned = await readyDriver();
+    await withdrawOnce(banned);
     await testApp.app.get(BanService).ban(banned.user.id, "Fraude confirmada");
     const other = await newUser("driver");
     await testApp.db

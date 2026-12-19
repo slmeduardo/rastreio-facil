@@ -44,6 +44,8 @@ const REVEAL_FIELD_LABEL: Record<AdminRevealField, string> = {
 };
 
 const BAN_MESSAGE = "A pessoa sai na hora e não entra mais. Não dá para desfazer pelo painel.";
+const RELEASE_CPF_MESSAGE =
+  "Apaga o CPF e a chave Pix desta conta para outra pessoa poder cadastrar o CPF. Só funciona se a conta nunca teve saque.";
 
 /** `/admin/users/[id]`: masked account, loads, money, fraud flags and the panel actions. */
 export function AdminUserScreen() {
@@ -132,6 +134,7 @@ function LoadedUser({
   const [revealTarget, setRevealTarget] = useState<AdminRevealField | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [banOpen, setBanOpen] = useState(false);
+  const [releaseCpfOpen, setReleaseCpfOpen] = useState(false);
   const [unbanTarget, setUnbanTarget] = useState<AdminUserDevice | null>(null);
   const [feedback, setFeedback] = useState<{ title: string; message: string } | null>(null);
 
@@ -206,6 +209,9 @@ function LoadedUser({
         {/* A banned account cannot be banned again (409): hide the action once it is done. */}
         {superadmin && user.bannedAt === null ? (
           <Button label="Bloquear conta" variant="danger" onPress={() => setBanOpen(true)} />
+        ) : null}
+        {superadmin && payout !== null ? (
+          <Button label="Liberar CPF" variant="danger" onPress={() => setReleaseCpfOpen(true)} />
         ) : null}
       </View>
       <DevicesSection devices={data.devices} canUnban={superadmin} onUnban={setUnbanTarget} />
@@ -289,6 +295,25 @@ function LoadedUser({
             setFeedback({
               title: "Conta bloqueada",
               message: "A pessoa saiu de todos os aparelhos e não entra mais.",
+            });
+          }}
+        />
+      ) : null}
+      {releaseCpfOpen ? (
+        <ReasonDialog
+          title="Liberar CPF"
+          message={RELEASE_CPF_MESSAGE}
+          confirmLabel="Liberar CPF"
+          busyLabel="Liberando…"
+          destructive
+          onCancel={() => setReleaseCpfOpen(false)}
+          onSubmit={(reason) => adminApi.releaseCpf(api, session.token, id, { reason })}
+          onDone={() => {
+            setReleaseCpfOpen(false);
+            replace({ ...data, payout: null });
+            setFeedback({
+              title: "CPF liberado",
+              message: "A conta perdeu o CPF e a chave Pix. Outra pessoa já pode cadastrar o CPF.",
             });
           }}
         />

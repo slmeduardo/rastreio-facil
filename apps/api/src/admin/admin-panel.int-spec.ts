@@ -11,9 +11,10 @@ import {
   adminUserDetailResponseSchema,
   adminUserSearchResponseSchema,
   CURRENT_TRACKING_CONSENT_VERSION,
+  isValidCpf,
   RULES,
 } from "@rastreio/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { THROTTLE_RULES } from "../auth/auth.constants.js";
 import {
@@ -96,6 +97,80 @@ const newUser = (role: "shipper" | "driver") => createUserWithSession(testApp.ap
 
 function syntheticCpf(): string {
   return String(randomInt(10_000_000_000, 100_000_000_000));
+}
+
+function validCpf(): string {
+  const base = String(randomInt(100_000_000, 999_999_999));
+  for (let tail = 0; tail < 100; tail++) {
+    const cpf = base + String(tail).padStart(2, "0");
+    if (isValidCpf(cpf)) return cpf;
+  }
+  throw new Error("no check digits");
+}
+
+/** Test-only: moves the safety and Pix key periods into the past, with triggers off. */
+async function passPeriods(driverId: string): Promise<void> {
+  await testApp.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(
+      sql`update driver_wallet_entries set available_at = now() - interval '1 minute' where driver_id = ${driverId}`,
+    );
+    await tx.execute(
+      sql`update driver_payout_profiles set pix_key_changed_at = now() - interval '25 hours' where driver_id = ${driverId}`,
+    );
+  });
+}
+
+async function ensureWithdrawalsUnpaused(): Promise<void> {
+  const [latest] = await testApp.db
+    .select({ ok: cashReconciliations.ok })
+    .from(cashReconciliations)
+    .orderBy(desc(cashReconciliations.ranAt), desc(cashReconciliations.id))
+    .limit(1);
+  if (latest !== undefined && !latest.ok) {
+    await testApp.db.insert(cashReconciliations).values({
+      providerBalanceCents: 0,
+      shipperCreditsCents: 0,
+      activeRewardsCents: 0,
+      driverBalancesCents: 0,
+      withdrawalsInFlightCents: 0,
+      reserveFundCents: 0,
+      creditMismatches: 0,
+      shortfallCents: 0,
+      ok: true,
+    });
+  }
+}
+
+async function driverWithPaidWithdrawal() {
+  const shipper = await newUser("shipper");
+  const driver = await newUser("driver");
+  await testApp.db
+    .update(users)
+    .set({ emailVerifiedAt: sql`now()` })
+    .where(eq(users.id, driver.user.id));
+  await insertLoad(testApp.db, {
+    shipperId: shipper.user.id,
+    driverId: driver.user.id,
+    status: "closed",
+  });
+  const cpf = validCpf();
+  const key = await userCall(driver.token, "POST", "/driver/wallet/pix-key", {
+    password: FIXTURE_PASSWORD,
+    cpf,
+    pixKeyType: "email",
+    pixKey: `motorista-${randomUUID().slice(0, 8)}@example.com`,
+  });
+  expect(key.statusCode).toBe(200);
+  await passPeriods(driver.user.id);
+  await ensureWithdrawalsUnpaused();
+  const withdrawn = await userCall(driver.token, "POST", "/driver/wallet/withdrawals", {
+    requestId: randomUUID(),
+    amountCents: 700,
+    feeCents: 100,
+  });
+  expect(withdrawn.statusCode).toBe(200);
+  return { ...driver, cpf };
 }
 
 async function driverWithPix() {
@@ -643,6 +718,154 @@ describe("support panel ban (AC-12.6)", () => {
       before: { bannedAt: null },
       after: { bannedAt: body.bannedAt, banReason: winner.reason },
     });
+  });
+});
+
+describe("support panel CPF release (AC-22.3)", () => {
+  it("AC-22.3 releases a driver's CPF with no withdrawal, logs it and frees the CPF", async () => {
+    const support = await createAdmin(testApp.app, "support");
+    const supportSession = await loginAdmin(testApp.app, support.admin);
+    const superadmin = await createAdmin(testApp.app, "superadmin");
+    const superadminSession = await loginAdmin(testApp.app, superadmin.admin);
+    const holder = await newUser("driver");
+    const owner = await newUser("driver");
+    const cpf = validCpf();
+
+    const registered = await userCall(holder.token, "POST", "/driver/wallet/pix-key", {
+      password: FIXTURE_PASSWORD,
+      cpf,
+      pixKeyType: "email",
+      pixKey: "cadastro-errado@example.com",
+    });
+    expect(registered.statusCode).toBe(200);
+    expectApiError(
+      await userCall(owner.token, "POST", "/driver/wallet/pix-key", {
+        password: FIXTURE_PASSWORD,
+        cpf,
+        pixKeyType: "email",
+        pixKey: "dono@example.com",
+      }),
+      409,
+      "cpf_in_use",
+    );
+
+    const forbidden = await adminCall(
+      supportSession.token,
+      "POST",
+      `/admin/users/${holder.user.id}/release-cpf`,
+      { reason: "CPF cadastrado por outra pessoa" },
+    );
+    expectApiError(forbidden, 403, "admin_forbidden");
+    expectReasonError(
+      await adminCall(
+        superadminSession.token,
+        "POST",
+        `/admin/users/${holder.user.id}/release-cpf`,
+        {},
+      ),
+    );
+
+    const shipper = await newUser("shipper");
+    expectApiError(
+      await adminCall(
+        superadminSession.token,
+        "POST",
+        `/admin/users/${shipper.user.id}/release-cpf`,
+        { reason: "conta errada" },
+      ),
+      404,
+      "not_found",
+    );
+    const noProfile = await newUser("driver");
+    expectApiError(
+      await adminCall(
+        superadminSession.token,
+        "POST",
+        `/admin/users/${noProfile.user.id}/release-cpf`,
+        { reason: "conta errada" },
+      ),
+      404,
+      "not_found",
+    );
+
+    const released = await adminCall(
+      superadminSession.token,
+      "POST",
+      `/admin/users/${holder.user.id}/release-cpf`,
+      { reason: "  CPF cadastrado por outra pessoa  " },
+    );
+    expect(released.statusCode).toBe(204);
+    expect(released.body).toBe("");
+    const profiles = await testApp.db
+      .select()
+      .from(driverPayoutProfiles)
+      .where(eq(driverPayoutProfiles.driverId, holder.user.id));
+    expect(profiles).toEqual([]);
+
+    const logs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(eq(adminActions.action, "release_cpf"), eq(adminActions.targetId, holder.user.id)),
+      );
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      adminId: superadmin.admin.id,
+      targetType: "user",
+      reason: "CPF cadastrado por outra pessoa",
+      before: { hasPayoutProfile: true },
+      after: { hasPayoutProfile: false },
+    });
+    const logged = JSON.stringify({
+      before: logs[0]?.before,
+      after: logs[0]?.after,
+      reason: logs[0]?.reason,
+    });
+    expect(logged).not.toContain(cpf);
+
+    const ownerRegistered = await userCall(owner.token, "POST", "/driver/wallet/pix-key", {
+      password: FIXTURE_PASSWORD,
+      cpf,
+      pixKeyType: "email",
+      pixKey: "dono@example.com",
+    });
+    expect(ownerRegistered.statusCode).toBe(200);
+
+    const nextCpf = validCpf();
+    const holderRegistered = await userCall(holder.token, "POST", "/driver/wallet/pix-key", {
+      password: FIXTURE_PASSWORD,
+      cpf: nextCpf,
+      pixKeyType: "email",
+      pixKey: "novo@example.com",
+    });
+    expect(holderRegistered.statusCode).toBe(200);
+  });
+
+  it("AC-22.3 refuses to release a CPF when the account had a withdrawal", async () => {
+    const superadmin = await createAdmin(testApp.app, "superadmin");
+    const superadminSession = await loginAdmin(testApp.app, superadmin.admin);
+    const driver = await driverWithPaidWithdrawal();
+
+    const refused = await adminCall(
+      superadminSession.token,
+      "POST",
+      `/admin/users/${driver.user.id}/release-cpf`,
+      { reason: "CPF cadastrado por outra pessoa" },
+    );
+
+    expectApiError(refused, 409, "cpf_has_withdrawals");
+    const [profile] = await testApp.db
+      .select()
+      .from(driverPayoutProfiles)
+      .where(eq(driverPayoutProfiles.driverId, driver.user.id));
+    expect(profile?.cpf).toBe(driver.cpf);
+    const logs = await testApp.db
+      .select()
+      .from(adminActions)
+      .where(
+        and(eq(adminActions.action, "release_cpf"), eq(adminActions.targetId, driver.user.id)),
+      );
+    expect(logs).toEqual([]);
   });
 });
 
