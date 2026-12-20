@@ -5,9 +5,10 @@
 > Itens marcados **[A CONFIRMAR]** ainda não foram decididos; o padrão proposto está escrito ao lado.
 > Última revisão: 2026-12-17, com a [revisão do fluxo pelo dono](../decisions/README.md) (decisões 0036 a 0042 e 0049 a 0053).
 >
-> **O código ainda não segue** estas mudanças de 2026-12-17: nome no cadastro (3), nome da carga (5.1), números ao vivo
-> (6.2) e pagamento sem cobertura mínima (7 e 8). Cada uma tem a parte em que entra no
-> [ROADMAP](../roadmap/ROADMAP.md). Interromper a viagem (5.7) e o saque mínimo de R$ 7 (4.5) entraram na parte 05.
+> **Código e regras:** a conferência de 2026-12-20 comparou as seções 3 a 13 com o código, e as diferenças que não
+> dependiam do dono foram corrigidas na [parte 24](../roadmap/parts/24-audit-rules-fixes.md) e na
+> [parte 25](../roadmap/parts/25-admin-pix.md). Ainda não existem: o rastreio com o app minimizado (parte 07), os
+> provedores reais (parte 11) e o que a seção 12 marca como "Hoje no código".
 
 ---
 
@@ -284,7 +285,14 @@ Valem sempre:
   - dados sensíveis aparecem **mascarados**; revelar exige motivo e fica registrado;
   - ler dados de localização também é registrado.
 - **Todos os dados são criptografados** (em trânsito, em repouso e nos backups).
-- **[A CONFIRMAR]** segundo administrador para aprovar ações financeiras; papel de suporte **mais restrito** (sem dinheiro e sem banir); restringir o painel por IP/VPN.
+- Papel de suporte **mais restrito** (sem dinheiro e sem banir) e painel **só de IPs autorizados**: já existem
+  (parte 12, [ADR 0043](../decisions/0043-support-admin-approval.md)). **[A CONFIRMAR]** segundo administrador para
+  aprovar ações financeiras, quando a primeira delas existir.
+- **Hoje no código** (parte 12): não há chat, o suporte atende por e-mail; o painel é **só de leitura**, com as
+  exceções de bloquear conta, desbloquear um aparelho (parte 17), liberar CPF (parte 22), revelar um dado mascarado e
+  enviar link de redefinição de senha, todas com motivo registrado; não altera outros dados, não move dinheiro nem
+  desbloqueia conta; os pontos aparecem em lista, sem mapa, e a cobertura aparece em números, sem a conta
+  explicada. Versão do app e aparelho já aparecem (parte 17); as permissões do motorista entram com a parte 07.
 
 ---
 
