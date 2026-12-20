@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                                                                         | Entrega                                                                                                                                                                   | Regras              |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| [24 Regras de negócio que o código não seguia](parts/24-audit-rules-fixes.md) | Cobertura ao vivo com todos os pontos; fim das 96 h no app e na web; Pix devolvido sem promessa de crédito; primeiro nome do motorista; consentimento e termos corrigidos | 3, 4.2, 5, 6, 7, 13 |
 
 ## Próximo
 
