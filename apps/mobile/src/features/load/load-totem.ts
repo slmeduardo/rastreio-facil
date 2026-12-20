@@ -80,8 +80,8 @@ export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
         title: "Aguardando o rastreio",
         ...(linked === undefined ? {} : { aside: `vinculado às ${formatClock(linked.at)}` }),
         ...driverLine(load),
-        items: [{ value: `${RULES.PICKUP_GEOFENCE_METERS} m`, label: "liga o rastreio" }],
-        footnote: "O rastreio liga sozinho perto da coleta.",
+        items: [],
+        footnote: "O motorista inicia o rastreio no app ao sair para a coleta.",
       };
     }
     case "tracking": {

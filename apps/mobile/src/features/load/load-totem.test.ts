@@ -142,7 +142,7 @@ describe("AC-04.8 — Totem por estado", () => {
     expect(paid?.driver).toBeUndefined();
   });
 
-  it("AC-04.8 motorista vinculado mostra o rastreio que liga a 500 m e a hora do último vínculo", () => {
+  it("AC-04.8 motorista vinculado mostra a hora do último vínculo e o início pelo motorista", () => {
     const firstLink = "2026-12-07T13:00:00.000Z";
     const lastLink = "2026-12-07T14:00:00.000Z";
     const totem = loadTotem(
@@ -160,9 +160,8 @@ describe("AC-04.8 — Totem por estado", () => {
 
     expect(totem?.title).toBe("Aguardando o rastreio");
     expect(totem?.aside).toBe(`vinculado às ${formatClock(lastLink)}`);
-    expect(totem?.items).toHaveLength(1);
-    expectItem(totem?.items[0], { value: "500 m", label: "liga o rastreio" });
-    expect(totem?.footnote).toBe("O rastreio liga sozinho perto da coleta.");
+    expect(totem?.items).toEqual([]);
+    expect(totem?.footnote).toBe("O motorista inicia o rastreio no app ao sair para a coleta.");
   });
 
   it("AC-24.3 em rastreio com o prazo vencido mostra o fim do prazo com a data de resultBy", () => {
