@@ -1,11 +1,20 @@
-import type { DriverActiveLoad, Wallet } from "@rastreio/shared";
+import { type DriverActiveLoad, RULES, type Wallet } from "@rastreio/shared";
+import { act } from "@testing-library/react-native";
 import { fireEvent, screen } from "expo-router/testing-library";
 import type { Ref } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
+import { recordServerTime } from "@/api/server-clock";
 import * as updates from "@/features/tracking/location-updates";
 import { syncTracking } from "@/features/tracking/tracking-control";
 import { trackingStore } from "@/features/tracking/tracking-store";
-import { createTestStore, DRIVER_SESSION, flush, renderWithAuth } from "@/test/render-with-auth";
+import {
+  advance,
+  createTestStore,
+  DRIVER_SESSION,
+  flush,
+  renderWithAuth,
+} from "@/test/render-with-auth";
+import { clockTime, shortDate } from "./date-format";
 
 const mockTakePictureAsync = jest.fn(async (_options?: unknown) => ({
   base64: "/9j/",
@@ -103,6 +112,7 @@ const TRACKING_LOAD = {
   dropoff: DROPOFF,
   rewardCents: 700,
   addressChanges: [],
+  trackingEndsAt: "2099-12-23T12:00:00.000Z",
 };
 
 const NONE: DriverActiveLoad = { load: null };
@@ -147,8 +157,12 @@ beforeEach(() => {
   jest.mocked(updates.currentPosition).mockResolvedValue(POSITION);
 });
 
-async function openTracking(load: DriverActiveLoad = TRACKING) {
+async function openTracking(
+  load: DriverActiveLoad = TRACKING,
+  prepare?: (http: ReturnType<typeof createTestStore>["http"]) => void,
+) {
   const { store: sessionStore, http } = createTestStore({ session: DRIVER_SESSION });
+  prepare?.(http);
   http.script("GET /driver/load", ok(load), ok(NONE), ok(NONE));
   http.script("GET /driver/wallet", ok(WALLET), ok(WALLET));
   await renderWithAuth(sessionStore, { initialUrl: "/" });
@@ -327,6 +341,151 @@ describe("AC-05.7 — Interromper a viagem", () => {
     await flush();
 
     expect(screen.queryByRole("button", { name: "Interromper a viagem" })).toBeNull();
+  });
+});
+
+describe("AC-24.2/AC-24.7 — Viagem", () => {
+  it("AC-24.7 a viagem mostra o nome da carga quando existe", async () => {
+    const named = {
+      ...TRACKING,
+      load: { ...TRACKING_LOAD, name: "NF 4821" },
+    };
+    await openTracking(named);
+    await flush();
+
+    expect(screen.getByText("Nome da carga")).toBeOnTheScreen();
+    expect(screen.getByText("NF 4821")).toBeOnTheScreen();
+  });
+});
+
+describe("AC-24.2 — Fim do prazo de rastreio", () => {
+  const PHONE_NOW = new Date(2026, 11, 18, 12, 0, 0).getTime();
+  const endedNotice = (endsAt: string) => {
+    const resultBy = new Date(
+      Date.parse(endsAt) + RULES.UNPROVEN_SYNC_HOURS * 3_600_000,
+    ).toISOString();
+    return `O prazo de 96 h do rastreio acabou. Se você tirou a foto do canhoto antes, ela ainda é enviada. Sem a foto, a carga termina como entrega não comprovada até ${shortDate(resultBy)} às ${clockTime(resultBy)}.`;
+  };
+
+  it("AC-24.2 after the deadline by the corrected clock stops collection, hides the receipt, shows the notice and keeps interrupt", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(PHONE_NOW);
+    recordServerTime(PHONE_NOW, PHONE_NOW, PHONE_NOW);
+    // Phone clock 5 minutes behind the server: the deadline is still in the future on the phone.
+    recordServerTime(PHONE_NOW + 5 * 60_000, PHONE_NOW, PHONE_NOW);
+    const trackingEndsAt = new Date(PHONE_NOW + 2 * 60_000).toISOString();
+    const expiredLoad = {
+      ...TRACKING,
+      load: { ...TRACKING_LOAD, trackingEndsAt },
+    };
+
+    await openTracking(expiredLoad);
+    await flush();
+    await flush();
+
+    expect(updates.stopLocationUpdates).toHaveBeenCalled();
+    expect(updates.currentPosition).not.toHaveBeenCalled();
+    expect(screen.getByText(endedNotice(trackingEndsAt))).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Interromper a viagem" })).toBeOnTheScreen();
+    expect(screen.queryByText("Rastreio desligado neste celular")).toBeNull();
+
+    await act(async () => {
+      recordServerTime(PHONE_NOW, PHONE_NOW, PHONE_NOW);
+    });
+  });
+
+  it("AC-24.2 switches when the deadline passes with the trip open", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(PHONE_NOW);
+    recordServerTime(PHONE_NOW, PHONE_NOW, PHONE_NOW);
+    const trackingEndsAt = new Date(PHONE_NOW + 10_000).toISOString();
+    const openLoad = {
+      ...TRACKING,
+      load: { ...TRACKING_LOAD, trackingEndsAt },
+    };
+    jest.mocked(updates.currentPosition).mockResolvedValue({
+      ...POSITION,
+      lat: DROPOFF.lat,
+      lng: DROPOFF.lng,
+    });
+
+    await openTracking(openLoad);
+    await flush();
+    await flush();
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+    expect(screen.queryByText(endedNotice(trackingEndsAt))).toBeNull();
+
+    await advance(9_999);
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
+    expect(screen.queryByText(endedNotice(trackingEndsAt))).toBeNull();
+
+    await advance(1);
+    await flush();
+    await flush();
+    expect(screen.getByText(endedNotice(trackingEndsAt))).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Interromper a viagem" })).toBeOnTheScreen();
+    expect(updates.stopLocationUpdates).toHaveBeenCalled();
+  });
+
+  it("AC-24.2 after the deadline with a stored receipt shows its state and the send action", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(PHONE_NOW);
+    recordServerTime(PHONE_NOW, PHONE_NOW, PHONE_NOW);
+    recordServerTime(PHONE_NOW + 5 * 60_000, PHONE_NOW, PHONE_NOW);
+    const trackingEndsAt = new Date(PHONE_NOW + 2 * 60_000).toISOString();
+    const expiredLoad = {
+      ...TRACKING,
+      load: { ...TRACKING_LOAD, trackingEndsAt },
+    };
+    store.getReceipt.mockResolvedValue(RECEIPT);
+
+    await openTracking(expiredLoad);
+    await flush();
+    await flush();
+
+    expect(screen.getByText(endedNotice(trackingEndsAt))).toBeOnTheScreen();
+    expect(screen.getByText("Canhoto salvo no celular")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Enviar agora" })).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
+    expect(updates.stopLocationUpdates).not.toHaveBeenCalled();
+
+    await act(async () => {
+      recordServerTime(PHONE_NOW, PHONE_NOW, PHONE_NOW);
+    });
+  });
+
+  it("AC-24.2 clears the expired state when the corrected clock moves back before the deadline", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(PHONE_NOW);
+    recordServerTime(PHONE_NOW, PHONE_NOW, PHONE_NOW);
+    recordServerTime(PHONE_NOW + 5 * 60_000, PHONE_NOW, PHONE_NOW);
+    const trackingEndsAt = new Date(PHONE_NOW + 2 * 60_000).toISOString();
+    const expiredLoad = {
+      ...TRACKING,
+      load: { ...TRACKING_LOAD, trackingEndsAt },
+    };
+    jest.mocked(updates.currentPosition).mockResolvedValue({
+      ...POSITION,
+      lat: DROPOFF.lat,
+      lng: DROPOFF.lng,
+    });
+
+    await openTracking(expiredLoad);
+    await flush();
+    await flush();
+    expect(screen.getByText(endedNotice(trackingEndsAt))).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Fotografar canhoto" })).toBeNull();
+
+    await act(async () => {
+      recordServerTime(PHONE_NOW, PHONE_NOW, PHONE_NOW);
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await flush();
+
+    expect(screen.queryByText(endedNotice(trackingEndsAt))).toBeNull();
+    expect(screen.getByRole("button", { name: "Fotografar canhoto" })).toBeOnTheScreen();
   });
 });
 

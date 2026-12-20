@@ -23,6 +23,7 @@ function makeLoad(overrides: Partial<Load> = {}): Load {
     pix: null,
     timeline: [],
     live: null,
+    driverFirstName: null,
     ...overrides,
   };
 }
@@ -46,6 +47,7 @@ function makePix(expiresAt: string): NonNullable<Load["pix"]> {
     totalCents: 1515,
     copyPasteCode: "000201-fake-code",
     expiresAt,
+    returned: false,
   };
 }
 
@@ -253,6 +255,7 @@ describe("AC-04.1 — Linha da lista", () => {
       code: null,
       pix: null,
       live: null,
+      driverFirstName: null,
     });
     const row = loadRowView(load);
 
@@ -270,6 +273,7 @@ describe("AC-04.1 — Linha da lista", () => {
       code: null,
       pix: null,
       live: null,
+      driverFirstName: null,
     });
     const row = loadRowView(load);
 

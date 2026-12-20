@@ -2,8 +2,9 @@ import { type TrackingPoint, trackingPointSchema } from "@rastreio/shared";
 import { correctLocationTimes } from "@/api/server-clock";
 import type { SessionStore } from "@/features/auth/session-store";
 import { stopLocationUpdates } from "./location-updates";
+import { trackingWindowEnded } from "./tracking-control";
 import { trackingStore } from "./tracking-store";
-import { endTracking, uploadPending } from "./upload-queue";
+import { endTracking, hasPendingUpload, uploadPending } from "./upload-queue";
 
 /** At most one background upload per minute (the API limits uploads per account). */
 const UPLOAD_EVERY_MS = 60_000;
@@ -45,6 +46,19 @@ export async function handleLocations(
   const active = await trackingStore.getActive();
   if (active === null || active.userId !== scope.userId) {
     await endTracking();
+    return;
+  }
+  const snapshot = await trackingStore.getLoadSnapshot(scope.userId);
+  if (trackingWindowEnded(snapshot)) {
+    // Past the 96 h deadline: drop new positions, retry the pending queue and keep the task
+    // alive only while there is something left to send (section 6.4). Same pace as before.
+    if (Date.now() - lastUpload >= UPLOAD_EVERY_MS) {
+      lastUpload = Date.now();
+      await uploadPending(session.api, scope).catch(() => {});
+    }
+    if (!(await hasPendingUpload())) {
+      await stopLocationUpdates();
+    }
     return;
   }
   const phoneNowMs = Date.now();

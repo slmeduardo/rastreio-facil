@@ -18,6 +18,7 @@ function makeLoad(overrides: Partial<Load> = {}): Load {
     pix: null,
     timeline: [],
     live: null,
+    driverFirstName: null,
     ...overrides,
   };
 }

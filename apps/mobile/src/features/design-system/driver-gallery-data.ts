@@ -51,11 +51,13 @@ export const GALLERY_LINKED_LOAD: DriverLoad = {
   dropoff: DROPOFF,
   rewardCents: 700,
   addressChanges: [],
+  trackingEndsAt: null,
 };
 
 export const GALLERY_TRACKING_LOAD: DriverLoad = {
   ...GALLERY_LINKED_LOAD,
   status: "tracking",
+  trackingEndsAt: "2099-12-23T12:00:00.000Z",
 };
 
 export const GALLERY_PREVIEW: DriverLoadPreview = {

@@ -1,16 +1,25 @@
 import { formatCents, type Load, type LoadTimelineEvent, RULES } from "@rastreio/shared";
+import { correctedNow } from "@/api/server-clock";
 import type { TotemItem } from "@/components/ui/totem";
 import { cityOf } from "./load-name";
 import { formatClock, formatKm } from "./load-row";
+import { trackingExpired } from "./load-status";
+import { formatDateTime } from "./load-timeline";
 
 type LoadTotem = {
   title: string;
   aside?: string;
+  /** "Motorista: Ana" in `linked` and `tracking` when the driver has a name. */
+  driver?: string;
   items: TotemItem[];
   footnote?: string;
   /** Shown in chips by the totem. */
   code?: string;
 };
+
+function driverLine(load: Load): { driver?: string } {
+  return load.driverFirstName === null ? {} : { driver: `Motorista: ${load.driverFirstName}` };
+}
 
 function lastEvent(
   timeline: readonly LoadTimelineEvent[],
@@ -33,7 +42,7 @@ function coverageItem(coveragePercent: number | undefined, quiet = false): Totem
 }
 
 /** What the totem shows in each state of a load (spec 04, "Totem por estado"). */
-export function loadTotem(load: Load): LoadTotem | null {
+export function loadTotem(load: Load, now = correctedNow()): LoadTotem | null {
   switch (load.status) {
     case "awaiting_payment":
       return null;
@@ -44,6 +53,13 @@ export function loadTotem(load: Load): LoadTotem | null {
         footnote: "Nada foi cobrado. Crie outra carga.",
       };
     case "paid": {
+      if (load.pix?.returned === true) {
+        return {
+          title: "Pix devolvido",
+          items: [],
+          footnote: "O pagamento desta carga foi devolvido pelo banco. Fale com o suporte.",
+        };
+      }
       if (load.code === null) {
         return {
           title: "Sem código disponível",
@@ -64,16 +80,37 @@ export function loadTotem(load: Load): LoadTotem | null {
       return {
         title: "Aguardando o rastreio",
         ...(linked === undefined ? {} : { aside: `vinculado às ${formatClock(linked.at)}` }),
-        items: [{ value: `${RULES.PICKUP_GEOFENCE_METERS} m`, label: "liga o rastreio" }],
-        footnote: "O rastreio liga sozinho perto da coleta.",
+        ...driverLine(load),
+        items: [],
+        footnote: "O motorista inicia o rastreio no app ao sair para a coleta.",
       };
     }
     case "tracking": {
       const live = load.live;
+      if (trackingExpired(load, now)) {
+        const resultBy =
+          load.resultBy ??
+          (load.trackingEndsAt === undefined
+            ? undefined
+            : new Date(
+                Date.parse(load.trackingEndsAt) + RULES.UNPROVEN_SYNC_HOURS * 3_600_000,
+              ).toISOString());
+        return {
+          title: "Prazo do rastreio encerrado",
+          ...driverLine(load),
+          items: coverageItem(live?.coveragePercent),
+          ...(resultBy === undefined
+            ? {}
+            : {
+                footnote: `Sem foto do canhoto, a carga termina como entrega não comprovada até ${formatDateTime(resultBy)}.`,
+              }),
+        };
+      }
       const coverage = `${live?.coveragePercent ?? 0}%`;
       if (live === null || live.lastSignalAt === null) {
         return {
           title: "Aguardando o primeiro ponto",
+          ...driverLine(load),
           items: [
             { value: "—", label: "faltam (aprox.)", quiet: true },
             { value: coverage, label: "cobertura" },
@@ -86,6 +123,7 @@ export function loadTotem(load: Load): LoadTotem | null {
         return {
           title: "Aguardando sinal",
           aside: `último sinal ${formatClock(live.lastSignalAt)}`,
+          ...driverLine(load),
           items: [
             { value: remaining, label: "faltam (aprox.)", quiet: true },
             { value: coverage, label: "cobertura", quiet: true },
@@ -97,6 +135,7 @@ export function loadTotem(load: Load): LoadTotem | null {
         return {
           title: `Parado desde ${formatClock(live.stoppedSince)}`,
           aside: `posição de ${formatClock(live.lastSignalAt)}`,
+          ...driverLine(load),
           items: [
             { value: remaining, label: "faltam (aprox.)", quiet: true },
             { value: coverage, label: "cobertura", quiet: true },
@@ -107,6 +146,7 @@ export function loadTotem(load: Load): LoadTotem | null {
       return {
         title: `A caminho de ${cityOf(load.dropoff.address)}`,
         aside: `posição de ${formatClock(live.lastSignalAt)}`,
+        ...driverLine(load),
         items: [
           { value: remaining, label: "faltam (aprox.)" },
           { value: coverage, label: "cobertura" },

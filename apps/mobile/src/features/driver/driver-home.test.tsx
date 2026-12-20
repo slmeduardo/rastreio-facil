@@ -60,6 +60,7 @@ const LINKED: DriverActiveLoad = {
     dropoff: { address: "Porto de Santos", lat: -23.9, lng: -46.3 },
     rewardCents: 700,
     addressChanges: [],
+    trackingEndsAt: null,
   },
 };
 
@@ -383,6 +384,53 @@ describe("AC-05.3 — Erros do código", () => {
 
     expect(screen.getByText("Você já tem uma carga ativa")).toBeOnTheScreen();
     expect(screen.getByText("Conclua ou desista dela para pegar outra.")).toBeOnTheScreen();
+  });
+});
+
+describe("AC-24.7 — Carga vinculada se atualiza", () => {
+  it("AC-24.7 refetches a linked load every 60 s, shows the load name and the corrected address, with one timer", async () => {
+    const base = LINKED.load as DriverLoad;
+    const initial: DriverActiveLoad = { load: { ...base, name: "NF 4821" } };
+    const newDropoff = { address: "Rua Nova, 20", lat: -23.95, lng: -46.35 };
+    const changed: DriverActiveLoad = {
+      load: {
+        ...base,
+        name: "NF 4821",
+        dropoff: newDropoff,
+        addressChanges: [
+          {
+            field: "dropoff",
+            from: base.dropoff,
+            to: newDropoff,
+            at: "2026-12-18T12:00:00.000Z",
+          },
+        ],
+      },
+    };
+    const { store, http } = createTestStore({ session: DRIVER_SESSION });
+    http.script("GET /driver/load", ok(initial), ok(changed), ok(NONE));
+    http.script("GET /driver/wallet", ok(WALLET));
+    await renderWithAuth(store, { initialUrl: "/" });
+
+    expect(screen.getByText("NF 4821")).toBeOnTheScreen();
+    expect(http.callsTo("GET /driver/load")).toHaveLength(1);
+
+    await advance(59_999);
+    expect(http.callsTo("GET /driver/load")).toHaveLength(1);
+    await advance(1);
+    await flush();
+
+    expect(http.callsTo("GET /driver/load")).toHaveLength(2);
+    expect(screen.getByText("O embarcador corrigiu a entrega")).toBeOnTheScreen();
+    expect(screen.getByText("de Porto de Santos → para Rua Nova, 20")).toBeOnTheScreen();
+    expect(screen.getByText("Rua Nova, 20")).toBeOnTheScreen();
+
+    await advance(59_999);
+    expect(http.callsTo("GET /driver/load")).toHaveLength(2);
+    await advance(1);
+    await flush();
+    expect(http.callsTo("GET /driver/load")).toHaveLength(3);
+    expect(screen.queryByText("NF 4821")).toBeNull();
   });
 });
 

@@ -2,11 +2,26 @@ import { GoneException, Injectable, NotFoundException } from "@nestjs/common";
 import type { AdminReceiptResponse, ApiError, Load, LoadLive, LoadReceipt } from "@rastreio/shared";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
-import { deliveryReceipts, loadAddressEdits, loadCodes, loads, pixCharges } from "../db/schema.js";
+import {
+  deliveryReceipts,
+  loadAddressEdits,
+  loadCodes,
+  loads,
+  pixCharges,
+  users,
+} from "../db/schema.js";
+import { PixRecordsService } from "../payments/pix-records.service.js";
+import { driverFirstName } from "./driver-first-name.js";
+import {
+  type LiveCoverageHoles,
+  liveCoveragePercent,
+  readLiveCoverageHoles,
+} from "./live-coverage.js";
 import { liveNumbers } from "./live-numbers.js";
 import { loadTimeline, type TimelineAddressEdit, type TimelineCode } from "./load-timeline.js";
 import { ReceiptStorage } from "./receipt-storage.js";
 import { readNewestTrackingPoints, type TrackingPointReading } from "./tracking.service.js";
+import { trackingEndsAt, unprovenResultBy } from "./tracking-limits.js";
 
 const LIST_LIMIT = 100;
 
@@ -21,6 +36,7 @@ export class LoadsService {
   constructor(
     private readonly database: DatabaseService,
     private readonly storage: ReceiptStorage,
+    private readonly records: PixRecordsService,
   ) {}
 
   /** Newest first. */
@@ -93,10 +109,13 @@ export class LoadsService {
         charge: pixCharges,
         code: loadCodes.code,
         receiptTakenAt: deliveryReceipts.takenAt,
+        driverName: users.name,
+        driverDeletedAt: users.deletedAt,
         now: sql<number>`(extract(epoch from now()) * 1000)::float8`,
       })
       .from(loads)
       .leftJoin(pixCharges, eq(pixCharges.loadId, loads.id))
+      .leftJoin(users, eq(users.id, loads.driverId))
       .leftJoin(deliveryReceipts, eq(deliveryReceipts.loadId, loads.id))
       .leftJoin(
         loadCodes,
@@ -119,6 +138,7 @@ export class LoadsService {
     const loadIds = rows.map(({ load }) => load.id);
     const codesByLoad = await this.codesByLoad(loadIds);
     const addressEditsByLoad = await this.addressEditsByLoad(loadIds);
+    const returnedByLoad = await this.records.returnedByLoad(this.database.db, loadIds);
     const trackingIds = [
       ...new Set(
         rows
@@ -130,9 +150,26 @@ export class LoadsService {
       trackingIds.length > 0
         ? await readNewestTrackingPoints(this.database.db, trackingIds)
         : new Map();
+    const coverageWindows = rows.flatMap(({ load, now }) =>
+      load.status === "tracking" && load.trackingStartedAt
+        ? [
+            {
+              loadId: load.id,
+              startedAt: load.trackingStartedAt.getTime(),
+              now: Math.min(now, trackingEndsAt(load.trackingStartedAt).getTime()),
+            },
+          ]
+        : [],
+    );
+    const holesByLoad = await readLiveCoverageHoles(this.database.db, coverageWindows);
     const result: Load[] = [];
-    for (const { load, charge, code, receiptTakenAt, now } of rows) {
-      const live = this.liveOf(load, now, pointsByLoad.get(load.id) ?? []);
+    for (const { load, charge, code, receiptTakenAt, driverName, driverDeletedAt, now } of rows) {
+      const live = this.liveOf(
+        load,
+        now,
+        pointsByLoad.get(load.id) ?? [],
+        holesByLoad.get(load.id),
+      );
       result.push({
         id: load.id,
         status: load.status,
@@ -152,10 +189,17 @@ export class LoadsService {
         ...(load.status === "closed" &&
           load.coveragePercent !== null && { coveragePercent: load.coveragePercent }),
         code: load.status === "paid" ? code : null,
-        ...(load.status === "linked" && load.driverSwaps === 0 && { canReleaseDriver: true }),
+        ...(load.status === "linked" &&
+          load.driverSwaps === 0 &&
+          returnedByLoad.get(load.id) !== true && { canReleaseDriver: true }),
         ...((load.status === "paid" || load.status === "linked") && {
           addressEditsLeft: 2 - load.addressEdits,
         }),
+        ...(load.status === "tracking" &&
+          load.trackingStartedAt && {
+            trackingEndsAt: trackingEndsAt(load.trackingStartedAt).toISOString(),
+            resultBy: unprovenResultBy(load.trackingStartedAt).toISOString(),
+          }),
         pix:
           charge === null || charge.status === "failed"
             ? null
@@ -166,7 +210,12 @@ export class LoadsService {
                 totalCents: charge.totalCents,
                 copyPasteCode: charge.copyPasteCode,
                 expiresAt: charge.expiresAt.toISOString(),
+                returned: returnedByLoad.get(load.id) === true,
               },
+        driverFirstName:
+          (load.status === "linked" || load.status === "tracking") && driverDeletedAt === null
+            ? driverFirstName(driverName)
+            : null,
         timeline: loadTimeline({
           load: {
             createdAt: load.createdAt,
@@ -222,15 +271,18 @@ export class LoadsService {
     return byLoad;
   }
 
-  /** Only in tracking, with the same points and limit as the view. */
+  /** Only in tracking: every point for the coverage, the newest 5000 for the other numbers. */
   private liveOf(
     load: typeof loads.$inferSelect,
     now: number,
     points: readonly TrackingPointReading[],
+    holes: LiveCoverageHoles | undefined,
   ): LoadLive | null {
     if (load.status !== "tracking" || !load.trackingStartedAt) return null;
+    const startedAt = load.trackingStartedAt.getTime();
+    const coverageNow = Math.min(now, trackingEndsAt(load.trackingStartedAt).getTime());
     return liveNumbers({
-      startedAt: load.trackingStartedAt.getTime(),
+      startedAt,
       now,
       points: points.map((point) => ({
         at: point.recordedAt.getTime(),
@@ -238,6 +290,13 @@ export class LoadsService {
         lng: point.lng,
       })),
       dropoff: { lat: load.dropoffLat, lng: load.dropoffLng },
+      coveragePercent: liveCoveragePercent({
+        startedAt,
+        now: coverageNow,
+        firstAt: holes?.firstAt ?? null,
+        lastAt: holes?.lastAt ?? null,
+        gaps: holes?.gaps ?? [],
+      }),
     });
   }
 }

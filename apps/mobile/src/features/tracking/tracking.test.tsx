@@ -18,7 +18,7 @@ import {
 } from "@/test/render-with-auth";
 import * as updates from "./location-updates";
 import { type ReceiptFlow, useReceipt } from "./receipt-flow";
-import { syncTracking } from "./tracking-control";
+import { startTracking, syncTracking } from "./tracking-control";
 import { trackingStore } from "./tracking-store";
 import { uploadPending, uploadQueue } from "./upload-queue";
 
@@ -143,6 +143,7 @@ const answer = (status: "linked" | "tracking"): DriverActiveLoad => ({
     dropoff: { address: "B", lat: 1, lng: 1 },
     rewardCents: 700,
     addressChanges: [],
+    trackingEndsAt: status === "tracking" ? "2099-12-23T12:00:00.000Z" : null,
   },
 });
 const points = (count: number): TrackingPoint[] =>
@@ -160,6 +161,7 @@ const PHOTO_LOAD: DriverLoad = {
   dropoff: { address: "B", lat: 1, lng: 1 },
   rewardCents: 700,
   addressChanges: [],
+  trackingEndsAt: "2099-12-23T12:00:00.000Z",
 };
 
 const METRICS = {
@@ -498,6 +500,103 @@ it("AC-23.5 keeps only the refused code and shows its existing message until a n
   expect(await trackingStore.getReceiptRefusal()).toBeNull();
   expect(screen.queryByText("A foto precisa ser tirada a até 2 km do destino.")).toBeNull();
   expect(await trackingStore.getReceipt()).not.toBeNull();
+});
+
+it("AC-24.2 syncTracking after the deadline keeps sending the queue and receipt", async () => {
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  const receiptRoute = `POST /driver/loads/${LOAD_ID}/receipt`;
+  http.script(POINTS_ROUTE, OK);
+  http.script(receiptRoute, { status: 200, body: { load: null } });
+  const photo = { takenAt: new Date().toISOString(), lat: 1, lng: 1, photoBase64: "/9j/" };
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await trackingStore.add(LOAD_ID, points(2));
+  await trackingStore.setReceipt(LOAD_ID, photo);
+  const ended: DriverLoad = {
+    ...PHOTO_LOAD,
+    trackingEndsAt: new Date(Date.now() - 60_000).toISOString(),
+  };
+
+  await expect(syncTracking(store.api, scope, ended)).resolves.toBe("expired");
+  expect(updates.startLocationUpdates).not.toHaveBeenCalled();
+
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(http.callsTo(POINTS_ROUTE)).toHaveLength(1);
+  expect(http.callsTo(receiptRoute)).toHaveLength(1);
+  expect(await trackingStore.getReceipt()).toBeNull();
+  expect(await trackingStore.getActive()).toBeNull();
+  expect(updates.stopLocationUpdates).toHaveBeenCalled();
+});
+
+it("AC-24.2 syncTracking after the deadline stops updates when the queue is empty and sends nothing new", async () => {
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  const ended: DriverLoad = {
+    ...PHOTO_LOAD,
+    trackingEndsAt: new Date(Date.now() - 60_000).toISOString(),
+  };
+
+  await expect(syncTracking(store.api, scope, ended)).resolves.toBe("expired");
+
+  expect(updates.stopLocationUpdates).toHaveBeenCalledTimes(1);
+  expect(updates.startLocationUpdates).not.toHaveBeenCalled();
+  expect(http.callsTo(POINTS_ROUTE)).toHaveLength(0);
+  expect(http.callsTo(`POST /driver/loads/${LOAD_ID}/receipt`)).toHaveLength(0);
+});
+
+it("AC-24.2 syncTracking after the deadline with a queued receipt does not stop and calls upload", async () => {
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  const receiptRoute = `POST /driver/loads/${LOAD_ID}/receipt`;
+  http.script(receiptRoute, "network");
+  const photo = { takenAt: new Date().toISOString(), lat: 1, lng: 1, photoBase64: "/9j/" };
+  await trackingStore.setActive({ loadId: LOAD_ID, userId: DRIVER.id });
+  await trackingStore.setReceipt(LOAD_ID, photo);
+  const ended: DriverLoad = {
+    ...PHOTO_LOAD,
+    trackingEndsAt: new Date(Date.now() - 60_000).toISOString(),
+  };
+
+  await expect(syncTracking(store.api, scope, ended)).resolves.toBe("expired");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(http.callsTo(receiptRoute)).toHaveLength(1);
+  expect(updates.stopLocationUpdates).not.toHaveBeenCalled();
+  expect(await trackingStore.getReceipt()).toEqual(photo);
+  expect(await trackingStore.getActive()).toEqual({ loadId: LOAD_ID, userId: DRIVER.id });
+});
+
+it("AC-24.2 a stale linked answer after startTracking does not end the active tracking", async () => {
+  const { store, http } = createTestStore({ session: DRIVER_SESSION });
+  await store.hydrate();
+  const scope = store.accountScope();
+  if (scope === null) throw new Error("no scope");
+  http.script(`POST /driver/loads/${LOAD_ID}/tracking`, {
+    status: 200,
+    body: answer("tracking"),
+  });
+
+  const started = await startTracking(store.api, scope, LOAD_ID);
+  expect(started.kind).toBe("started");
+  expect(await trackingStore.getActive()).toEqual({ loadId: LOAD_ID, userId: DRIVER.id });
+  jest.mocked(updates.stopLocationUpdates).mockClear();
+
+  const staleLinked: DriverLoad = { ...PHOTO_LOAD, status: "linked", trackingEndsAt: null };
+  await expect(syncTracking(store.api, scope, staleLinked)).resolves.toBe("off");
+
+  expect(updates.stopLocationUpdates).not.toHaveBeenCalled();
+  expect(await trackingStore.getActive()).toEqual({ loadId: LOAD_ID, userId: DRIVER.id });
 });
 
 it("AC-14.6 syncTracking ends tracking and wipes the queue when the API answers the load as closed", async () => {

@@ -15,6 +15,8 @@ export type TotemProps = {
   title: string;
   /** Right of the title: the freshness of the numbers ("posição de 17:02") or the load code. */
   aside?: string;
+  /** One line under the title, e.g. "Motorista: Ana" (part 24, ADR 0029). */
+  driver?: string;
   items: readonly TotemItem[];
   /** One line under the numbers: where, or what happens next. */
   footnote?: string;
@@ -36,6 +38,7 @@ export type TotemProps = {
 export function Totem({
   title,
   aside,
+  driver,
   items,
   footnote,
   placement = "attached",
@@ -54,7 +57,7 @@ export function Totem({
   return (
     <View
       accessible
-      accessibilityLabel={[title, aside, summary, footnote].filter(Boolean).join(". ")}
+      accessibilityLabel={[title, aside, driver, summary, footnote].filter(Boolean).join(". ")}
       style={{
         ...continuousCorners,
         backgroundColor: colors.chrome,
@@ -87,6 +90,11 @@ export function Totem({
           <Text style={[type.footnote, { color: colors.onChromeMuted }]}>{aside}</Text>
         ) : null}
       </View>
+      {driver ? (
+        <Text style={[type.footnote, { color: colors.onChromeMuted, marginTop: spacing.xxs }]}>
+          {driver}
+        </Text>
+      ) : null}
       {code === undefined ? null : (
         <View style={{ marginTop: spacing.sm }}>
           <CodeChips code={code} tone="chrome" />

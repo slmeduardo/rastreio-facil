@@ -1,6 +1,7 @@
 import type { Load, LoadLive } from "@rastreio/shared";
 import { formatCents } from "@rastreio/shared";
 import { formatClock } from "./load-row";
+import { formatDateTime } from "./load-timeline";
 import { loadTotem } from "./load-totem";
 
 const PICKUP = { address: "Avenida Paulista, 1000 - São Paulo, SP", lat: -23.5, lng: -46.6 };
@@ -22,6 +23,7 @@ function makeLoad(overrides: Partial<Load> = {}): Load {
     pix: null,
     timeline: [],
     live: null,
+    driverFirstName: null,
     ...overrides,
   };
 }
@@ -67,6 +69,7 @@ describe("AC-04.8 — Totem por estado", () => {
         totalCents: 1515,
         copyPasteCode: "000201-fake-code",
         expiresAt: "2026-12-07T12:30:00.000Z",
+        returned: false,
       },
     });
 
@@ -101,7 +104,45 @@ describe("AC-04.8 — Totem por estado", () => {
     );
   });
 
-  it("AC-04.8 motorista vinculado mostra o rastreio que liga a 500 m e a hora do último vínculo", () => {
+  it("AC-24.4 carga paga com Pix devolvido mostra Pix devolvido e o texto de suporte, sem promessa de crédito", () => {
+    const totem = loadTotem(
+      makeLoad({
+        status: "paid",
+        code: null,
+        pix: {
+          status: "paid",
+          baseCents: 1500,
+          feeCents: 15,
+          totalCents: 1515,
+          copyPasteCode: "000201-fake-code",
+          expiresAt: "2026-12-07T12:30:00.000Z",
+          returned: true,
+        },
+      }),
+    );
+
+    expect(totem?.title).toBe("Pix devolvido");
+    expect(totem?.items).toEqual([]);
+    expect(totem?.footnote).toBe(
+      "O pagamento desta carga foi devolvido pelo banco. Fale com o suporte.",
+    );
+    expect(totem?.footnote).not.toMatch(/crédito/i);
+  });
+
+  it("AC-24.5 motorista vinculado e em rastreio mostram o primeiro nome no totem", () => {
+    const linked = loadTotem(makeLoad({ status: "linked", driverFirstName: "Ana" }));
+    expect(linked?.driver).toBe("Motorista: Ana");
+    const tracking = loadTotem(
+      makeLoad({ status: "tracking", driverFirstName: "Ana", live: makeLive() }),
+    );
+    expect(tracking?.driver).toBe("Motorista: Ana");
+    const paid = loadTotem(
+      makeLoad({ status: "paid", code: "K7PM4QXR9TWD", driverFirstName: "Ana" }),
+    );
+    expect(paid?.driver).toBeUndefined();
+  });
+
+  it("AC-04.8 motorista vinculado mostra a hora do último vínculo e o início pelo motorista", () => {
     const firstLink = "2026-12-07T13:00:00.000Z";
     const lastLink = "2026-12-07T14:00:00.000Z";
     const totem = loadTotem(
@@ -119,9 +160,40 @@ describe("AC-04.8 — Totem por estado", () => {
 
     expect(totem?.title).toBe("Aguardando o rastreio");
     expect(totem?.aside).toBe(`vinculado às ${formatClock(lastLink)}`);
-    expect(totem?.items).toHaveLength(1);
-    expectItem(totem?.items[0], { value: "500 m", label: "liga o rastreio" });
-    expect(totem?.footnote).toBe("O rastreio liga sozinho perto da coleta.");
+    expect(totem?.items).toEqual([]);
+    expect(totem?.footnote).toBe("O motorista inicia o rastreio no app ao sair para a coleta.");
+  });
+
+  it("AC-24.3 em rastreio com o prazo vencido mostra o fim do prazo com a data de resultBy", () => {
+    const trackingEndsAt = "2026-12-16T12:00:00.000Z";
+    const resultBy = "2026-12-20T12:00:00.000Z";
+    const totem = loadTotem(
+      makeLoad({
+        status: "tracking",
+        trackingEndsAt,
+        resultBy,
+        live: makeLive(),
+      }),
+      Date.parse("2026-12-16T12:00:01.000Z"),
+    );
+
+    expect(totem?.title).toBe("Prazo do rastreio encerrado");
+    expect(norm(totem?.footnote ?? "")).toBe(
+      norm(
+        `Sem foto do canhoto, a carga termina como entrega não comprovada até ${formatDateTime(resultBy)}.`,
+      ),
+    );
+  });
+
+  it("AC-24.3 antes do prazo o totem continua mostrando o rastreio normal", () => {
+    const trackingEndsAt = "2026-12-16T12:00:00.000Z";
+    const resultBy = "2026-12-20T12:00:00.000Z";
+    const totem = loadTotem(
+      makeLoad({ status: "tracking", trackingEndsAt, resultBy, live: makeLive() }),
+      Date.parse("2026-12-16T11:59:59.000Z"),
+    );
+
+    expect(totem?.title).toBe("A caminho de Curitiba");
   });
 
   it("AC-04.8 em rastreio sem pontos aguarda o primeiro ponto, com km quieto e cobertura", () => {

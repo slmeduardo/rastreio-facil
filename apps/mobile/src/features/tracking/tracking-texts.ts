@@ -2,7 +2,7 @@
 export const CONSENT = [
   "O que coletamos: sua posição (GPS), a precisão, o horário e se a posição é simulada.",
   "Quando: do momento em que você iniciar até o fim da carga, também com a tela bloqueada ou usando outro app. Sem internet, os pontos ficam no celular e são enviados depois.",
-  "Quem vê: o embarcador desta carga, e só enquanto ela está em rastreio.",
+  "Quem vê: o embarcador desta carga, só enquanto ela está em rastreio, e a equipe de suporte, quando precisa resolver um problema.",
   "Por quanto tempo: os pontos são apagados após 90 dias; fica um resumo da rota.",
   "Sair da conta para o rastreio e apaga do celular o que ainda não foi enviado.",
 ];

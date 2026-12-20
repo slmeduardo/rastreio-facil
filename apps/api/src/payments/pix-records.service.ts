@@ -4,7 +4,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from "@nestjs/common";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { pixChargeReversals, pixCharges, pixPayments, pixWebhookEvents } from "../db/schema.js";
@@ -109,6 +109,57 @@ export class PixRecordsService implements OnApplicationBootstrap, BeforeApplicat
       .from(pixPayments)
       .where(and(eq(pixPayments.chargeId, charge.id), ne(pixPayments.disposition, "applied")));
     return reversals.refundedCents > (extra?.cents ?? 0);
+  }
+
+  /**
+   * The same rule as `wasReturned` for many loads at once, in a fixed number of queries (the
+   * shipper's list). Loads without a charge or without reversals are `false`.
+   */
+  async returnedByLoad(
+    executor: DbExecutor,
+    loadIds: readonly string[],
+  ): Promise<Map<string, boolean>> {
+    const result = new Map<string, boolean>(loadIds.map((loadId) => [loadId, false]));
+    if (loadIds.length === 0) return result;
+    const charges = await executor
+      .select({ id: pixCharges.id, loadId: pixCharges.loadId })
+      .from(pixCharges)
+      .where(inArray(pixCharges.loadId, [...loadIds]));
+    if (charges.length === 0) return result;
+
+    const chargeIds = charges.map(({ id }) => id);
+    const reversalRows = await executor
+      .select({
+        chargeId: pixChargeReversals.chargeId,
+        med: sql<number>`count(*) filter (where ${pixChargeReversals.reason} = 'med')`.mapWith(
+          Number,
+        ),
+        refundedCents:
+          sql<number>`coalesce(sum(${pixChargeReversals.amountCents}) filter (where ${pixChargeReversals.reason} <> 'med'), 0)`.mapWith(
+            Number,
+          ),
+      })
+      .from(pixChargeReversals)
+      .where(inArray(pixChargeReversals.chargeId, chargeIds))
+      .groupBy(pixChargeReversals.chargeId);
+    const reversalByCharge = new Map(reversalRows.map((row) => [row.chargeId, row]));
+    const extraRows = await executor
+      .select({
+        chargeId: pixPayments.chargeId,
+        cents: sql<number>`coalesce(sum(${pixPayments.amountCents}), 0)`.mapWith(Number),
+      })
+      .from(pixPayments)
+      .where(and(inArray(pixPayments.chargeId, chargeIds), ne(pixPayments.disposition, "applied")))
+      .groupBy(pixPayments.chargeId);
+    const extraByCharge = new Map(extraRows.map((row) => [row.chargeId, row.cents]));
+
+    for (const { id, loadId } of charges) {
+      const reversals = reversalByCharge.get(id);
+      if (!reversals || (reversals.med === 0 && reversals.refundedCents === 0)) continue;
+      const returned = reversals.med > 0 || reversals.refundedCents > (extraByCharge.get(id) ?? 0);
+      result.set(loadId, returned);
+    }
+    return result;
   }
 
   async purgeEvents(): Promise<void> {

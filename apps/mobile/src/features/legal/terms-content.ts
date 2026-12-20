@@ -83,8 +83,8 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
     paragraphs: [
       "Usamos os dados para prestar o serviço, calcular a cobertura, comprovar a entrega, pagar e evitar fraudes. Bases legais da LGPD: [A CONFIRMAR].",
       "O embarcador vê a localização só da própria carga e só enquanto ela está em rastreio. O motorista vê os endereços da carga que aceitou.",
-      "A equipe pode consultar o banco de dados para dar suporte. Quem tem esse acesso: [A CONFIRMAR].",
-      "O mapa usado pelo embarcador na web vem do OpenStreetMap, que recebe o endereço IP do navegador e a região do mapa exibida.",
+      "A equipe de suporte pode ver os dados de uma carga, inclusive os pontos de rastreio, para resolver um problema. Quem tem esse acesso: [A CONFIRMAR].",
+      "Os mapas vêm do OpenStreetMap (no site) e do OpenFreeMap (no app do motorista), que recebem o endereço IP do aparelho e a região do mapa exibida.",
       "No saque, a chave Pix e o CPF são enviados ao provedor de pagamento. Provedores de Pix, e-mail, busca de endereço e hospedagem: [A CONFIRMAR].",
     ],
   },

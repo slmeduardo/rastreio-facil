@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type LiveCoverageGap, liveCoveragePercent } from "./live-coverage.js";
 import { type LivePoint, liveNumbers } from "./live-numbers.js";
 
 const MIN = 60_000;
@@ -9,8 +10,38 @@ const point = (minutes: number, lat = 0, lng = 0): LivePoint => ({
   lat,
   lng,
 });
-const run = (nowMinutes: number, points: LivePoint[], dropoff = { lat: 0, lng: 0 }) =>
-  liveNumbers({ startedAt: 0, now: T(nowMinutes), points, dropoff });
+
+function coverageOf(now: number, points: readonly LivePoint[]): number {
+  const inWindow = points
+    .filter((candidate) => candidate.at >= 0 && candidate.at <= now)
+    .sort((a, b) => a.at - b.at);
+  const gaps: LiveCoverageGap[] = [];
+  let previous: LivePoint | undefined;
+  for (const current of inWindow) {
+    if (previous !== undefined) {
+      gaps.push({ fromAt: previous.at, from: previous, toAt: current.at, to: current });
+    }
+    previous = current;
+  }
+  return liveCoveragePercent({
+    startedAt: 0,
+    now,
+    firstAt: inWindow[0]?.at ?? null,
+    lastAt: inWindow[inWindow.length - 1]?.at ?? null,
+    gaps,
+  });
+}
+
+const run = (nowMinutes: number, points: LivePoint[], dropoff = { lat: 0, lng: 0 }) => {
+  const now = T(nowMinutes);
+  return liveNumbers({
+    startedAt: 0,
+    now,
+    points,
+    dropoff,
+    coveragePercent: coverageOf(now, points),
+  });
+};
 
 describe("liveNumbers (section 6.2)", () => {
   it("has no numbers before the first point", () => {

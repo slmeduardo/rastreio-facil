@@ -36,9 +36,11 @@ const LOAD: Load = {
     totalCents: 1515,
     copyPasteCode: "000201-fake-code",
     expiresAt: "2026-12-07T12:30:00.000Z",
+    returned: false,
   },
   timeline: [],
   live: null,
+  driverFirstName: null,
 };
 
 async function press(name: string | RegExp): Promise<void> {

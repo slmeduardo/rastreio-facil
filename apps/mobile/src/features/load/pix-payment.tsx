@@ -8,6 +8,7 @@ import { colors, type } from "@/theme";
 import { PixQr } from "./pix-qr";
 
 const PIX_EXPIRED = "Pix vencido. Nada foi cobrado. Crie outra carga.";
+export const PIX_CLOCK_ENDED = "Prazo do Pix acabou. Se você pagou agora, aguarde a confirmação.";
 
 /** "29:41" from milliseconds left; never negative. */
 export function formatCountdown(ms: number): string {
@@ -48,8 +49,11 @@ export function PixPayment({ pix }: { pix: NonNullable<Load["pix"]> }) {
   const code = pix.copyPasteCode;
   const line = [type.body, { color: colors.label }];
 
-  if (pix.status === "expired" || remaining <= 0) {
+  if (pix.status === "expired") {
     return <Notice message={PIX_EXPIRED} />;
+  }
+  if (remaining <= 0) {
+    return <Notice message={PIX_CLOCK_ENDED} />;
   }
   if (code === null) {
     return <Text style={line}>Gerando o Pix…</Text>;

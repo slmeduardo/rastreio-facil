@@ -21,8 +21,8 @@ const TERMS_ERROR = "Para criar a conta, aceite os termos.";
 const ROLE_NOTE = "Uma conta tem um tipo só. Para usar os dois, crie outra conta com outro e-mail.";
 const DRIVER_NAME_LABEL = "Seu primeiro nome";
 const SHIPPER_NAME_LABEL = "Nome da empresa";
-const DRIVER_NAME_HELP = "O embarcador da carga vê só este nome.";
-const SHIPPER_NAME_HELP = "Aparece no topo do site e para o motorista da carga.";
+const DRIVER_NAME_HELP = "O embarcador da carga vê só seu primeiro nome.";
+const SHIPPER_NAME_HELP = "Aparece no topo do site.";
 
 async function openSignup() {
   const t = createTestStore();

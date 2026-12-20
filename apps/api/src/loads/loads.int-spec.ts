@@ -8,7 +8,14 @@ import {
 } from "@rastreio/shared";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadCodes, loads, pixCharges, shipperCreditEntries } from "../db/schema.js";
+import {
+  loadCodes,
+  loads,
+  pixChargeReversals,
+  pixCharges,
+  shipperCreditEntries,
+  users,
+} from "../db/schema.js";
 import { findCreditBalanceMismatches } from "../payments/credit-reconciliation.js";
 import { dueChargesQuery, PixChargesService } from "../payments/pix-charges.service.js";
 import { pixTxid } from "../payments/pix-txid.js";
@@ -499,5 +506,167 @@ describe("AC-04.13 load name and timeline", () => {
     expect(listed.find((load) => load.id === id)?.timeline.map((e) => e.kind)).toEqual(
       closed.timeline.map((e) => e.kind),
     );
+  });
+});
+
+describe("AC-24.3 — prazos do rastreio na API", () => {
+  it("AC-24.3 devolve trackingEndsAt e resultBy só em tracking e trackingEndsAt ao motorista", async () => {
+    const shipper = await newShipper();
+    const driver = await createUserWithSession(testApp.app, { role: "driver" });
+    const trackingId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "tracking",
+    });
+    const linkedDriver = await createUserWithSession(testApp.app, { role: "driver" });
+    const linkedId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: linkedDriver.user.id,
+      status: "linked",
+    });
+    const [row] = await testApp.db.select().from(loads).where(eq(loads.id, trackingId));
+    const startedAt = row?.trackingStartedAt?.getTime() ?? 0;
+    const tracking = (await get(shipper.token, `/loads/${trackingId}`)).json<Load>();
+    expect(tracking.trackingEndsAt).toBe(
+      new Date(startedAt + RULES.TRACKING_MAX_HOURS * 3_600_000).toISOString(),
+    );
+    expect(tracking.resultBy).toBe(
+      new Date(
+        startedAt + (RULES.TRACKING_MAX_HOURS + RULES.UNPROVEN_SYNC_HOURS) * 3_600_000,
+      ).toISOString(),
+    );
+    const listed = (await get(shipper.token, "/loads")).json<{ loads: Load[] }>().loads;
+    expect(listed.find((load) => load.id === trackingId)).toMatchObject({
+      trackingEndsAt: tracking.trackingEndsAt,
+      resultBy: tracking.resultBy,
+    });
+
+    const linked = (await get(shipper.token, `/loads/${linkedId}`)).json<Load>();
+    expect(linked.trackingEndsAt).toBeUndefined();
+    expect(linked.resultBy).toBeUndefined();
+
+    const active = (await get(driver.token, "/driver/load")).json<DriverActiveLoad>();
+    expect(active.load?.status).toBe("tracking");
+    expect(active.load?.trackingEndsAt).toBe(tracking.trackingEndsAt);
+  });
+});
+
+describe("AC-24.4 — Pix devolvido", () => {
+  it("AC-24.4 marca pix.returned no detalhe e na lista quando a cobrança foi devolvida", async () => {
+    const shipper = await newShipper();
+    const returnedId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const cleanId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const [charge] = await testApp.db
+      .select({ id: pixCharges.id })
+      .from(pixCharges)
+      .where(eq(pixCharges.loadId, returnedId));
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: charge?.id ?? "",
+      endToEndId: randomUUID().replaceAll("-", ""),
+      amountCents: RULES.LOAD_PRICE_CENTS,
+      reason: "med",
+      origin: "webhook",
+    });
+
+    const returned = (await get(shipper.token, `/loads/${returnedId}`)).json<Load>();
+    expect(returned.pix?.returned).toBe(true);
+    const clean = (await get(shipper.token, `/loads/${cleanId}`)).json<Load>();
+    expect(clean.pix?.returned).toBe(false);
+    const listed = (await get(shipper.token, "/loads")).json<{ loads: Load[] }>().loads;
+    expect(listed.find((load) => load.id === returnedId)?.pix?.returned).toBe(true);
+    expect(listed.find((load) => load.id === cleanId)?.pix?.returned).toBe(false);
+  });
+
+  it("AC-24.4 does not offer releasing the driver after the Pix was returned", async () => {
+    const shipper = await newShipper();
+    const driver = await createUserWithSession(testApp.app, { role: "driver" });
+    const id = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "linked",
+    });
+    expect((await get(shipper.token, `/loads/${id}`)).json<Load>().canReleaseDriver).toBe(true);
+    const [charge] = await testApp.db
+      .select({ id: pixCharges.id })
+      .from(pixCharges)
+      .where(eq(pixCharges.loadId, id));
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: charge?.id ?? "",
+      endToEndId: randomUUID().replaceAll("-", ""),
+      amountCents: RULES.LOAD_PRICE_CENTS,
+      reason: "med",
+      origin: "webhook",
+    });
+
+    const detail = (await get(shipper.token, `/loads/${id}`)).json<Load>();
+    expect(detail.pix?.returned).toBe(true);
+    expect(detail.canReleaseDriver).toBeUndefined();
+    const listed = (await get(shipper.token, "/loads")).json<{ loads: Load[] }>().loads;
+    expect(listed.find((load) => load.id === id)?.canReleaseDriver).toBeUndefined();
+  });
+});
+
+describe("AC-24.5 — Primeiro nome do motorista", () => {
+  async function namedDriver(name: string) {
+    const driver = await createUserWithSession(testApp.app, { role: "driver" });
+    await testApp.db.update(users).set({ name }).where(eq(users.id, driver.user.id));
+    return driver;
+  }
+
+  it("AC-24.5 devolve só o primeiro nome em linked e tracking, null nos outros estados e na conta excluída", async () => {
+    const shipper = await newShipper();
+    const ana = await namedDriver("Ana Maria Souza");
+    const bruno = await namedDriver("Bruno Costa");
+    const linkedId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: ana.user.id,
+      status: "linked",
+    });
+    const trackingId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: bruno.user.id,
+      status: "tracking",
+    });
+    const paidId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const closedDriver = await namedDriver("Carla Dias");
+    const closedId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: closedDriver.user.id,
+      status: "closed",
+    });
+
+    const linked = (await get(shipper.token, `/loads/${linkedId}`)).json<Load>();
+    expect(linked.driverFirstName).toBe("Ana");
+    expect(JSON.stringify(linked)).not.toContain("Maria");
+    expect(JSON.stringify(linked)).not.toContain("Souza");
+    expect(JSON.stringify(linked)).not.toContain(ana.email);
+
+    const tracking = (await get(shipper.token, `/loads/${trackingId}`)).json<Load>();
+    expect(tracking.driverFirstName).toBe("Bruno");
+    expect(JSON.stringify(tracking)).not.toContain("Costa");
+
+    expect((await get(shipper.token, `/loads/${paidId}`)).json<Load>().driverFirstName).toBeNull();
+    expect(
+      (await get(shipper.token, `/loads/${closedId}`)).json<Load>().driverFirstName,
+    ).toBeNull();
+
+    const listed = (await get(shipper.token, "/loads")).json<{ loads: Load[] }>().loads;
+    expect(listed.find((load) => load.id === linkedId)?.driverFirstName).toBe("Ana");
+    expect(listed.find((load) => load.id === trackingId)?.driverFirstName).toBe("Bruno");
+    expect(listed.find((load) => load.id === paidId)?.driverFirstName).toBeNull();
+
+    await testApp.db.update(users).set({ name: null }).where(eq(users.id, ana.user.id));
+    expect(
+      (await get(shipper.token, `/loads/${linkedId}`)).json<Load>().driverFirstName,
+    ).toBeNull();
   });
 });
