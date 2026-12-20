@@ -44,6 +44,9 @@ import {
   loadAddressEdits,
   loadCodes,
   loads,
+  pixChargeReversals,
+  pixCharges,
+  pixPayments,
   routeSummaries,
   trackingPoints,
   users,
@@ -52,6 +55,7 @@ import {
 import { coveragePercent } from "../loads/coverage.js";
 import { loadTimeline } from "../loads/load-timeline.js";
 import { LoadsService } from "../loads/loads.service.js";
+import { PixRecordsService } from "../payments/pix-records.service.js";
 import { ShipperCreditService } from "../payments/shipper-credit.service.js";
 import { WalletService } from "../wallet/wallet.service.js";
 import { AdminActionsService } from "./admin-actions.service.js";
@@ -88,6 +92,7 @@ export class AdminPanelService {
     private readonly loadsService: LoadsService,
     private readonly wallet: WalletService,
     private readonly shipperCredit: ShipperCreditService,
+    private readonly pixRecords: PixRecordsService,
     private readonly bans: BanService,
     private readonly passwordReset: PasswordResetService,
     private readonly throttle: ThrottleService,
@@ -317,7 +322,7 @@ export class AdminPanelService {
     return result;
   }
 
-  /** One load with timeline, coverage numbers, receipt metadata, edits and flags; logs view_load. */
+  /** One load with timeline, Pix records, coverage numbers, receipt metadata, edits and flags; logs view_load. */
   async loadDetail(adminId: string, ip: string, loadId: string): Promise<AdminLoadDetailResponse> {
     const db = this.database.db;
     const [row] = await db
@@ -442,6 +447,93 @@ export class AdminPanelService {
       });
     }
 
+    const pix: AdminLoadDetailResponse["pix"] = await db.transaction(async (tx) => {
+      const returned = await this.pixRecords.wasReturned(tx, loadId);
+      const [charge] = await tx
+        .select({
+          id: pixCharges.id,
+          status: pixCharges.status,
+          provider: pixCharges.provider,
+          providerChargeId: pixCharges.providerChargeId,
+          baseCents: pixCharges.baseCents,
+          feeCents: pixCharges.feeCents,
+          totalCents: pixCharges.totalCents,
+          expiresAt: pixCharges.expiresAt,
+          paidAt: pixCharges.paidAt,
+          createdAt: pixCharges.createdAt,
+        })
+        .from(pixCharges)
+        .where(eq(pixCharges.loadId, loadId))
+        .limit(1);
+      if (charge === undefined) return null;
+      const paymentRows = await tx
+        .select({
+          endToEndId: pixPayments.endToEndId,
+          amountCents: pixPayments.amountCents,
+          disposition: pixPayments.disposition,
+          paidAt: pixPayments.paidAt,
+          createdAt: pixPayments.createdAt,
+        })
+        .from(pixPayments)
+        .where(eq(pixPayments.chargeId, charge.id))
+        .orderBy(
+          asc(pixPayments.createdAt),
+          sql`case when ${pixPayments.disposition} = 'applied' then 0 else 1 end`,
+          asc(pixPayments.id),
+        );
+      const reversalRows = await tx
+        .select({
+          endToEndId: pixChargeReversals.endToEndId,
+          amountCents: pixChargeReversals.amountCents,
+          reason: pixChargeReversals.reason,
+          origin: pixChargeReversals.origin,
+          createdAt: pixChargeReversals.createdAt,
+        })
+        .from(pixChargeReversals)
+        .where(eq(pixChargeReversals.chargeId, charge.id))
+        .orderBy(asc(pixChargeReversals.createdAt), asc(pixChargeReversals.id));
+
+      const extraCents = paymentRows
+        .filter((payment) => payment.disposition !== "applied")
+        .reduce((sum, payment) => sum + payment.amountCents, 0);
+      const hasExtra = paymentRows.some((payment) => payment.disposition !== "applied");
+      const hasApplied = paymentRows.some((payment) => payment.disposition === "applied");
+      const hasMed = reversalRows.some((reversal) => reversal.reason === "med");
+      const resolvedCents = reversalRows
+        .filter((reversal) => !hasApplied || reversal.reason !== "med")
+        .reduce((sum, reversal) => sum + reversal.amountCents, 0);
+      return {
+        charge: {
+          status: charge.status,
+          provider: charge.provider,
+          providerChargeId: charge.providerChargeId,
+          baseCents: charge.baseCents,
+          feeCents: charge.feeCents,
+          totalCents: charge.totalCents,
+          expiresAt: charge.expiresAt.toISOString(),
+          paidAt: charge.paidAt?.toISOString() ?? null,
+          createdAt: charge.createdAt.toISOString(),
+        },
+        payments: paymentRows.map((payment) => ({
+          endToEndId: payment.endToEndId,
+          amountCents: payment.amountCents,
+          disposition: payment.disposition,
+          paidAt: payment.paidAt?.toISOString() ?? null,
+          createdAt: payment.createdAt.toISOString(),
+        })),
+        reversals: reversalRows.map((reversal) => ({
+          endToEndId: reversal.endToEndId,
+          amountCents: reversal.amountCents,
+          reason: reversal.reason,
+          origin: reversal.origin,
+          createdAt: reversal.createdAt.toISOString(),
+        })),
+        returned,
+        unreturnedExtraCents: Math.max(0, extraCents - resolvedCents),
+        medAmbiguous: hasMed && hasExtra && hasApplied,
+      };
+    });
+
     const result: AdminLoadDetailResponse = {
       load: {
         id: row.id,
@@ -466,6 +558,7 @@ export class AdminPanelService {
           ? null
           : { id: driverAccount.id, email: maskAdminEmail(driverAccount.email) },
       timeline,
+      pix,
       coverage: {
         coveragePercent: coverage,
         pointCount: coveragePointCount,

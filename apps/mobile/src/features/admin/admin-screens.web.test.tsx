@@ -1,4 +1,10 @@
-import type { AdminRole, AdminUserDetailResponse, AdminVerifyResponse } from "@rastreio/shared";
+import {
+  type AdminLoadDetailResponse,
+  type AdminRole,
+  type AdminUserDetailResponse,
+  type AdminVerifyResponse,
+  formatCents,
+} from "@rastreio/shared";
 import { ExpoRoot } from "expo-router/build/ExpoRoot";
 import { getMockContext } from "expo-router/build/testing-library/mock-config";
 import { act } from "react";
@@ -45,8 +51,11 @@ class ResizeObserverStub {
 const ADMIN_TOKEN = "A".repeat(43);
 const CHALLENGE_ID = "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d";
 const USER_ID = "2b3c4d5e-6f7a-4b8c-9d0e-2f3a4b5c6d7e";
+const LOAD_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
 const ADMIN_EMAIL = "suporte@example.com";
 const CREATED_AT = "2026-12-18T12:00:00.000Z";
+const PAID_AT = "2026-12-18T12:05:00.000Z";
+const EXPIRES_AT = "2026-12-18T12:30:00.000Z";
 
 function adminSession(role: AdminRole): AdminVerifyResponse {
   return { token: ADMIN_TOKEN, admin: { email: ADMIN_EMAIL, role } };
@@ -73,6 +82,48 @@ function userDetail(devices: AdminUserDetailResponse["devices"] = []): AdminUser
     wallet: null,
     credit: null,
     devices,
+    fraudFlags: [],
+  };
+}
+
+function loadDetail(
+  pix: AdminLoadDetailResponse["pix"],
+  loadOverrides: Partial<AdminLoadDetailResponse["load"]> = {},
+): AdminLoadDetailResponse {
+  return {
+    load: {
+      id: LOAD_ID,
+      name: "Carga teste",
+      status: "paid",
+      outcome: null,
+      createdAt: CREATED_AT,
+      paidAt: PAID_AT,
+      trackingStartedAt: null,
+      closedAt: null,
+      closedBy: null,
+      priceCents: 1500,
+      driverRewardCents: 1200,
+      platformShareCents: 300,
+      creditAppliedCents: 0,
+      pickup: { address: "Rua A, 1", lat: -23.55, lng: -46.63 },
+      dropoff: { address: "Rua B, 2", lat: -22.9, lng: -43.2 },
+      ...loadOverrides,
+    },
+    shipper: { id: USER_ID, email: "ed***@gm***.com" },
+    driver: null,
+    timeline: [{ kind: "paid", at: PAID_AT }],
+    pix,
+    coverage: {
+      coveragePercent: null,
+      pointCount: 0,
+      mockedCount: 0,
+      firstRecordedAt: null,
+      lastRecordedAt: null,
+      distanceMeters: null,
+      source: null,
+    },
+    addressEdits: [],
+    receipt: null,
     fraudFlags: [],
   };
 }
@@ -147,6 +198,17 @@ function buttonByText(root: ParentNode, label: string): HTMLElement {
     throw new Error(`No button ${label}`);
   }
   return match;
+}
+
+function sectionByHeading(title: string): HTMLElement {
+  const heading = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="heading"], [aria-level]'),
+  ).find((element) => (element.textContent ?? "").trim() === title);
+  const section = heading?.parentElement ?? null;
+  if (section === null) {
+    throw new Error(`No section ${title}`);
+  }
+  return section;
 }
 
 describe("AC-12.8 — Site do painel de suporte", () => {
@@ -606,5 +668,250 @@ describe("AC-17.6 — Aparelhos no painel", () => {
     expect(text()).toContain("ed***@gm***.com");
     expect(text()).toContain("ma***@ex***.com");
     expect(text()).toContain("jo***@ex***.com");
+  });
+});
+
+describe("AC-25.3 — Seção Pix no detalhe da carga", () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+  });
+
+  it("AC-25.3 lists the charge, payments and reversals with the fixed texts, extra total and returned notice", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail({
+        charge: {
+          status: "paid",
+          provider: "fake",
+          providerChargeId: "fake-charge-123",
+          baseCents: 1500,
+          feeCents: 100,
+          totalCents: 1600,
+          expiresAt: EXPIRES_AT,
+          paidAt: PAID_AT,
+          createdAt: CREATED_AT,
+        },
+        payments: [
+          {
+            endToEndId: "E2EAPPLIED",
+            amountCents: 1600,
+            disposition: "applied",
+            paidAt: PAID_AT,
+            createdAt: CREATED_AT,
+          },
+          {
+            endToEndId: "E2ELATE",
+            amountCents: 1600,
+            disposition: "late",
+            paidAt: PAID_AT,
+            createdAt: CREATED_AT,
+          },
+          {
+            endToEndId: "E2EDUP",
+            amountCents: 1600,
+            disposition: "duplicate",
+            paidAt: PAID_AT,
+            createdAt: CREATED_AT,
+          },
+          {
+            endToEndId: "E2EMISMATCH",
+            amountCents: 1500,
+            disposition: "amount_mismatch",
+            paidAt: null,
+            createdAt: CREATED_AT,
+          },
+        ],
+        reversals: [
+          {
+            endToEndId: "E2EMED",
+            amountCents: 1600,
+            reason: "med",
+            origin: "webhook",
+            createdAt: CREATED_AT,
+          },
+          {
+            endToEndId: "E2EREFUND",
+            amountCents: 1500,
+            reason: "refund",
+            origin: "support",
+            createdAt: CREATED_AT,
+          },
+        ],
+        returned: true,
+        unreturnedExtraCents: 700,
+        medAmbiguous: true,
+      }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Aplicado à carga") ? true : null), "the Pix section");
+    const section = sectionByHeading("Pix");
+    const pixText = section.textContent ?? "";
+    const page = text();
+
+    expect(pixText).toContain("fake-charge-123");
+    expect(pixText).toContain(formatCents(1500));
+    expect(pixText).toContain(formatCents(100));
+    expect(pixText).toContain(formatCents(1600));
+    expect(pixText).toContain("Aplicado à carga");
+    expect(pixText).toContain("Chegou depois do prazo");
+    expect(pixText).toContain("Pagamento repetido");
+    expect(pixText).toContain("Valor diferente da cobrança");
+    expect(pixText).toContain("MED (contestação no banco)");
+    expect(pixText).toContain("Devolução");
+    expect(pixText).toContain("Aviso do provedor");
+    expect(pixText).toContain("Suporte");
+    expect(pixText).toContain("E2EAPPLIED");
+    expect(pixText).toContain("E2ELATE");
+    expect(pixText).toContain("E2EDUP");
+    expect(pixText).toContain("E2EMISMATCH");
+    expect(pixText).toContain("E2EMED");
+    expect(pixText).toContain("E2EREFUND");
+    expect(pixText).toContain("Pix devolvido pelo banco");
+    expect(pixText).toContain(`Recebido a mais sem devolução: ${formatCents(700)}`);
+    expect(pixText).toContain(
+      "Há MED nesta cobrança: confira no provedor qual pagamento voltou antes de devolver.",
+    );
+
+    expect(page.indexOf("Linha do tempo")).toBeLessThan(page.indexOf("Pix"));
+    expect(page.indexOf("Pix")).toBeLessThan(page.indexOf("Cobertura"));
+    expect(pixText.indexOf("Aplicado à carga")).toBeLessThan(
+      pixText.indexOf("Chegou depois do prazo"),
+    );
+    expect(pixText.indexOf("Chegou depois do prazo")).toBeLessThan(
+      pixText.indexOf("Pagamento repetido"),
+    );
+    expect(pixText.indexOf("Pagamento repetido")).toBeLessThan(
+      pixText.indexOf("Valor diferente da cobrança"),
+    );
+    expect(pixText.indexOf("MED (contestação no banco)")).toBeLessThan(
+      pixText.indexOf("Devolução"),
+    );
+  });
+
+  it("AC-25.3 shows the credit-only text when credit covers the price and the retained text otherwise", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, { creditAppliedCents: 1500, priceCents: 1500 }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Paga só com crédito, sem Pix.") ? true : null),
+      "the credit-only Pix section",
+    );
+    expect(text()).not.toContain("Pix devolvido pelo banco");
+    expect(text()).not.toContain("Recebido a mais sem devolução");
+    expect(text()).not.toContain("Registros Pix não disponíveis.");
+  });
+
+  it("AC-25.3 shows unavailable Pix records for a paid load whose charge was purged", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, { creditAppliedCents: 0, priceCents: 1500 }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Registros Pix não disponíveis.") ? true : null),
+      "the purged-charge Pix section",
+    );
+    expect(text()).not.toContain("Paga só com crédito, sem Pix.");
+    expect(text()).not.toContain("Sem cobrança Pix.");
+  });
+
+  it("AC-25.3 shows no charge for an unpaid load without a Pix charge", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, { status: "awaiting_payment", paidAt: null }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Sem cobrança Pix.") ? true : null),
+      "the unpaid Pix section",
+    );
+    expect(text()).not.toContain("Paga só com crédito, sem Pix.");
+    expect(text()).not.toContain("Registros Pix não disponíveis.");
+  });
+
+  it("AC-25.3 shows a failed charge and hides the returned notice and extra total when not returned", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail({
+        charge: {
+          status: "failed",
+          provider: "fake",
+          providerChargeId: null,
+          baseCents: 1500,
+          feeCents: 0,
+          totalCents: 1500,
+          expiresAt: EXPIRES_AT,
+          paidAt: null,
+          createdAt: CREATED_AT,
+        },
+        payments: [],
+        reversals: [],
+        returned: false,
+        unreturnedExtraCents: 0,
+        medAmbiguous: false,
+      }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Falhou") ? true : null), "the failed charge");
+    expect(text()).not.toContain("Pix devolvido pelo banco");
+    expect(text()).not.toContain("Recebido a mais sem devolução");
+    expect(text()).not.toContain("Há MED nesta cobrança");
+  });
+
+  it("AC-25.3 shows the MED note even when no extra amount remains unreturned", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail({
+        charge: {
+          status: "paid",
+          provider: "fake",
+          providerChargeId: "fake-charge-456",
+          baseCents: 1500,
+          feeCents: 0,
+          totalCents: 1500,
+          expiresAt: EXPIRES_AT,
+          paidAt: PAID_AT,
+          createdAt: CREATED_AT,
+        },
+        payments: [
+          {
+            endToEndId: "E2EAPPLIED",
+            amountCents: 1500,
+            disposition: "applied",
+            paidAt: PAID_AT,
+            createdAt: CREATED_AT,
+          },
+          {
+            endToEndId: "E2EDUP",
+            amountCents: 1500,
+            disposition: "duplicate",
+            paidAt: PAID_AT,
+            createdAt: CREATED_AT,
+          },
+        ],
+        reversals: [
+          {
+            endToEndId: "E2EMED",
+            amountCents: 1500,
+            reason: "med",
+            origin: "webhook",
+            createdAt: CREATED_AT,
+          },
+        ],
+        returned: true,
+        unreturnedExtraCents: 0,
+        medAmbiguous: true,
+      }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Aplicado à carga") ? true : null), "the Pix section");
+    const pixText = sectionByHeading("Pix").textContent ?? "";
+    expect(pixText).not.toContain("Recebido a mais sem devolução");
+    expect(pixText).toContain(
+      "Há MED nesta cobrança: confira no provedor qual pagamento voltou antes de devolver.",
+    );
   });
 });

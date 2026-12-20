@@ -82,7 +82,12 @@ transação o código ativo; devolver só uma duplicata não mexe no código. O 
 
 **Registros do dinheiro** (só de inclusão, sem dado do pagador): `pix_payments` (todo Pix recebido;
 `disposition` diferente de `applied`, isto é, atrasado, duplicado ou valor diferente, é caso de suporte
-e nunca vira crédito) e `pix_charge_reversals` (MED e devoluções; `paid` continua final).
+e nunca vira crédito) e `pix_charge_reversals` (MED e devoluções; `paid` continua final). O painel de
+suporte lê esses registros no detalhe da carga (`GET /admin/loads/:id`, campo `pix`) sem alterar nada,
+com a mesma regra de `wasReturned` e o total recebido a mais sem devolução: pagamentos não aplicados menos
+devoluções, descontando todas quando não há pagamento `applied` e só as que não são MED quando há;
+`medAmbiguous` avisa o suporte quando há MED, pagamento não aplicado e pagamento aplicado (a MED pode ter
+voltado o pagamento aplicado, não o extra).
 
 ## Simulação de pagamento
 

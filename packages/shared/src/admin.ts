@@ -262,6 +262,48 @@ export const adminCoverageSchema = z.strictObject({
 });
 export type AdminCoverage = z.infer<typeof adminCoverageSchema>;
 
+export const adminPixChargeSchema = z.strictObject({
+  status: z.enum(["creating", "pending", "paid", "expired", "failed"]),
+  provider: z.string(),
+  providerChargeId: z.string().nullable(),
+  baseCents: z.int(),
+  feeCents: z.int(),
+  totalCents: z.int(),
+  expiresAt: z.string(),
+  paidAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AdminPixCharge = z.infer<typeof adminPixChargeSchema>;
+
+export const adminPixPaymentSchema = z.strictObject({
+  endToEndId: z.string(),
+  amountCents: z.int(),
+  disposition: z.enum(["applied", "late", "duplicate", "amount_mismatch"]),
+  paidAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AdminPixPayment = z.infer<typeof adminPixPaymentSchema>;
+
+export const adminPixReversalSchema = z.strictObject({
+  endToEndId: z.string(),
+  amountCents: z.int(),
+  reason: z.enum(["med", "refund"]),
+  origin: z.enum(["webhook", "support"]),
+  createdAt: z.string(),
+});
+export type AdminPixReversal = z.infer<typeof adminPixReversalSchema>;
+
+/** Pix charge, payments and reversals of a load, only read by support (part 25). */
+export const adminPixSchema = z.strictObject({
+  charge: adminPixChargeSchema,
+  payments: z.array(adminPixPaymentSchema),
+  reversals: z.array(adminPixReversalSchema),
+  returned: z.boolean(),
+  unreturnedExtraCents: z.int().nonnegative(),
+  medAmbiguous: z.boolean(),
+});
+export type AdminPix = z.infer<typeof adminPixSchema>;
+
 export const adminLoadDetailResponseSchema = z.strictObject({
   load: z.strictObject({
     id: z.uuid(),
@@ -283,6 +325,7 @@ export const adminLoadDetailResponseSchema = z.strictObject({
   shipper: adminLoadActorSchema,
   driver: adminLoadActorSchema.nullable(),
   timeline: z.array(loadTimelineEventSchema),
+  pix: adminPixSchema.nullable(),
   coverage: adminCoverageSchema,
   addressEdits: z.array(adminAddressEditSchema),
   receipt: adminReceiptMetadataSchema.nullable(),
