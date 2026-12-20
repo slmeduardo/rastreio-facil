@@ -1,4 +1,5 @@
 import { formatCents, type Load, type LoadTimelineEvent, RULES } from "@rastreio/shared";
+import { correctedNow } from "@/api/server-clock";
 import type { TotemItem } from "@/components/ui/totem";
 import { cityOf } from "./load-name";
 import { formatClock, formatKm } from "./load-row";
@@ -41,7 +42,7 @@ function coverageItem(coveragePercent: number | undefined, quiet = false): Totem
 }
 
 /** What the totem shows in each state of a load (spec 04, "Totem por estado"). */
-export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
+export function loadTotem(load: Load, now = correctedNow()): LoadTotem | null {
   switch (load.status) {
     case "awaiting_payment":
       return null;

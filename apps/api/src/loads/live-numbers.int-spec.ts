@@ -134,6 +134,26 @@ describe("live coverage with every point (AC-24.1)", () => {
     ).toBe(100);
   });
 
+  it("AC-24.1 a perfect load viewed after the deadline stays 100%", async () => {
+    const now = Date.now();
+    const startedAt = new Date(now - (RULES.TRACKING_MAX_HOURS + 2) * 60 * MIN);
+    const deadline = startedAt.getTime() + RULES.TRACKING_MAX_HOURS * 60 * MIN;
+    const { shipper, id } = await trackingLoadStartedAt(startedAt);
+    const points: TestPoint[] = [];
+    for (let at = startedAt.getTime(); at <= deadline - MIN; at += 20 * MIN) {
+      const step = (at - startedAt.getTime()) / (20 * MIN);
+      points.push({ at: new Date(at), lat: -23.5 - step * 0.01, lng: -46.6 });
+    }
+    await addPoints(id, points);
+
+    const tracking = (await view(shipper.token, id)).json<LoadTracking>();
+    expect(tracking.coveragePercent).toBe(100);
+    expect((await detail(shipper.token, id)).json<Load>().live?.coveragePercent).toBe(100);
+    expect(
+      (await listLoads(shipper.token)).find((load) => load.id === id)?.live?.coveragePercent,
+    ).toBe(100);
+  });
+
   it("AC-24.1 matches coveragePercent on seeded random point sets with stops and moving gaps", async () => {
     const baseNow = Date.now();
     const next = seededRandom(0x24a1);

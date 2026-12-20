@@ -25,6 +25,7 @@ import {
   TRACKING_CLOCK_SKEW_MS,
   TRACKING_POINT_STEP_MS,
   TRACKING_READ_MAX_POINTS,
+  trackingEndsAt,
 } from "./tracking-limits.js";
 
 /** The same answer for a load that does not exist, is someone else's or is not in the right state. */
@@ -198,9 +199,10 @@ export class TrackingService {
     if (!load?.startedAt) throw notFound();
     // The condition is repeated: nothing is returned if the load closes between the two reads.
     const startedAt = load.startedAt.getTime();
+    const coverageNow = Math.min(load.now, trackingEndsAt(load.startedAt).getTime());
     const [pointsByLoad, holesByLoad] = await Promise.all([
       readNewestTrackingPoints(this.database.db, [loadId]),
-      readLiveCoverageHoles(this.database.db, [{ loadId, startedAt, now: load.now }]),
+      readLiveCoverageHoles(this.database.db, [{ loadId, startedAt, now: coverageNow }]),
     ]);
     const points = pointsByLoad.get(loadId) ?? [];
     const holes = holesByLoad.get(loadId);
@@ -215,7 +217,7 @@ export class TrackingService {
       dropoff: { lat: load.dropoffLat, lng: load.dropoffLng },
       coveragePercent: liveCoveragePercent({
         startedAt,
-        now: load.now,
+        now: coverageNow,
         firstAt: holes?.firstAt ?? null,
         lastAt: holes?.lastAt ?? null,
         gaps: holes?.gaps ?? [],

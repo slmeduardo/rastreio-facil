@@ -11,6 +11,7 @@ import {
   users,
 } from "../db/schema.js";
 import { PixRecordsService } from "../payments/pix-records.service.js";
+import { driverFirstName } from "./driver-first-name.js";
 import {
   type LiveCoverageHoles,
   liveCoveragePercent,
@@ -27,13 +28,6 @@ const LIST_LIMIT = 100;
 function notFound(): NotFoundException {
   const body: ApiError = { code: "not_found" };
   return new NotFoundException(body);
-}
-
-/** First whitespace-separated word of the driver's name (ADR 0029), trimmed; null without one. */
-function driverFirstName(name: string | null): string | null {
-  const trimmed = name?.trim();
-  if (!trimmed) return null;
-  return trimmed.split(/\s+/)[0] ?? null;
 }
 
 /** Reads of a shipper's own loads. */
@@ -158,7 +152,13 @@ export class LoadsService {
         : new Map();
     const coverageWindows = rows.flatMap(({ load, now }) =>
       load.status === "tracking" && load.trackingStartedAt
-        ? [{ loadId: load.id, startedAt: load.trackingStartedAt.getTime(), now }]
+        ? [
+            {
+              loadId: load.id,
+              startedAt: load.trackingStartedAt.getTime(),
+              now: Math.min(now, trackingEndsAt(load.trackingStartedAt).getTime()),
+            },
+          ]
         : [],
     );
     const holesByLoad = await readLiveCoverageHoles(this.database.db, coverageWindows);
@@ -189,7 +189,9 @@ export class LoadsService {
         ...(load.status === "closed" &&
           load.coveragePercent !== null && { coveragePercent: load.coveragePercent }),
         code: load.status === "paid" ? code : null,
-        ...(load.status === "linked" && load.driverSwaps === 0 && { canReleaseDriver: true }),
+        ...(load.status === "linked" &&
+          load.driverSwaps === 0 &&
+          returnedByLoad.get(load.id) !== true && { canReleaseDriver: true }),
         ...((load.status === "paid" || load.status === "linked") && {
           addressEditsLeft: 2 - load.addressEdits,
         }),
@@ -278,6 +280,7 @@ export class LoadsService {
   ): LoadLive | null {
     if (load.status !== "tracking" || !load.trackingStartedAt) return null;
     const startedAt = load.trackingStartedAt.getTime();
+    const coverageNow = Math.min(now, trackingEndsAt(load.trackingStartedAt).getTime());
     return liveNumbers({
       startedAt,
       now,
@@ -289,7 +292,7 @@ export class LoadsService {
       dropoff: { lat: load.dropoffLat, lng: load.dropoffLng },
       coveragePercent: liveCoveragePercent({
         startedAt,
-        now,
+        now: coverageNow,
         firstAt: holes?.firstAt ?? null,
         lastAt: holes?.lastAt ?? null,
         gaps: holes?.gaps ?? [],

@@ -79,17 +79,24 @@ export async function readLiveCoverageHoles(
         lag(tp.recorded_at) OVER w AS prev_recorded_at,
         lag(tp.lat) OVER w AS prev_lat,
         lag(tp.lng) OVER w AS prev_lng,
-        (extract(epoch FROM lag(tp.recorded_at) OVER w) * 1000)::float8 AS prev_at_ms,
-        (extract(epoch FROM tp.recorded_at) * 1000)::float8 AS at_ms,
-        (extract(epoch FROM min(tp.recorded_at) OVER (PARTITION BY tp.load_id)) * 1000)::float8 AS first_at_ms,
-        (extract(epoch FROM max(tp.recorded_at) OVER (PARTITION BY tp.load_id)) * 1000)::float8 AS last_at_ms
+        min(tp.recorded_at) OVER (PARTITION BY tp.load_id) AS first_recorded_at,
+        max(tp.recorded_at) OVER (PARTITION BY tp.load_id) AS last_recorded_at
       FROM tracking_points tp
       INNER JOIN windows win ON win.load_id = tp.load_id
       WHERE tp.recorded_at >= to_timestamp(win.started_ms / 1000)
         AND tp.recorded_at <= to_timestamp(win.now_ms / 1000)
       WINDOW w AS (PARTITION BY tp.load_id ORDER BY tp.recorded_at)
     )
-    SELECT load_id, at_ms, lat, lng, prev_at_ms, prev_lat, prev_lng, first_at_ms, last_at_ms
+    SELECT
+      load_id,
+      (extract(epoch FROM recorded_at) * 1000)::float8 AS at_ms,
+      lat,
+      lng,
+      (extract(epoch FROM prev_recorded_at) * 1000)::float8 AS prev_at_ms,
+      prev_lat,
+      prev_lng,
+      (extract(epoch FROM first_recorded_at) * 1000)::float8 AS first_at_ms,
+      (extract(epoch FROM last_recorded_at) * 1000)::float8 AS last_at_ms
     FROM ordered
     WHERE prev_recorded_at IS NULL
        OR recorded_at > prev_recorded_at + make_interval(secs => ${allowedSeconds})

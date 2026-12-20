@@ -27,7 +27,7 @@ import {
 import { TrackingClockNotice } from "@/features/tracking/tracking-panel";
 import { trackingStore } from "@/features/tracking/tracking-store";
 import { OFFLINE_TRIP_TEXT, PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
-import { endTracking, uploadPending } from "@/features/tracking/upload-queue";
+import { endTracking, hasPendingUpload, uploadPending } from "@/features/tracking/upload-queue";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
@@ -61,17 +61,23 @@ function useTrackingExpired(load: DriverLoad): boolean {
       return;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let reset: ReturnType<typeof setTimeout> | undefined;
+    const clear = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (reset !== undefined) clearTimeout(reset);
+      timer = undefined;
+      reset = undefined;
+    };
     const schedule = () => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
+      clear();
       const remaining = endsAt - correctedNow();
       if (remaining <= 0) {
         // Deferred so the state change is never synchronous inside the effect body.
         timer = setTimeout(() => setPassedAt(endsAt), 0);
         return;
       }
+      // The corrected clock moved back before the deadline: clear a stale expired state.
+      reset = setTimeout(() => setPassedAt(null), 0);
       const check = () => {
         const left = endsAt - correctedNow();
         if (left <= 0) {
@@ -87,7 +93,7 @@ function useTrackingExpired(load: DriverLoad): boolean {
     const unsubscribe = subscribeServerClock(schedule);
     return () => {
       unsubscribe();
-      if (timer !== undefined) clearTimeout(timer);
+      clear();
     };
   }, [endsAt]);
 
@@ -156,6 +162,7 @@ export function TripScreenView({
   const ended = expired || trackingState === "expired";
   const showTotem = !ended && (trackingState === "checking" || trackingState === "on");
   const canSendReceipt = !ended && (trackingState === "on" || trackingState === "blocked");
+  const showStoredReceipt = ended && receipt.queuedAt !== null;
   const distanceToDropoff =
     position === null || position.isLastKnown ? null : distanceMeters(position, load.dropoff);
 
@@ -235,7 +242,7 @@ export function TripScreenView({
               </View>
             </>
           ) : null}
-          {canSendReceipt ? (
+          {canSendReceipt || showStoredReceipt ? (
             <ReceiptCamera flow={receipt} distanceToDropoff={distanceToDropoff} />
           ) : null}
           {hasReceipt || receipt.queuedAt !== null || receipt.busy ? null : (
@@ -302,11 +309,15 @@ export function TripScreen({
     if (!expired) {
       return;
     }
-    void stopLocationUpdates().catch(() => {});
     const scope = accountScope();
-    if (scope !== null) {
-      void uploadPending(api, scope).catch(() => {});
-    }
+    void (async () => {
+      if (scope !== null && (await hasPendingUpload())) {
+        await uploadPending(api, scope).catch(() => {});
+      }
+      if (scope === null || !(await hasPendingUpload())) {
+        await stopLocationUpdates().catch(() => {});
+      }
+    })().catch(() => {});
   }, [expired, api, accountScope]);
 
   useEffect(() => {

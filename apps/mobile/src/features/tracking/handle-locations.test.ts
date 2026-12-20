@@ -1,4 +1,4 @@
-import type { TrackingPoint } from "@rastreio/shared";
+import type { DriverLoad, TrackingPoint } from "@rastreio/shared";
 import { recordServerTime } from "@/api/server-clock";
 import type { SessionStore } from "@/features/auth/session-store";
 import { handleLocations } from "./handle-locations";
@@ -9,6 +9,8 @@ const LOAD_ID = "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d";
 const mockAdd = jest.fn(async (_loadId: string, _points: readonly TrackingPoint[]) => {});
 const mockStopLocationUpdates = jest.fn(async () => {});
 const mockUploadPending = jest.fn(async () => "sent" as const);
+const mockHasPendingUpload = jest.fn(async () => false);
+const mockGetLoadSnapshot = jest.fn(async (_userId: string): Promise<DriverLoad | null> => null);
 
 jest.mock("./location-updates", () => ({
   stopLocationUpdates: () => mockStopLocationUpdates(),
@@ -17,12 +19,14 @@ jest.mock("./location-updates", () => ({
 jest.mock("./tracking-store", () => ({
   trackingStore: {
     getActive: async () => ({ loadId: LOAD_ID, userId: DRIVER_ID }),
+    getLoadSnapshot: (userId: string) => mockGetLoadSnapshot(userId),
     add: (loadId: string, points: readonly TrackingPoint[]) => mockAdd(loadId, points),
   },
 }));
 
 jest.mock("./upload-queue", () => ({
   endTracking: jest.fn(async () => {}),
+  hasPendingUpload: () => mockHasPendingUpload(),
   uploadPending: () => mockUploadPending(),
 }));
 
@@ -35,6 +39,9 @@ const session = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGetLoadSnapshot.mockResolvedValue(null);
+  mockHasPendingUpload.mockResolvedValue(false);
+  mockUploadPending.mockResolvedValue("sent");
   recordServerTime(Date.now(), Date.now(), Date.now());
 });
 
@@ -137,5 +144,49 @@ describe("handleLocations clock correction (AC-21.4)", () => {
         isMocked: false,
       },
     ]);
+  });
+});
+
+describe("handleLocations deadline (AC-24.2)", () => {
+  const coords = { latitude: -23.9, longitude: -46.3, accuracy: 12 };
+  const endedLoad = (trackingEndsAt: string): DriverLoad => ({
+    id: LOAD_ID,
+    status: "tracking",
+    name: null,
+    pickup: { address: "A", lat: 0, lng: 0 },
+    dropoff: { address: "B", lat: 1, lng: 1 },
+    rewardCents: 700,
+    addressChanges: [],
+    trackingEndsAt,
+  });
+
+  it("AC-24.2 after the deadline with an empty queue stops updates and enqueues nothing", async () => {
+    jest.useFakeTimers();
+    const now = new Date(2026, 11, 19, 12, 0, 0).getTime();
+    jest.setSystemTime(now);
+    recordServerTime(now, now, now);
+    mockGetLoadSnapshot.mockResolvedValue(endedLoad(new Date(now - 1_000).toISOString()));
+    mockHasPendingUpload.mockResolvedValue(false);
+
+    await handleLocations(session, [{ timestamp: now, coords }]);
+
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockUploadPending).toHaveBeenCalledTimes(1);
+    expect(mockStopLocationUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-24.2 after the deadline with a queued receipt keeps updates and retries the upload", async () => {
+    jest.useFakeTimers();
+    const now = new Date(2026, 11, 19, 12, 0, 0).getTime();
+    jest.setSystemTime(now);
+    recordServerTime(now, now, now);
+    mockGetLoadSnapshot.mockResolvedValue(endedLoad(new Date(now - 1_000).toISOString()));
+    mockHasPendingUpload.mockResolvedValue(true);
+
+    await handleLocations(session, [{ timestamp: now, coords }]);
+
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockUploadPending).toHaveBeenCalledTimes(1);
+    expect(mockStopLocationUpdates).not.toHaveBeenCalled();
   });
 });

@@ -582,6 +582,34 @@ describe("AC-24.4 — Pix devolvido", () => {
     expect(listed.find((load) => load.id === returnedId)?.pix?.returned).toBe(true);
     expect(listed.find((load) => load.id === cleanId)?.pix?.returned).toBe(false);
   });
+
+  it("AC-24.4 does not offer releasing the driver after the Pix was returned", async () => {
+    const shipper = await newShipper();
+    const driver = await createUserWithSession(testApp.app, { role: "driver" });
+    const id = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "linked",
+    });
+    expect((await get(shipper.token, `/loads/${id}`)).json<Load>().canReleaseDriver).toBe(true);
+    const [charge] = await testApp.db
+      .select({ id: pixCharges.id })
+      .from(pixCharges)
+      .where(eq(pixCharges.loadId, id));
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: charge?.id ?? "",
+      endToEndId: randomUUID().replaceAll("-", ""),
+      amountCents: RULES.LOAD_PRICE_CENTS,
+      reason: "med",
+      origin: "webhook",
+    });
+
+    const detail = (await get(shipper.token, `/loads/${id}`)).json<Load>();
+    expect(detail.pix?.returned).toBe(true);
+    expect(detail.canReleaseDriver).toBeUndefined();
+    const listed = (await get(shipper.token, "/loads")).json<{ loads: Load[] }>().loads;
+    expect(listed.find((load) => load.id === id)?.canReleaseDriver).toBeUndefined();
+  });
 });
 
 describe("AC-24.5 — Primeiro nome do motorista", () => {

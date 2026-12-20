@@ -9,6 +9,12 @@ import { isReceiptRefusalCode } from "./tracking-types";
 /** `"ended"`: the load left tracking, collection stopped and the queue was wiped. */
 export type UploadResult = "sent" | "kept" | "ended";
 
+/** True while the device still holds points or a receipt photo to send. */
+export async function hasPendingUpload(): Promise<boolean> {
+  const [receipt, points] = await Promise.all([trackingStore.getReceipt(), trackingStore.count()]);
+  return receipt !== null || points > 0;
+}
+
 let running: Promise<UploadResult> | null = null;
 
 /** Sends the queue in batches, oldest first. One run at a time. */

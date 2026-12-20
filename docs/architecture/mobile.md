@@ -608,16 +608,22 @@ suporte pode ver os dados de uma carga, inclusive os pontos de rastreio, para re
 `[A CONFIRMAR]`) e que os mapas vêm do OpenStreetMap (site) e do OpenFreeMap (app do motorista).
 
 **Fim do prazo no app** (parte 24, AC-24.2): `trackingWindowEnded` compara o relógio corrigido (parte 21) com
-`DriverLoad.trackingEndsAt`. Vencido o prazo, `syncTracking` para a coleta de localização, dispara `uploadPending` (a
-fila e um canhoto já tirado continuam sendo enviados) e devolve `"expired"` sem apagar nada; `TripScreen` lê o mesmo
-prazo com um único timer que se ajusta quando o relógio do servidor muda e é limpo ao sair, esconde o botão do canhoto,
-esconde o estado "Rastreio desligado" e mostra o `Notice` "O prazo de 96 h do rastreio acabou. Se você tirou a foto do
-canhoto antes, ela ainda é enviada. Sem a foto, a carga termina como entrega não comprovada até {data e hora}." (data
-calculada de `trackingEndsAt + RULES.UNPROVEN_SYNC_HOURS`, formato `shortDate` + `clockTime`, "dd/mm às HH:MM"), mantendo
-"Interromper a viagem". As telas de carga vinculada (`active-load.tsx`) e de viagem (`trip-screen.tsx`) mostram o nome da
+`DriverLoad.trackingEndsAt`. Vencido o prazo, `syncTracking` e a tarefa em segundo plano (`handleLocations`, que lê o
+retrato da carga no aparelho) param a coleta só quando a fila está vazia (`hasPendingUpload`: sem canhoto e sem
+pontos); enquanto houver algo na fila, descartam novas posições e repetem `uploadPending`, que envia pontos e canhoto
+e apaga a fila ao terminar. `syncTracking` devolve `"expired"` sem apagar nada. Um `linked` atrasado do mesmo
+carregamento não apaga o rastreio recém-iniciado por `startTracking`. `TripScreen` lê o mesmo prazo com um único timer
+que se ajusta quando o relógio do servidor muda (voltando ao normal se o relógio corrigido ficar antes do prazo) e é
+limpo ao sair, esconde só o botão "Fotografar canhoto" (um canhoto já salvo continua mostrando "Canhoto salvo no
+celular" e "Enviar agora"), esconde o estado "Rastreio desligado" e mostra o `Notice` "O prazo de 96 h do rastreio
+acabou. Se você tirou a foto do canhoto antes, ela ainda é enviada. Sem a foto, a carga termina como entrega não
+comprovada até {data e hora}." (data calculada de `trackingEndsAt + RULES.UNPROVEN_SYNC_HOURS`, formato `shortDate` +
+`clockTime`, "dd/mm às HH:MM"), mantendo "Interromper a viagem". As telas de carga vinculada (`active-load.tsx`) e de
+viagem (`trip-screen.tsx`) mostram o nome da
 carga quando existe. O Início do motorista reconsulta `GET /driver/load` a cada 60 s enquanto a carga está `linked` ou
 `tracking`, pelo mesmo `useApiQuery` do rastreio e do retrato offline (um único timer; o intervalo de 30 s só existe
-quando `data === null`), então correções de endereço e a liberação aparecem sem reabrir o app (AC-24.7).
+quando `data === null`), então correções de endereço e a liberação aparecem sem reabrir o app (AC-24.7). Na web, o
+prazo do rastreio em `load-status.ts` e `load-totem.ts` também usa o relógio corrigido (`correctedNow()`) por padrão.
 
 **Viagem sem internet** (parte 23, AC-23.1): o `tracking-store` (SQLite nativo; no web é no-op)
 guarda `load_snapshot`, o último `DriverLoad` respondido pela API, preso ao `userId` e apagado pelo

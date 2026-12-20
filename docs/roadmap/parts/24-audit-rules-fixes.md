@@ -172,3 +172,19 @@ Só o que a spec não previa.
 - A consulta de buracos usa `WITH windows ... AS MATERIALIZED` para manter o filtro `loads.status = 'tracking'` fora
   do índice de `tracking_points`; o intervalo por carga usa o índice primário `(load_id, recorded_at)` (conferido com
   `EXPLAIN`).
+- Fim do prazo no app: a tarefa em segundo plano lê `trackingEndsAt` do retrato da carga no aparelho, descarta novas
+  posições e, enquanto houver canhoto ou pontos na fila, mantém a coleta viva e repete o envio (`hasPendingUpload`);
+  quando a fila esvazia, para as atualizações. O mesmo critério vale em `syncTracking` e no efeito da viagem. Depois do
+  prazo, a viagem continua mostrando o estado do canhoto já salvo ("Canhoto salvo no celular", "Enviar agora"). O
+  estado expirado é limpo se o relógio corrigido voltar para antes do prazo. `syncTracking` ignora uma resposta `linked`
+  do mesmo carregamento pedida antes ou durante um `startTracking`, para não apagar o rastreio recém-iniciado.
+- A cobertura ao vivo (`loads.service.ts` e `tracking.service.ts`) é medida até
+  `min(agora, trackingEndsAt(startedAt))`, na janela de buracos e em `liveCoveragePercent`, para uma carga perfeita
+  continuar em 100% depois do prazo.
+- Na web, `trackingExpired` e `loadTotem` usam o relógio corrigido (`correctedNow()`) por padrão, igual ao app.
+- `driverFirstName` virou o módulo `driver-first-name.ts`: primeira palavra feita só de letras (`\p{L}`), apóstrofos e
+  hífens, pulando `sr`, `sra`, `dr`, `dra` e `srta` (com ou sem ponto, sem diferenciar maiúsculas); sem palavra válida,
+  `null`.
+- `canReleaseDriver` fica ausente quando `pix.returned` é verdade, porque a API recusa a liberação nesse caso.
+- Na consulta de buracos, `extract(epoch ...)` só ocorre no `SELECT` externo, após o filtro de buracos; o CTE mantém
+  `lag()` e os `min`/`max` sobre `recorded_at`.

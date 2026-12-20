@@ -10,7 +10,10 @@ import {
   stopLocationUpdates,
 } from "./location-updates";
 import { trackingStore } from "./tracking-store";
-import { endTracking, uploadPending } from "./upload-queue";
+import { endTracking, hasPendingUpload, uploadPending } from "./upload-queue";
+
+/** Bumped when `startTracking` stores the active load, so stale `linked` answers never wipe it. */
+let startGeneration = 0;
 
 /** `"blocked"`: tracking here, but the system does not allow the location "all the time". */
 export type DeviceTracking = "on" | "off" | "blocked" | "expired";
@@ -58,6 +61,7 @@ export async function startTracking(
       return { kind: "api", error: result.error };
     }
     await trackingStore.setActive({ loadId, userId: scope.userId });
+    startGeneration += 1;
     await startLocationUpdates();
     // The account changed meanwhile and its cleanup may have run before the lines above.
     if (scope.signal.aborted) {
@@ -80,24 +84,37 @@ export async function syncTracking(
   load: DriverLoad | null,
   fromSnapshot = false,
 ): Promise<DeviceTracking> {
+  const generation = startGeneration;
   const active = await trackingStore.getActive();
   if (active === null) {
     await stopLocationUpdates();
     return "off";
   }
   if (active.userId !== scope.userId || load?.id !== active.loadId || load.status !== "tracking") {
-    if (fromSnapshot) {
-      // The snapshot may be stale: never wipe a queue the API has not disowned.
+    const staleLinked =
+      load?.status === "linked" && (load.id === active.loadId || generation !== startGeneration);
+    if (fromSnapshot || staleLinked) {
+      // The snapshot may be stale, and a `linked` answer requested before this device started
+      // tracking cannot undo the active queue.
       return "off";
     }
     await endTracking();
     return "off";
   }
   if (trackingWindowEnded(load)) {
-    // The 96 h window ended: stop collecting, but keep sending what is already queued,
-    // including a receipt photo taken before the deadline.
-    await stopLocationUpdates();
-    void uploadPending(api, scope).catch(() => {});
+    // The 96 h window ended: stop collecting only once the queue is empty, retrying the upload
+    // on each sync while a receipt photo or points are still waiting.
+    if (await hasPendingUpload()) {
+      void uploadPending(api, scope)
+        .then(async () => {
+          if (!(await hasPendingUpload())) {
+            await stopLocationUpdates();
+          }
+        })
+        .catch(() => {});
+    } else {
+      await stopLocationUpdates();
+    }
     return "expired";
   }
   void uploadPending(api, scope).catch(() => {});

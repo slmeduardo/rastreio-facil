@@ -20,8 +20,10 @@ de um motorista (liberado ou desistente) entra na linha do tempo na hora de `loa
 sem essa hora, usam a criação do código seguinte. Na parte 24: `trackingEndsAt` e `resultBy` só em `tracking`
 (`trackingStartedAt + TRACKING_MAX_HOURS` e mais `UNPROVEN_SYNC_HOURS`), `pix.returned` (mesma regra de
 `wasReturned`, em lote por `PixRecordsService.returnedByLoad` na lista, sem N+1), `driverFirstName` (primeira palavra
-de `users.name`, só em `linked` e `tracking`, `null` nos outros estados e sem nome se a conta do motorista foi
-excluída; ADR 0029) e `DriverLoad.trackingEndsAt` (`null` em `linked`, ISO em `tracking`).
+de `users.name` feita só de letras, apóstrofos e hífens, pulando `sr`, `sra`, `dr`, `dra` e `srta` com ou sem ponto,
+em `driver-first-name.ts`; só em `linked` e `tracking`, `null` nos outros estados e sem nome se a conta do motorista
+foi excluída; ADR 0029), `DriverLoad.trackingEndsAt` (`null` em `linked`, ISO em `tracking`) e `canReleaseDriver` só
+quando o Pix não foi devolvido (a API recusa a liberação nesse caso).
 
 ## Busca de endereço
 
@@ -76,14 +78,16 @@ lista lê os pontos de todas as cargas em rastreio numa consulta só (`readNewes
 Sem previsão de chegada: só distância em linha reta.
 
 **Cobertura ao vivo com todos os pontos** (parte 24, AC-24.1, `live-coverage.ts`): `live.coveragePercent` na lista,
-no detalhe e no rastreio do embarcador usa **todos** os pontos da carga em `[trackingStartedAt, now]`, sem a folga de
-5 min do relógio. `readLiveCoverageHoles` faz uma consulta só, com `lag()` sobre `recorded_at` por carga, devolvendo o
-primeiro e o último horário e os pares consecutivos separados por mais de `MOVING_GAP_ALLOWED_MS`, com as duas
-posições; a janela é `MATERIALIZED` (o filtro `loads.status = 'tracking'` fica fora do índice) e o intervalo por carga
-usa o índice primário `(load_id, recorded_at)`. `liveCoveragePercent` reproduz `coveragePercent`: parado (< 300 m)
-conta inteiro, em movimento só falta o que passa de 30 min, antes do primeiro ponto é movimento, o fim de `live` não
-tem posição e sem pontos falta o período menos 30 min. Os 5000 pontos de `readNewestTrackingPoints` continuam
-limitando só o mapa e as demais contas.
+no detalhe e no rastreio do embarcador usa **todos** os pontos da carga em `[trackingStartedAt, min(now,
+trackingEndsAt)]`, sem a folga de 5 min do relógio; a janela é capada no fim do prazo de rastreio para uma carga
+perfeita continuar em 100% depois dele. `readLiveCoverageHoles` faz uma consulta só, com `lag()` sobre `recorded_at`
+por carga, devolvendo o primeiro e o último horário e os pares consecutivos separados por mais de
+`MOVING_GAP_ALLOWED_MS`, com as duas posições; as conversões `extract(epoch ...)` ficam no `SELECT` externo, depois
+do filtro de buracos, e não no CTE. A janela é `MATERIALIZED` (o filtro `loads.status = 'tracking'` fica fora do
+índice) e o intervalo por carga usa o índice primário `(load_id, recorded_at)`. `liveCoveragePercent` reproduz
+`coveragePercent`: parado (< 300 m) conta inteiro, em movimento só falta o que passa de 30 min, antes do primeiro
+ponto é movimento, o fim de `live` não tem posição e sem pontos falta o período menos 30 min. Os 5000 pontos de
+`readNewestTrackingPoints` continuam limitando só o mapa e as demais contas.
 
 ## Canhoto e encerramento
 
