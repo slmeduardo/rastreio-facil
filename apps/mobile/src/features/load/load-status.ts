@@ -1,5 +1,15 @@
 import type { Load } from "@rastreio/shared";
 
+/** True once a load in tracking has passed its `trackingEndsAt` (section 6.4). */
+export function trackingExpired(
+  load: Pick<Load, "status" | "trackingEndsAt">,
+  now = Date.now(),
+): boolean {
+  if (load.status !== "tracking" || load.trackingEndsAt === undefined) return false;
+  const endsAt = Date.parse(load.trackingEndsAt);
+  return Number.isFinite(endsAt) && now >= endsAt;
+}
+
 const STATUS: Record<Exclude<Load["status"], "closed">, string> = {
   awaiting_payment: "Aguardando pagamento",
   payment_expired: "Pix vencido",

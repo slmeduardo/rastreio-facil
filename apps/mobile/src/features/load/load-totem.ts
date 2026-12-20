@@ -2,6 +2,8 @@ import { formatCents, type Load, type LoadTimelineEvent, RULES } from "@rastreio
 import type { TotemItem } from "@/components/ui/totem";
 import { cityOf } from "./load-name";
 import { formatClock, formatKm } from "./load-row";
+import { trackingExpired } from "./load-status";
+import { formatDateTime } from "./load-timeline";
 
 type LoadTotem = {
   title: string;
@@ -33,7 +35,7 @@ function coverageItem(coveragePercent: number | undefined, quiet = false): Totem
 }
 
 /** What the totem shows in each state of a load (spec 04, "Totem por estado"). */
-export function loadTotem(load: Load): LoadTotem | null {
+export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
   switch (load.status) {
     case "awaiting_payment":
       return null;
@@ -70,6 +72,24 @@ export function loadTotem(load: Load): LoadTotem | null {
     }
     case "tracking": {
       const live = load.live;
+      if (trackingExpired(load, now)) {
+        const resultBy =
+          load.resultBy ??
+          (load.trackingEndsAt === undefined
+            ? undefined
+            : new Date(
+                Date.parse(load.trackingEndsAt) + RULES.UNPROVEN_SYNC_HOURS * 3_600_000,
+              ).toISOString());
+        return {
+          title: "Prazo do rastreio encerrado",
+          items: coverageItem(live?.coveragePercent),
+          ...(resultBy === undefined
+            ? {}
+            : {
+                footnote: `Sem foto do canhoto, a carga termina como entrega não comprovada até ${formatDateTime(resultBy)}.`,
+              }),
+        };
+      }
       const coverage = `${live?.coveragePercent ?? 0}%`;
       if (live === null || live.lastSignalAt === null) {
         return {

@@ -59,6 +59,7 @@ const LINKED: DriverActiveLoad = {
     dropoff: { address: "Porto de Santos", lat: -23.9, lng: -46.3 },
     rewardCents: 700,
     addressChanges: [],
+    trackingEndsAt: null,
   },
 };
 

@@ -12,6 +12,7 @@ import { liveNumbers } from "./live-numbers.js";
 import { loadTimeline, type TimelineAddressEdit, type TimelineCode } from "./load-timeline.js";
 import { ReceiptStorage } from "./receipt-storage.js";
 import { readNewestTrackingPoints, type TrackingPointReading } from "./tracking.service.js";
+import { trackingEndsAt, unprovenResultBy } from "./tracking-limits.js";
 
 const LIST_LIMIT = 100;
 
@@ -172,6 +173,11 @@ export class LoadsService {
         ...((load.status === "paid" || load.status === "linked") && {
           addressEditsLeft: 2 - load.addressEdits,
         }),
+        ...(load.status === "tracking" &&
+          load.trackingStartedAt && {
+            trackingEndsAt: trackingEndsAt(load.trackingStartedAt).toISOString(),
+            resultBy: unprovenResultBy(load.trackingStartedAt).toISOString(),
+          }),
         pix:
           charge === null || charge.status === "failed"
             ? null

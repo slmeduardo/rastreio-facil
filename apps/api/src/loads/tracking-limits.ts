@@ -1,4 +1,18 @@
-import { RECEIPT_MAX_BYTES } from "@rastreio/shared";
+import { RECEIPT_MAX_BYTES, RULES } from "@rastreio/shared";
+
+const HOUR_MS = 3_600_000;
+
+/** End of the tracking window: no receipt or shipper confirmation after it (section 6.4). */
+export function trackingEndsAt(startedAt: Date): Date {
+  return new Date(startedAt.getTime() + RULES.TRACKING_MAX_HOURS * HOUR_MS);
+}
+
+/** When a load without receipt nor confirmation becomes an unproven delivery (section 6.4). */
+export function unprovenResultBy(startedAt: Date): Date {
+  return new Date(
+    startedAt.getTime() + (RULES.TRACKING_MAX_HOURS + RULES.UNPROVEN_SYNC_HOURS) * HOUR_MS,
+  );
+}
 
 export const TRACKING_POINTS_PATH = "/driver/loads/:id/points";
 /** Room for a full batch (500 points, ~150 bytes each), far below the 1 MiB default. */

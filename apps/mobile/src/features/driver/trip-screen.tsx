@@ -1,8 +1,9 @@
-import { type DriverActiveLoad, type DriverLoad, distanceMeters } from "@rastreio/shared";
+import { type DriverActiveLoad, type DriverLoad, distanceMeters, RULES } from "@rastreio/shared";
 import { useEffect, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
 import * as loadApi from "@/api/load-api";
+import { correctedNow, subscribeServerClock } from "@/api/server-clock";
 import { AppBar } from "@/components/ui/app-bar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -11,24 +12,87 @@ import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { Totem } from "@/components/ui/totem";
 import { useAuth } from "@/features/auth/auth-context";
-import { currentPosition, hasLocationPermission } from "@/features/tracking/location-updates";
+import {
+  currentPosition,
+  hasLocationPermission,
+  stopLocationUpdates,
+} from "@/features/tracking/location-updates";
 import type { ReceiptFlow } from "@/features/tracking/receipt-flow";
 import { useReceipt } from "@/features/tracking/receipt-flow";
-import type { TrackingState } from "@/features/tracking/tracking-control";
+import {
+  type TrackingState,
+  trackingWindowEnded,
+  trackingWindowEndsAt,
+} from "@/features/tracking/tracking-control";
 import { TrackingClockNotice } from "@/features/tracking/tracking-panel";
 import { trackingStore } from "@/features/tracking/tracking-store";
 import { OFFLINE_TRIP_TEXT, PERMISSION_DENIED_TEXT } from "@/features/tracking/tracking-texts";
-import { endTracking } from "@/features/tracking/upload-queue";
+import { endTracking, uploadPending } from "@/features/tracking/upload-queue";
 import { useSubmit } from "@/hooks/use-submit";
 import { useHideTabs } from "@/navigation/tab-chrome";
 import { colors, spacing, type } from "@/theme";
 import { ConsentSteps } from "./consent-steps";
+import { clockTime, shortDate } from "./date-format";
 import { ReceiptCamera } from "./receipt-camera";
 import { type TripNumbers, tripNumbers } from "./trip-numbers";
 
 const INTERRUPT_NOTE = "Use se o caminhão quebrou ou a entrega não vai acontecer.";
 export const INTERRUPT_MESSAGE =
   "A carga termina agora e você não recebe nada por ela. Use se o caminhão quebrou ou a entrega não vai acontecer.";
+
+/** Notice shown once the 96 h tracking window is over (section 6.4, part 24). */
+export function trackingEndedMessage(trackingEndsAt: string): string {
+  const resultBy = new Date(
+    Date.parse(trackingEndsAt) + RULES.UNPROVEN_SYNC_HOURS * 3_600_000,
+  ).toISOString();
+  return `O prazo de 96 h do rastreio acabou. Se você tirou a foto do canhoto antes, ela ainda é enviada. Sem a foto, a carga termina como entrega não comprovada até ${shortDate(resultBy)} às ${clockTime(resultBy)}.`;
+}
+
+/** Becomes true when the corrected clock reaches `trackingEndsAt`, with one timer. */
+function useTrackingExpired(load: DriverLoad): boolean {
+  const endsAt = trackingWindowEndsAt(load);
+  const [passedAt, setPassedAt] = useState<number | null>(() =>
+    endsAt !== null && trackingWindowEnded(load) ? endsAt : null,
+  );
+  const expired = endsAt !== null && passedAt === endsAt;
+
+  useEffect(() => {
+    if (endsAt === null) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      const remaining = endsAt - correctedNow();
+      if (remaining <= 0) {
+        // Deferred so the state change is never synchronous inside the effect body.
+        timer = setTimeout(() => setPassedAt(endsAt), 0);
+        return;
+      }
+      const check = () => {
+        const left = endsAt - correctedNow();
+        if (left <= 0) {
+          timer = undefined;
+          setPassedAt(endsAt);
+          return;
+        }
+        timer = setTimeout(check, left);
+      };
+      timer = setTimeout(check, remaining);
+    };
+    schedule();
+    const unsubscribe = subscribeServerClock(schedule);
+    return () => {
+      unsubscribe();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [endsAt]);
+
+  return expired;
+}
 
 export type TripScreenProps = {
   load: DriverLoad;
@@ -62,6 +126,8 @@ export type TripScreenViewProps = {
   recheckMessage?: string | null;
   /** The device snapshot is on screen because the API could not be reached. */
   offline?: boolean;
+  /** The tracking window ended: no collection, no receipt, notice with the deadline. */
+  expired?: boolean;
   /** Dev gallery frames only: draws the interrupt dialog inside the parent instead of a modal. */
   embeddedDialog?: boolean;
 };
@@ -84,10 +150,12 @@ export function TripScreenView({
   onRecheck,
   recheckMessage = null,
   offline = false,
+  expired = false,
   embeddedDialog = false,
 }: TripScreenViewProps) {
-  const showTotem = trackingState === "checking" || trackingState === "on";
-  const canSendReceipt = trackingState === "on" || trackingState === "blocked";
+  const ended = expired || trackingState === "expired";
+  const showTotem = !ended && (trackingState === "checking" || trackingState === "on");
+  const canSendReceipt = !ended && (trackingState === "on" || trackingState === "blocked");
   const distanceToDropoff =
     position === null || position.isLastKnown ? null : distanceMeters(position, load.dropoff);
 
@@ -130,8 +198,11 @@ export function TripScreenView({
           }
         >
           {offline ? <Notice message={OFFLINE_TRIP_TEXT} /> : null}
+          {ended && load.trackingEndsAt !== null ? (
+            <Notice message={trackingEndedMessage(load.trackingEndsAt)} />
+          ) : null}
           {showTotem ? <TrackingClockNotice /> : null}
-          {trackingState === "off" ? (
+          {trackingState === "off" && !ended ? (
             <View style={{ gap: spacing.sm }}>
               <Text accessibilityRole="header" style={[type.title, { color: colors.label }]}>
                 Rastreio desligado neste celular
@@ -142,7 +213,7 @@ export function TripScreenView({
               <Button label="Ligar rastreio" onPress={onStartTracking} />
             </View>
           ) : null}
-          {trackingState === "blocked" ? (
+          {trackingState === "blocked" && !ended ? (
             <>
               <Notice message={PERMISSION_DENIED_TEXT} tone="error" />
               {recheckMessage === null ? null : <Notice message={recheckMessage} tone="error" />}
@@ -212,11 +283,23 @@ export function TripScreen({
   const [consenting, setConsenting] = useState(false);
   const interrupting = useSubmit<DriverActiveLoad>();
   const [recheckMessage, setRecheckMessage] = useState<string | null>(null);
+  const expired = useTrackingExpired(load);
   const receipt = useReceipt(load, () => {
     onTripEnded?.();
     reload();
   });
   const refreshReceipt = receipt.refreshStored;
+
+  useEffect(() => {
+    if (!expired) {
+      return;
+    }
+    void stopLocationUpdates().catch(() => {});
+    const scope = accountScope();
+    if (scope !== null) {
+      void uploadPending(api, scope).catch(() => {});
+    }
+  }, [expired, api, accountScope]);
 
   useEffect(() => {
     void load.id; // a new load starts a fresh read
@@ -239,7 +322,7 @@ export function TripScreen({
       } catch {
         // Keep the last count.
       }
-      if (trackingState !== "on") {
+      if (trackingState !== "on" || expired) {
         return;
       }
       try {
@@ -262,7 +345,7 @@ export function TripScreen({
       active = false;
       clearInterval(timer);
     };
-  }, [load.id, trackingState, refreshReceipt]);
+  }, [load.id, trackingState, expired, refreshReceipt]);
 
   const numbers = tripNumbers({ position, dropoff: load.dropoff, queued });
 
@@ -335,7 +418,7 @@ export function TripScreen({
 
   const distanceToDropoff =
     position === null || position.isLastKnown ? null : distanceMeters(position, load.dropoff);
-  if (receipt.cameraOpen && trackingState !== "checking") {
+  if (receipt.cameraOpen && trackingState !== "checking" && !expired) {
     return <ReceiptCamera flow={receipt} distanceToDropoff={distanceToDropoff} />;
   }
   if (consenting) {
@@ -372,6 +455,7 @@ export function TripScreen({
       onRecheck={() => void recheckPermission()}
       recheckMessage={recheckMessage}
       offline={offline}
+      expired={expired}
     />
   );
 }

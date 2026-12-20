@@ -299,6 +299,7 @@ const LOAD: DriverLoad = {
   dropoff: { address: "Porto de Santos", lat: -23.9, lng: -46.3 },
   rewardCents: 700,
   addressChanges: [],
+  trackingEndsAt: "2099-12-23T12:00:00.000Z",
 };
 
 const NEAR_POSITION = {

@@ -19,6 +19,7 @@ import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { driverWalletEntries, loadAddressEdits, loadCodes, loads, users } from "../db/schema.js";
 import { PixRecordsService } from "../payments/pix-records.service.js";
+import { trackingEndsAt } from "./tracking-limits.js";
 
 type LinkResult =
   | { kind: "linked"; load: DriverLoad }
@@ -190,6 +191,10 @@ export class DriverLoadsService {
         to: { address: edit.toAddress, lat: edit.toLat, lng: edit.toLng },
         at: edit.createdAt.toISOString(),
       })),
+      trackingEndsAt:
+        row.status === "tracking" && row.trackingStartedAt
+          ? trackingEndsAt(row.trackingStartedAt).toISOString()
+          : null,
     };
     return load;
   }

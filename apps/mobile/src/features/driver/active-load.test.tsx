@@ -36,6 +36,7 @@ const LINKED: DriverLoad = {
   dropoff: DROPOFF,
   rewardCents: 700,
   addressChanges: [],
+  trackingEndsAt: null,
 };
 
 const WALLET: Wallet = {

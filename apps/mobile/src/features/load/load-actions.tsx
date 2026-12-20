@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useAuth } from "@/features/auth/auth-context";
 import { useSubmit } from "@/hooks/use-submit";
 import { colors, spacing, type } from "@/theme";
+import { trackingExpired } from "./load-status";
 
 type OpenDialog = "cancel" | "release" | "close" | null;
 
@@ -65,7 +66,7 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
     (load.addressEditsLeft ?? 0) > 0;
   const canCancel = settled && (load.status === "paid" || load.status === "linked");
   const canRelease = settled && load.canReleaseDriver === true;
-  const canClose = settled && load.status === "tracking";
+  const canClose = settled && load.status === "tracking" && !trackingExpired(load);
   const failure = cancelling.error ?? releasing.error ?? closing.error;
 
   async function run(action: "cancel" | "release" | "close"): Promise<void> {

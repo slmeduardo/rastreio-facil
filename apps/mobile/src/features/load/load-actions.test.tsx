@@ -108,6 +108,16 @@ describe("AC-04.10 — Ações com confirmação", () => {
     }
   });
 
+  it("AC-24.3 passado o prazo de rastreio Encerrar carga some", async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const resultBy = new Date(Date.now() + 96 * 3_600_000).toISOString();
+    await renderActions(
+      makeLoad({ status: "tracking", code: null, trackingEndsAt: past, resultBy }),
+    );
+
+    expect(screen.queryByRole("button", { name: "Encerrar carga" })).toBeNull();
+  });
+
   it("AC-04.10 cancelar abre o diálogo, Voltar não chama a API e confirmar chama uma vez e avisa depois da resposta", async () => {
     const { http, onChanged } = await renderActions(makeLoad({ status: "paid" }));
     const route = `POST /loads/${LOAD_ID}/cancel`;

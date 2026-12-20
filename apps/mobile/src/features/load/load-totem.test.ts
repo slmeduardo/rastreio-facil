@@ -1,6 +1,7 @@
 import type { Load, LoadLive } from "@rastreio/shared";
 import { formatCents } from "@rastreio/shared";
 import { formatClock } from "./load-row";
+import { formatDateTime } from "./load-timeline";
 import { loadTotem } from "./load-totem";
 
 const PICKUP = { address: "Avenida Paulista, 1000 - São Paulo, SP", lat: -23.5, lng: -46.6 };
@@ -122,6 +123,38 @@ describe("AC-04.8 — Totem por estado", () => {
     expect(totem?.items).toHaveLength(1);
     expectItem(totem?.items[0], { value: "500 m", label: "liga o rastreio" });
     expect(totem?.footnote).toBe("O rastreio liga sozinho perto da coleta.");
+  });
+
+  it("AC-24.3 em rastreio com o prazo vencido mostra o fim do prazo com a data de resultBy", () => {
+    const trackingEndsAt = "2026-12-16T12:00:00.000Z";
+    const resultBy = "2026-12-20T12:00:00.000Z";
+    const totem = loadTotem(
+      makeLoad({
+        status: "tracking",
+        trackingEndsAt,
+        resultBy,
+        live: makeLive(),
+      }),
+      Date.parse("2026-12-16T12:00:01.000Z"),
+    );
+
+    expect(totem?.title).toBe("Prazo do rastreio encerrado");
+    expect(norm(totem?.footnote ?? "")).toBe(
+      norm(
+        `Sem foto do canhoto, a carga termina como entrega não comprovada até ${formatDateTime(resultBy)}.`,
+      ),
+    );
+  });
+
+  it("AC-24.3 antes do prazo o totem continua mostrando o rastreio normal", () => {
+    const trackingEndsAt = "2026-12-16T12:00:00.000Z";
+    const resultBy = "2026-12-20T12:00:00.000Z";
+    const totem = loadTotem(
+      makeLoad({ status: "tracking", trackingEndsAt, resultBy, live: makeLive() }),
+      Date.parse("2026-12-16T11:59:59.000Z"),
+    );
+
+    expect(totem?.title).toBe("A caminho de Curitiba");
   });
 
   it("AC-04.8 em rastreio sem pontos aguarda o primeiro ponto, com km quieto e cobertura", () => {

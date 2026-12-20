@@ -501,3 +501,45 @@ describe("AC-04.13 load name and timeline", () => {
     );
   });
 });
+
+describe("AC-24.3 — prazos do rastreio na API", () => {
+  it("AC-24.3 devolve trackingEndsAt e resultBy só em tracking e trackingEndsAt ao motorista", async () => {
+    const shipper = await newShipper();
+    const driver = await createUserWithSession(testApp.app, { role: "driver" });
+    const trackingId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "tracking",
+    });
+    const linkedDriver = await createUserWithSession(testApp.app, { role: "driver" });
+    const linkedId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: linkedDriver.user.id,
+      status: "linked",
+    });
+    const [row] = await testApp.db.select().from(loads).where(eq(loads.id, trackingId));
+    const startedAt = row?.trackingStartedAt?.getTime() ?? 0;
+    const tracking = (await get(shipper.token, `/loads/${trackingId}`)).json<Load>();
+    expect(tracking.trackingEndsAt).toBe(
+      new Date(startedAt + RULES.TRACKING_MAX_HOURS * 3_600_000).toISOString(),
+    );
+    expect(tracking.resultBy).toBe(
+      new Date(
+        startedAt + (RULES.TRACKING_MAX_HOURS + RULES.UNPROVEN_SYNC_HOURS) * 3_600_000,
+      ).toISOString(),
+    );
+    const listed = (await get(shipper.token, "/loads")).json<{ loads: Load[] }>().loads;
+    expect(listed.find((load) => load.id === trackingId)).toMatchObject({
+      trackingEndsAt: tracking.trackingEndsAt,
+      resultBy: tracking.resultBy,
+    });
+
+    const linked = (await get(shipper.token, `/loads/${linkedId}`)).json<Load>();
+    expect(linked.trackingEndsAt).toBeUndefined();
+    expect(linked.resultBy).toBeUndefined();
+
+    const active = (await get(driver.token, "/driver/load")).json<DriverActiveLoad>();
+    expect(active.load?.status).toBe("tracking");
+    expect(active.load?.trackingEndsAt).toBe(tracking.trackingEndsAt);
+  });
+});

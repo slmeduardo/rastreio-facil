@@ -25,6 +25,7 @@ const LOAD = {
       at: "2026-12-19T12:00:00.000Z",
     },
   ],
+  trackingEndsAt: "2026-12-23T12:00:00.000Z",
 };
 
 const RESULT = {

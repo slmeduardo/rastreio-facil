@@ -1,6 +1,7 @@
 import { CURRENT_TRACKING_CONSENT_VERSION, type DriverLoad } from "@rastreio/shared";
 import type { ApiClient, ClientError } from "@/api/client";
 import * as loadApi from "@/api/load-api";
+import { correctedNow } from "@/api/server-clock";
 import type { AccountScope } from "@/features/auth/session-store";
 import {
   hasLocationPermission,
@@ -12,7 +13,20 @@ import { trackingStore } from "./tracking-store";
 import { endTracking, uploadPending } from "./upload-queue";
 
 /** `"blocked"`: tracking here, but the system does not allow the location "all the time". */
-export type DeviceTracking = "on" | "off" | "blocked";
+export type DeviceTracking = "on" | "off" | "blocked" | "expired";
+
+/** End of the tracking window in milliseconds, or null outside tracking or without a deadline. */
+export function trackingWindowEndsAt(load: DriverLoad | null): number | null {
+  if (load === null || load.status !== "tracking" || load.trackingEndsAt === null) return null;
+  const endsAt = Date.parse(load.trackingEndsAt);
+  return Number.isFinite(endsAt) ? endsAt : null;
+}
+
+/** True once the corrected clock reaches `trackingEndsAt` (section 6.4). */
+export function trackingWindowEnded(load: DriverLoad | null, now = correctedNow()): boolean {
+  const endsAt = trackingWindowEndsAt(load);
+  return endsAt !== null && now >= endsAt;
+}
 
 /** `"checking"`: the first sync of the load has not answered yet. */
 export type TrackingState = DeviceTracking | "checking";
@@ -78,6 +92,13 @@ export async function syncTracking(
     }
     await endTracking();
     return "off";
+  }
+  if (trackingWindowEnded(load)) {
+    // The 96 h window ended: stop collecting, but keep sending what is already queued,
+    // including a receipt photo taken before the deadline.
+    await stopLocationUpdates();
+    void uploadPending(api, scope).catch(() => {});
+    return "expired";
   }
   void uploadPending(api, scope).catch(() => {});
   if (!(await hasLocationPermission())) {

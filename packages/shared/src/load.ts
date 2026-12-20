@@ -108,6 +108,9 @@ export const loadSchema = z.object({
   canReleaseDriver: z.boolean().optional(),
   /** Corrections left before tracking starts; present only in `paid` and `linked`. */
   addressEditsLeft: z.int().min(0).max(2).optional(),
+  /** End of the tracking window and when an unproven delivery is decided; only in `tracking`. */
+  trackingEndsAt: z.string().optional(),
+  resultBy: z.string().optional(),
   /** Null when the credit covered the whole price. */
   pix: z
     .object({
@@ -169,6 +172,8 @@ export const driverLoadSchema = z.object({
   rewardCents: z.int().nonnegative(),
   /** Corrections made after this driver linked, oldest first; empty otherwise. */
   addressChanges: z.array(loadAddressChangeSchema),
+  /** End of the tracking window (`trackingStartedAt + TRACKING_MAX_HOURS`); null when linked. */
+  trackingEndsAt: z.string().nullable(),
 });
 export type DriverLoad = z.infer<typeof driverLoadSchema>;
 
