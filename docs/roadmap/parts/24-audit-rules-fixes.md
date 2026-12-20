@@ -160,4 +160,15 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+- O contrato do motorista só ganhou `DriverLoad.trackingEndsAt`; o aviso do app calcula o instante do resultado somando
+  `RULES.UNPROVEN_SYNC_HOURS` e formata com `shortDate`/`clockTime` ("dd/mm às HH:MM"). O totem da web usa
+  `formatDateTime` (dia/mês, hora:minuto), o mesmo formato da linha do tempo.
+- "Motorista: {nome}" entrou como prop opcional `driver` do `Totem` (linha sob o título, também no rótulo acessível),
+  sem mexer nos rodapés fixos de cada estado.
+- `pix.returned` em lote (`PixRecordsService.returnedByLoad`) usa três consultas fixas (cobranças, reversões e
+  pagamentos extras), com a mesma regra de `wasReturned` e sem locks de leitura.
+- A consulta de buracos usa `WITH windows ... AS MATERIALIZED` para manter o filtro `loads.status = 'tracking'` fora
+  do índice de `tracking_points`; o intervalo por carga usa o índice primário `(load_id, recorded_at)` (conferido com
+  `EXPLAIN`).

@@ -160,6 +160,9 @@ export function ActiveLoad({
           }
         >
           <Card padded={false}>
+            {load.name === null ? null : (
+              <ListRow title="Nome da carga" detail={load.name} divided />
+            )}
             <ListRow title="Coleta" detail={load.pickup.address} />
             <ListRow title="Entrega" detail={load.dropoff.address} selectable divided />
           </Card>

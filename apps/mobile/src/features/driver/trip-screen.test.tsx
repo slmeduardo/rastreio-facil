@@ -340,6 +340,20 @@ describe("AC-05.7 — Interromper a viagem", () => {
   });
 });
 
+describe("AC-24.2/AC-24.7 — Viagem", () => {
+  it("AC-24.7 a viagem mostra o nome da carga quando existe", async () => {
+    const named = {
+      ...TRACKING,
+      load: { ...TRACKING_LOAD, name: "NF 4821" },
+    };
+    await openTracking(named);
+    await flush();
+
+    expect(screen.getByText("Nome da carga")).toBeOnTheScreen();
+    expect(screen.getByText("NF 4821")).toBeOnTheScreen();
+  });
+});
+
 describe("AC-24.2 — Fim do prazo de rastreio", () => {
   const PHONE_NOW = new Date(2026, 11, 18, 12, 0, 0).getTime();
   const endedNotice = (endsAt: string) => {

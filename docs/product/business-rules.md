@@ -32,13 +32,13 @@ Embarcador e motorista **não ficam vinculados**. O vínculo existe só dentro d
 3. **Nunca se gera dinheiro.** Motorista e embarcador **nunca** recebem ambos na mesma carga.
 4. **A plataforma não paga taxa nem prêmio do próprio caixa.** As taxas de pagamento são repassadas a quem usa o serviço.
 5. **Transparência:** o usuário vê o valor total, as taxas e o que pode ganhar ou perder **antes** de agir.
-6. **Privacidade:** a localização só é coletada durante a carga e só o embarcador daquela carga a vê.
+6. **Privacidade:** a localização só é coletada durante a carga e só o embarcador daquela carga (e a equipe de suporte, quando precisa resolver um problema) a vê.
 
 ---
 
 ## 3. Contas
 
-- Cadastro **só com nome, e-mail e senha**. O nome é o **primeiro nome** do motorista ou o **nome da empresa** do embarcador. O embarcador vê o primeiro nome de quem leva a carga, e nada mais.
+- Cadastro **só com nome, e-mail e senha**. O nome é o **primeiro nome** do motorista ou o **nome da empresa** do embarcador. O embarcador vê só o primeiro nome do motorista (nas cargas vinculada ou em rastreio), nunca nome completo, CPF ou telefone.
 - O nome pode ser trocado em Minha conta ([0056](../decisions/0056-editable-name.md)).
 - Senha com **pelo menos 10 caracteres** ao criar conta ou trocar a senha ([0055](../decisions/0055-password-minimum-ten.md)).
 - Uma conta tem **um papel** (embarcador **ou** motorista). Quem quiser os dois usa dois e-mails.
@@ -69,6 +69,7 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - Pagamento por **Pix** (QR code ou "copia e cola"), válido por **30 minutos**. Se não pagar, a carga expira sem nenhuma cobrança.
 - Pode pagar com **crédito** que já tenha. Se o crédito não cobrir tudo, completa com Pix; a taxa incide **só sobre a parte paga em Pix**.
 - Pagamento que chega **depois** de o Pix expirar, ou pagamento em duplicidade: **o suporte resolve caso a caso**. Não vira crédito sozinho, e a tela não promete isso.
+- Pix devolvido pelo banco (MED ou estorno acima do pago): a tela da carga paga mostra "Pix devolvido" e manda falar com o suporte, sem prometer crédito nem oferecer cancelamento; o destino da carga é decisão do dono `[A CONFIRMAR]`.
 
 ### 4.3 Crédito do embarcador
 
@@ -171,6 +172,7 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - Só rastreia **entre o início do rastreio e o fim da carga**.
 - O motorista dá **consentimento claro** antes: o que se coleta, quando, quem vê e por quanto tempo.
 - O embarcador vê a localização **só daquela carga** e **só durante o rastreio**.
+- A equipe de suporte pode ver os dados de uma carga, inclusive os pontos de rastreio, quando precisa resolver um problema, com o acesso registrado.
 - Pontos brutos são **apagados após 90 dias** (fica um resumo da rota).
 
 ### 6.4 Quando termina: o canhoto
@@ -181,7 +183,7 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - Funciona **offline**: a foto fica salva e é enviada quando houver sinal. O **horário da foto** é o fim oficial da carga.
 - Antes de finalizar, o app envia **todos os pontos pendentes**.
 - **Embarcador pode "Encerrar carga"** como confirmação de recebimento (por exemplo, endereço impreciso ou motorista sem canhoto). Só vale **durante o rastreio**. O motorista recebe o prêmio, e o resultado sai **na hora**.
-- **Sem canhoto e sem confirmação do embarcador até o prazo máximo** (padrão: **96 h** de rastreio): entrega não comprovada; o motorista recebe R$ 0 e a plataforma fica com os R$ 15.
+- **Sem canhoto e sem confirmação do embarcador até o prazo máximo** (padrão: **96 h** de rastreio): entrega não comprovada; o motorista recebe R$ 0 e a plataforma fica com os R$ 15. Passado o prazo, o celular para de coletar posição (o que já estava na fila ainda é enviado, inclusive um canhoto tirado antes) e o embarcador não pode mais "Encerrar carga". O resultado só é decidido em até **96 h** depois do fim do rastreio (padrão), para um canhoto tirado dentro do prazo e enviado com atraso ainda valer; até essa decisão a carga continua em rastreio.
 
 ---
 

@@ -116,6 +116,7 @@ export class LoadsService {
         code: loadCodes.code,
         receiptTakenAt: deliveryReceipts.takenAt,
         driverName: users.name,
+        driverDeletedAt: users.deletedAt,
         now: sql<number>`(extract(epoch from now()) * 1000)::float8`,
       })
       .from(loads)
@@ -162,7 +163,7 @@ export class LoadsService {
     );
     const holesByLoad = await readLiveCoverageHoles(this.database.db, coverageWindows);
     const result: Load[] = [];
-    for (const { load, charge, code, receiptTakenAt, driverName, now } of rows) {
+    for (const { load, charge, code, receiptTakenAt, driverName, driverDeletedAt, now } of rows) {
       const live = this.liveOf(
         load,
         now,
@@ -210,7 +211,7 @@ export class LoadsService {
                 returned: returnedByLoad.get(load.id) === true,
               },
         driverFirstName:
-          load.status === "linked" || load.status === "tracking"
+          (load.status === "linked" || load.status === "tracking") && driverDeletedAt === null
             ? driverFirstName(driverName)
             : null,
         timeline: loadTimeline({

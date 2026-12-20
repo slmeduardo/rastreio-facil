@@ -17,7 +17,11 @@ por `requestId`; no máximo 3 cargas aguardando pagamento `[A CONFIRMAR]`; prove
 das horas da carga e dos códigos emitidos, numa consulta só para a lista inteira), `live` nas cargas em rastreio
 e, na encerrada, `coveragePercent` (a cobertura gravada no fechamento). O motorista também vê o nome. A saída
 de um motorista (liberado ou desistente) entra na linha do tempo na hora de `load_codes.revoked_at`; códigos antigos,
-sem essa hora, usam a criação do código seguinte.
+sem essa hora, usam a criação do código seguinte. Na parte 24: `trackingEndsAt` e `resultBy` só em `tracking`
+(`trackingStartedAt + TRACKING_MAX_HOURS` e mais `UNPROVEN_SYNC_HOURS`), `pix.returned` (mesma regra de
+`wasReturned`, em lote por `PixRecordsService.returnedByLoad` na lista, sem N+1), `driverFirstName` (primeira palavra
+de `users.name`, só em `linked` e `tracking`, `null` nos outros estados e sem nome se a conta do motorista foi
+excluída; ADR 0029) e `DriverLoad.trackingEndsAt` (`null` em `linked`, ISO em `tracking`).
 
 ## Busca de endereço
 
@@ -66,16 +70,28 @@ fora disso), até os 5000 pontos mais novos. **Coordenada nunca vai para log nem
 
 **Números ao vivo** (parte 04, `live-numbers.ts`): o rastreio e a lista trazem `remainingKm` (linha reta do último
 ponto à entrega, uma casa), `coveragePercent` (a mesma conta do fechamento), `lastSignalAt`, `quietSince` (sem ponto
-há `RULES.SIGNAL_QUIET_MINUTES`) e `stoppedSince`. Contam só os pontos na janela que o envio aceita (do início do
-rastreio ao relógio do banco, com os 5 min de folga), e a lista lê os pontos de todas as cargas em rastreio numa
-consulta só (`readNewestTrackingPoints`). Sem previsão de chegada: só distância em linha reta.
+há `RULES.SIGNAL_QUIET_MINUTES`) e `stoppedSince`. `remainingKm`, `lastSignalAt`, `quietSince` e `stoppedSince` contam
+só os pontos na janela que o envio aceita (do início do rastreio ao relógio do banco, com os 5 min de folga), e a
+lista lê os pontos de todas as cargas em rastreio numa consulta só (`readNewestTrackingPoints`, os 5000 mais novos).
+Sem previsão de chegada: só distância em linha reta.
+
+**Cobertura ao vivo com todos os pontos** (parte 24, AC-24.1, `live-coverage.ts`): `live.coveragePercent` na lista,
+no detalhe e no rastreio do embarcador usa **todos** os pontos da carga em `[trackingStartedAt, now]`, sem a folga de
+5 min do relógio. `readLiveCoverageHoles` faz uma consulta só, com `lag()` sobre `recorded_at` por carga, devolvendo o
+primeiro e o último horário e os pares consecutivos separados por mais de `MOVING_GAP_ALLOWED_MS`, com as duas
+posições; a janela é `MATERIALIZED` (o filtro `loads.status = 'tracking'` fica fora do índice) e o intervalo por carga
+usa o índice primário `(load_id, recorded_at)`. `liveCoveragePercent` reproduz `coveragePercent`: parado (< 300 m)
+conta inteiro, em movimento só falta o que passa de 30 min, antes do primeiro ponto é movimento, o fim de `live` não
+tem posição e sem pontos falta o período menos 30 min. Os 5000 pontos de `readNewestTrackingPoints` continuam
+limitando só o mapa e as demais contas.
 
 ## Canhoto e encerramento
 
 **Canhoto e encerramento** (0028/0029): `POST /driver/loads/:id/receipt` (só o motorista da carga;
 JPEG de até 5 MiB em base64; até 2 km do destino) e `POST /loads/:id/close` (embarcador dono, só em
 `tracking`). A cobertura é a função pura `loads/coverage.ts`; o desfecho é decidido sob a trava da
-linha e o banco o torna final (`drizzle/0020`). Pontos posteriores ao fim são apagados. A foto fica
+linha e o banco o torna final (`drizzle/0020`). Depois de `trackingEndsAt` o encerramento pelo embarcador responde
+`409 load_not_closable` (e a web esconde "Encerrar carga"). Pontos posteriores ao fim são apagados. A foto fica
 atrás da porta `ReceiptStorage`, sem URL nem rota de leitura: `RECEIPT_STORAGE=local` (pasta
 `RECEIPT_STORAGE_DIR`) só vale em máquina local e é recusado em produção; `RECEIPT_STORAGE=s3`
 (parte 15) guarda num balde privado compatível com S3 via `aws4fetch` (SigV4 sobre `fetch`), no

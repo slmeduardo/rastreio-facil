@@ -197,6 +197,14 @@ export function TripScreenView({
             ) : undefined
           }
         >
+          {load.name === null ? null : (
+            <View style={{ gap: spacing.xxs }}>
+              <Text style={[type.footnote, { color: colors.secondaryLabel }]}>Nome da carga</Text>
+              <Text accessibilityRole="header" style={[type.headline, { color: colors.label }]}>
+                {load.name}
+              </Text>
+            </View>
+          )}
           {offline ? <Notice message={OFFLINE_TRIP_TEXT} /> : null}
           {ended && load.trackingEndsAt !== null ? (
             <Notice message={trackingEndedMessage(load.trackingEndsAt)} />

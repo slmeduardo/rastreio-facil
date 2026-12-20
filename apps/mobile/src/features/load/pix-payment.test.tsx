@@ -57,8 +57,10 @@ describe("AC-04.6 — Pix com QR", () => {
     expect(screen.queryByText("29:41")).toBeNull();
 
     await pass(29 * 60_000 + 40_000);
-    expect(screen.getByText(/Pix vencido/)).toBeOnTheScreen();
-    expect(screen.getByText(/Nada foi cobrado\. Crie outra carga\.?/)).toBeOnTheScreen();
+    expect(
+      screen.getByText("Prazo do Pix acabou. Se você pagou agora, aguarde a confirmação."),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/Nada foi cobrado/)).toBeNull();
     expect(screen.queryByLabelText("QR Code do Pix")).toBeNull();
     expect(screen.queryByText("000201-fake-code")).toBeNull();
     expect(screen.queryByRole("button", { name: /Copiar/ })).toBeNull();
@@ -89,5 +91,25 @@ describe("AC-04.6 — formatCountdown", () => {
     expect(formatCountdown(61_000)).toBe("01:01");
     expect(formatCountdown(0)).toBe("00:00");
     expect(formatCountdown(-1_000)).toBe("00:00");
+  });
+});
+
+describe("AC-24.8 — Pix vencido sem a API", () => {
+  it("AC-24.8 pending com o relógio zerado mostra Prazo do Pix acabou até a API dizer expired", async () => {
+    const view = await render(<PixPayment pix={makePix()} />);
+    await pass(0);
+    await pass(EXPIRES_IN);
+
+    expect(
+      screen.getByText("Prazo do Pix acabou. Se você pagou agora, aguarde a confirmação."),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/Nada foi cobrado/)).toBeNull();
+    expect(screen.queryByText(/Pix vencido/)).toBeNull();
+
+    await view.rerender(<PixPayment pix={makePix({ status: "expired" })} />);
+    await pass(0);
+
+    expect(screen.getByText("Pix vencido. Nada foi cobrado. Crie outra carga.")).toBeOnTheScreen();
+    expect(screen.queryByText(/Prazo do Pix acabou/)).toBeNull();
   });
 });

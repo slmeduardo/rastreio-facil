@@ -42,9 +42,9 @@ export const BAD_CODE_FORMAT = `O código tem ${RULES.CODE_LENGTH} letras e núm
 
 const OFFLINE_RETRY_MS = 30_000;
 
-/** While tracked: notices the end of the load and sends what is queued. */
-const pollWhileTracking = ({ load }: DriverActiveLoad) =>
-  load?.status === "tracking" ? 60_000 : null;
+/** While linked or tracked: sees corrections, release and the start or end of tracking. */
+const pollWhileActive = ({ load }: DriverActiveLoad) =>
+  load?.status === "linked" || load?.status === "tracking" ? 60_000 : null;
 
 type CodeAction = Submit<DriverLoadPreview | DriverActiveLoad>;
 
@@ -52,7 +52,7 @@ type CodeAction = Submit<DriverLoadPreview | DriverActiveLoad>;
 export function DriverHome() {
   const { state } = useAuth();
   const userId = state.status === "signedIn" ? state.user.id : null;
-  const { data, error, reload, replace } = useApiQuery(loadApi.getDriverLoad, pollWhileTracking);
+  const { data, error, reload, replace } = useApiQuery(loadApi.getDriverLoad, pollWhileActive);
   const wallet = useApiQuery(walletApi.getWallet);
   const [code, setCode] = useState("");
   const [preview, setPreview] = useState<DriverLoadPreview | null>(null);

@@ -455,7 +455,9 @@ conta."; senão `null`.
 
 **Cadastro** (`src/features/auth/signup-screen.tsx`): tipo de conta em cartões de rádio
 (`role-choice.tsx`, nenhum marcado, ordem fixa), e-mail, senha e aceite dos termos com a versão
-(`features/legal/terms-version.ts`) e o link "Ler os termos". Valida com o `signupRequestSchema`;
+(`features/legal/terms-version.ts`) e o link "Ler os termos". O texto de ajuda do nome segue o papel: motorista "O
+embarcador da carga vê só seu primeiro nome."; embarcador "Aparece no topo do site." (parte 24; o motorista não vê
+nada do embarcador, regra 5.3). Valida com o `signupRequestSchema`;
 o primeiro erro na ordem da tela recebe o foco (e-mail/senha) ou é anunciado (papel/termos; no web,
 foco no primeiro cartão ou na caixa). `409 email_taken` mostra "Ir para o login"
 (`<Link dismissTo>`) e "Esqueci a senha" (0016); editar o e-mail tira o alerta e os dois links.
@@ -489,7 +491,8 @@ conta, `sessionExpiry` padrão), mostra um `FormAlert` (interrupção, senão o 
 
 **Alterar nome** (parte 03, AC-03.3; ADR 0056; `features/account/edit-name-screen.tsx`, rota
 `/edit-name` por cima das abas, voltar leva a Conta): o mesmo `nameSchema` do cadastro, com rótulo
-e ajuda por papel ("Seu primeiro nome" no motorista, "Nome da empresa" no embarcador), `PATCH
+e ajuda por papel ("Seu primeiro nome" no motorista, "Nome da empresa" no embarcador; ajuda da parte 24:
+"O embarcador da carga vê só seu primeiro nome." e "Aparece no topo do site."), `PATCH
 /auth/me` no escopo da conta e, no `200`, `replaceUser` e `router.dismissTo("/account")`. Se o
 escopo abortou depois do envio: mesma conta (token novo de outra aba) mostra o texto neutro
 `SIGNED_IN_ACTION_FAILED`; outra conta sai calada (`AccountStack` remonta). O nome fica só no estado
@@ -531,6 +534,17 @@ WhatsApp e copiar, a linha do tempo, o mapa (`load-map.tsx`: rastreio ao vivo ou
 (`load-actions.tsx`); depois de uma ação aceita, nenhuma ação aparece até a carga voltar mudada. Créditos
 (`/credits`, `features/credits/`) ficam no menu largo e na Conta do celular. No site largo o `PageTitle` acompanha a
 largura da tela (`layout`: formulário 420 px, página 720 px ou largura toda).
+
+**Parte 24 (AC-24.3, AC-24.4, AC-24.5, AC-24.6, AC-24.8).** O totem (`load-totem.ts`) mostra "Motorista: {nome}"
+em `linked` e `tracking` (prop opcional `driver` do `Totem`, linha sob o título e no rótulo acessível; `driverFirstName`
+da API, ADR 0029; todos os subestados de rastreio, inclusive o prazo encerrado), "Pix devolvido" em `paid` com
+`pix.returned` (nota "O pagamento desta carga foi devolvido pelo banco. Fale com o suporte.", sem crédito) e, passado
+`trackingEndsAt`, "Prazo do rastreio encerrado" com a nota até `resultBy` (via `trackingExpired`, em `load-status.ts`).
+`load-actions.tsx` esconde "Cancelar carga" com `pix.returned` e "Encerrar carga" depois de `trackingEndsAt`. O totem
+de `linked` não cita mais distância até a coleta nem o rastreio automático: rodapé "O motorista inicia o rastreio no
+app ao sair para a coleta.". O `PixPayment` mostra "Prazo do Pix acabou. Se você pagou agora, aguarde a confirmação." quando a
+contagem zera e a API ainda não disse `expired`; só com `status: "expired"` mostra "Pix vencido. Nada foi cobrado. Crie
+outra carga.".
 
 ## Mapa do embarcador
 
@@ -587,7 +601,23 @@ a rota.
 envio por minuto em segundo plano; `404 not_found` para e apaga. Sem sessão (`401`) a coleta para e
 a fila fica para a mesma conta; sair, excluir ou trocar de conta para e apaga. Conta excluída em
 outro aparelho: a fila nunca é enviada e sai na próxima entrada de outra conta `[A CONFIRMAR]`.
-Cadência (60 s, 50 m) e aviso de silêncio (10 min) `[A CONFIRMAR]`.
+Cadência (60 s, 50 m) e aviso de silêncio (10 min) `[A CONFIRMAR]`. O consentimento (`tracking-texts.ts`)
+diz que quem vê é o embarcador da carga só enquanto ela está em rastreio e a equipe de suporte quando precisa resolver
+um problema; `CURRENT_TRACKING_CONSENT_VERSION` continua `draft`. Os termos (`terms-content.ts`) dizem que a equipe de
+suporte pode ver os dados de uma carga, inclusive os pontos de rastreio, para resolver um problema (acesso
+`[A CONFIRMAR]`) e que os mapas vêm do OpenStreetMap (site) e do OpenFreeMap (app do motorista).
+
+**Fim do prazo no app** (parte 24, AC-24.2): `trackingWindowEnded` compara o relógio corrigido (parte 21) com
+`DriverLoad.trackingEndsAt`. Vencido o prazo, `syncTracking` para a coleta de localização, dispara `uploadPending` (a
+fila e um canhoto já tirado continuam sendo enviados) e devolve `"expired"` sem apagar nada; `TripScreen` lê o mesmo
+prazo com um único timer que se ajusta quando o relógio do servidor muda e é limpo ao sair, esconde o botão do canhoto,
+esconde o estado "Rastreio desligado" e mostra o `Notice` "O prazo de 96 h do rastreio acabou. Se você tirou a foto do
+canhoto antes, ela ainda é enviada. Sem a foto, a carga termina como entrega não comprovada até {data e hora}." (data
+calculada de `trackingEndsAt + RULES.UNPROVEN_SYNC_HOURS`, formato `shortDate` + `clockTime`, "dd/mm às HH:MM"), mantendo
+"Interromper a viagem". As telas de carga vinculada (`active-load.tsx`) e de viagem (`trip-screen.tsx`) mostram o nome da
+carga quando existe. O Início do motorista reconsulta `GET /driver/load` a cada 60 s enquanto a carga está `linked` ou
+`tracking`, pelo mesmo `useApiQuery` do rastreio e do retrato offline (um único timer; o intervalo de 30 s só existe
+quando `data === null`), então correções de endereço e a liberação aparecem sem reabrir o app (AC-24.7).
 
 **Viagem sem internet** (parte 23, AC-23.1): o `tracking-store` (SQLite nativo; no web é no-op)
 guarda `load_snapshot`, o último `DriverLoad` respondido pela API, preso ao `userId` e apagado pelo
