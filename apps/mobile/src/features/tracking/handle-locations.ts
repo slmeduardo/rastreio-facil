@@ -51,8 +51,11 @@ export async function handleLocations(
   const snapshot = await trackingStore.getLoadSnapshot(scope.userId);
   if (trackingWindowEnded(snapshot)) {
     // Past the 96 h deadline: drop new positions, retry the pending queue and keep the task
-    // alive only while there is something left to send (section 6.4).
-    await uploadPending(session.api, scope).catch(() => {});
+    // alive only while there is something left to send (section 6.4). Same pace as before.
+    if (Date.now() - lastUpload >= UPLOAD_EVERY_MS) {
+      lastUpload = Date.now();
+      await uploadPending(session.api, scope).catch(() => {});
+    }
     if (!(await hasPendingUpload())) {
       await stopLocationUpdates();
     }

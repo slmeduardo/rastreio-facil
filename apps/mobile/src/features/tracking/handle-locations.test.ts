@@ -162,7 +162,7 @@ describe("handleLocations deadline (AC-24.2)", () => {
 
   it("AC-24.2 after the deadline with an empty queue stops updates and enqueues nothing", async () => {
     jest.useFakeTimers();
-    const now = new Date(2026, 11, 19, 12, 0, 0).getTime();
+    const now = new Date(2026, 11, 19, 13, 0, 0).getTime(); // apart from other tests: one upload a minute
     jest.setSystemTime(now);
     recordServerTime(now, now, now);
     mockGetLoadSnapshot.mockResolvedValue(endedLoad(new Date(now - 1_000).toISOString()));
@@ -177,7 +177,7 @@ describe("handleLocations deadline (AC-24.2)", () => {
 
   it("AC-24.2 after the deadline with a queued receipt keeps updates and retries the upload", async () => {
     jest.useFakeTimers();
-    const now = new Date(2026, 11, 19, 12, 0, 0).getTime();
+    const now = new Date(2026, 11, 19, 14, 0, 0).getTime(); // apart from other tests: one upload a minute
     jest.setSystemTime(now);
     recordServerTime(now, now, now);
     mockGetLoadSnapshot.mockResolvedValue(endedLoad(new Date(now - 1_000).toISOString()));
