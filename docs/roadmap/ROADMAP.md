@@ -26,6 +26,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [26 Jornadas completas e a conta dos R$ 15](parts/26-money-journeys.md)                                       | 2026-12-20              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [25 Pix da carga no painel](parts/25-admin-pix.md)                                                            | 2026-12-20              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [24 Regras de negócio que o código não seguia](parts/24-audit-rules-fixes.md)                                 | 2026-12-20              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [23 Viagem sem internet e canhoto que não se perde](parts/23-offline-trip.md)                                 | 2026-12-19              | [CHANGELOG](../../CHANGELOG.md)                                         |
