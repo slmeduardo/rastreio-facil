@@ -385,8 +385,8 @@ async function snapshotOf(loadId: string) {
   return { row, money, receipts, codes, charges, payments };
 }
 
-describe("AC-26.1 — Concluída pelo canhoto", () => {
-  it("AC-26.1 fecha pelo canhoto, libera R$ 7 após 7 dias e deixa R$ 8 na plataforma", async () => {
+describe("AC-26.1 — completed by receipt", () => {
+  it("AC-26.1 closes by receipt, releases R$ 7 after 7 days and leaves R$ 8 to the platform", async () => {
     const shipper = await signupUser("shipper");
     const driver = await signupUser("driver");
     const created = await createLoad(shipper.token);
@@ -468,8 +468,8 @@ describe("AC-26.1 — Concluída pelo canhoto", () => {
   });
 });
 
-describe("AC-26.2 — Concluída pelo embarcador, paga com crédito", () => {
-  it("AC-26.2 encerra pelo embarcador usando crédito de carga cancelada sem devolver o crédito", async () => {
+describe("AC-26.2 — completed by the shipper, paid with credit", () => {
+  it("AC-26.2 shipper closes a load paid with credit from a cancelled load and the credit does not come back", async () => {
     const shipper = await signupUser("shipper");
     const driver = await signupUser("driver");
     const cancelled = await createLoad(shipper.token);
@@ -544,8 +544,8 @@ describe("AC-26.2 — Concluída pelo embarcador, paga com crédito", () => {
   });
 });
 
-describe("AC-26.3 — Embarcador cancela", () => {
-  it("AC-26.3 cancela com e sem motorista vinculado, devolve crédito e libera o motorista", async () => {
+describe("AC-26.3 — shipper cancels", () => {
+  it("AC-26.3 cancels with and without a linked driver, gives credit and frees the driver", async () => {
     const shipperEmpty = await signupUser("shipper");
     const shipperLinked = await signupUser("shipper");
     const driver = await signupUser("driver");
@@ -633,8 +633,8 @@ describe("AC-26.3 — Embarcador cancela", () => {
   });
 });
 
-describe("AC-26.4 — Código expirou sem uso", () => {
-  it("AC-26.4 expira o código em 30 dias e credita os R$ 15 uma vez só", async () => {
+describe("AC-26.4 — code expired unused", () => {
+  it("AC-26.4 expires the code after 30 days and credits R$ 15 only once", async () => {
     const shipper = await signupUser("shipper");
     const driver = await signupUser("driver");
     const created = await createLoad(shipper.token);
@@ -680,8 +680,8 @@ describe("AC-26.4 — Código expirou sem uso", () => {
   });
 });
 
-describe("AC-26.5 — Motorista liberado e outro conclui", () => {
-  it("AC-26.5 libera o primeiro motorista e só o segundo recebe o prêmio", async () => {
+describe("AC-26.5 — driver released, another completes", () => {
+  it("AC-26.5 releases the first driver and only the second gets the reward", async () => {
     const shipper = await signupUser("shipper");
     const first = await signupUser("driver");
     const second = await signupUser("driver");
@@ -769,8 +769,8 @@ describe("AC-26.5 — Motorista liberado e outro conclui", () => {
   });
 });
 
-describe("AC-26.6 — Entrega não comprovada", () => {
-  it("AC-26.6 fecha sem canhoto nem confirmação como não comprovada e recusa canhoto tardio", async () => {
+describe("AC-26.6 — unproven delivery", () => {
+  it("AC-26.6 closes without receipt or confirmation as unproven and ignores a late receipt", async () => {
     const shipper = await signupUser("shipper");
     const driver = await signupUser("driver");
     const created = await createLoad(shipper.token);
@@ -819,8 +819,8 @@ describe("AC-26.6 — Entrega não comprovada", () => {
   });
 });
 
-describe("AC-26.7 — Motorista interrompe", () => {
-  it("AC-26.7 interrompe a viagem, deixa R$ 15 na plataforma e libera o motorista", async () => {
+describe("AC-26.7 — driver interrupts", () => {
+  it("AC-26.7 interrupts the trip, leaves R$ 15 to the platform and frees the driver", async () => {
     const shipper = await signupUser("shipper");
     const driver = await signupUser("driver");
     const created = await createLoad(shipper.token);
@@ -881,8 +881,8 @@ describe("AC-26.7 — Motorista interrompe", () => {
   });
 });
 
-describe("AC-26.8 — Pix vencido e Pix atrasado", () => {
-  it("AC-26.8 não gera dinheiro para Pix vencido nem atrasado e marca o atrasado como late", async () => {
+describe("AC-26.8 — expired and late Pix", () => {
+  it("AC-26.8 creates no money for an expired or late Pix and marks the late one as late", async () => {
     const shipper = await signupUser("shipper");
     const expiredLoad = await createLoad(shipper.token);
     const expiredCharge = await issuedCharge(expiredLoad.id);
