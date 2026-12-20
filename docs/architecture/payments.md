@@ -5,6 +5,10 @@ Regras: seções 4, 8 e 11 de [business-rules.md](../product/business-rules.md).
 simulado ([ADR 0019](../decisions/0019-simulated-providers-behind-ports.md)). O desenho original está em
 [0019](../archive/plans/0019-payments-foundation.md).
 
+**Jornadas:** as jornadas de ponta a ponta de cada resultado da seção 8 (Pix, código, vínculo, rastreio,
+fechamento, carteira, crédito e saque) vivem em `apps/api/src/journeys/money-journeys.int-spec.ts` e rodam no
+`pnpm test:db`.
+
 ## Direção dos módulos
 
 **Direção dos módulos:** `loads → payments`, nunca o contrário. `payments/` é dono de `pix_charges`

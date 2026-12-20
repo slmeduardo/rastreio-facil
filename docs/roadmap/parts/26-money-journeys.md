@@ -121,4 +121,26 @@ Cada etapa termina com `pnpm check` verde e um commit.
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+- **Sem rotina de liberação do prêmio:** o gatilho de `driver_wallet_entries` grava `available_at` = +168 h
+  (migração 0027) e a carteira considera disponível o que tem `available_at <= now()`; não há tarefa periódica
+  para isso. O teste avança `available_at` no banco de teste (e `pix_key_changed_at`, do bloqueio de 24 h após
+  trocar a chave), como `wallet.int-spec.ts`.
+- **Crédito parcial (AC-26.2):** pela regra 4.3 o crédito nasce só em blocos de R$ 15 e a carga custa R$ 15,
+  então a API só oferece crédito cobrindo a carga inteira; não há caminho HTTP que gere saldo menor que R$ 15.
+  A jornada cobre o pagamento com o crédito integral da carga cancelada anterior (`creditAppliedCents = 1500`,
+  sem Pix) e a pergunta fica para o dono: se crédito parcial puder existir, será preciso um caminho HTTP que o
+  produza antes de testá-lo.
+- **Conta do dinheiro:** `moneyOf` lê os lançamentos da carteira do motorista e só considera crédito gerado pela
+  carga os de `cancelled`/`code_expired` (`applied_to_load` é pagamento, não resultado). A parte da plataforma
+  vem do desfecho da carga (`platformShareCents` em `completed`, `priceCents` em `unproven_delivery`, zero nos
+  outros), já que não há livro da plataforma.
+- **Canhoto depois do resultado (AC-26.6):** depois de encerrada como entrega não comprovada,
+  `POST /driver/loads/:id/receipt` responde `200` com o resultado atual sem guardar a foto (comportamento
+  descrito em `loads.md`); o teste prova a recusa conferindo que nenhum canhoto foi gravado e que o resultado e
+  o dinheiro não mudaram. Não é divergência de código.
+- **Sem resultado na seção 8 (AC-26.8):** Pix vencido sem pagamento e pagamento atrasado não aplicado deixam a
+  carga em `payment_expired` (sem `outcome`), então `moneyOf` devolve motorista, embarcador e plataforma zero; a
+  soma R$ 15 só é conferida nas cargas encerradas com resultado da seção 8. O pagamento atrasado fica em
+  `pix_payments` com `disposition = late`, sem virar crédito.
+- **AC-26.3 com dois embarcadores:** a carga com motorista vinculado usa outro embarcador porque o crédito de
+  R$ 15 ganho na primeira cancelaria o Pix da segunda.

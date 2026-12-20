@@ -26,6 +26,7 @@ import {
   shipperCreditEntries,
   withdrawals,
 } from "../db/schema.js";
+import { LoadClosingService } from "../loads/load-closing.service.js";
 import { LoadPaymentsService } from "../loads/load-payments.service.js";
 import type { PixWebhookRequest } from "../payments/pix-provider.js";
 import {
@@ -233,6 +234,30 @@ async function advanceRewardHold(driverId: string): Promise<void> {
     await tx.execute(
       sql`update driver_payout_profiles set pix_key_changed_at = now() - interval '25 hours' where driver_id = ${driverId}`,
     );
+  });
+}
+
+/** Test database only: moves the start of tracking back `hours` without the immutability triggers. */
+async function backdateTrackingStart(loadId: string, hours: number): Promise<void> {
+  await testApp.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(
+      sql`update loads set tracking_started_at = now() - make_interval(hours => ${hours}) where id = ${loadId}`,
+    );
+  });
+}
+
+/** Test database only: moves a charge's deadline back past its grace period. */
+async function moveChargeDeadline(chargeId: string, minutesAgo: number): Promise<void> {
+  await testApp.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx
+      .update(pixCharges)
+      .set({
+        createdAt: sql`now() - make_interval(mins => ${minutesAgo + 60})`,
+        expiresAt: sql`now() - make_interval(mins => ${minutesAgo})`,
+      })
+      .where(eq(pixCharges.id, chargeId));
   });
 }
 
@@ -741,5 +766,181 @@ describe("AC-26.5 — Motorista liberado e outro conclui", () => {
     );
     expect((await call(shipper.token, "POST", `/loads/${created.id}/close`)).statusCode).toBe(200);
     expect(await snapshotOf(created.id)).toEqual(before);
+  });
+});
+
+describe("AC-26.6 — Entrega não comprovada", () => {
+  it("AC-26.6 fecha sem canhoto nem confirmação como não comprovada e recusa canhoto tardio", async () => {
+    const shipper = await signupUser("shipper");
+    const driver = await signupUser("driver");
+    const created = await createLoad(shipper.token);
+    await payByPixWebhook(created.id);
+    const code = await readCode(shipper.token, created.id);
+    await linkDriver(driver.token, code);
+    await startTracking(driver.token, created.id);
+
+    await backdateTrackingStart(
+      created.id,
+      RULES.TRACKING_MAX_HOURS + RULES.UNPROVEN_SYNC_HOURS + 1,
+    );
+    await testApp.app.get(LoadClosingService).closeUnproven();
+
+    const load = await loadOf(shipper.token, created.id);
+    expect(load).toMatchObject({ status: "closed", outcome: "unproven_delivery" });
+    expect(load.closedBy).toBeUndefined();
+    await expectSection8(created.id, {
+      outcome: "unproven_delivery",
+      driverCents: 0,
+      shipperCents: 0,
+      platformCents: RULES.LOAD_PRICE_CENTS,
+    });
+
+    const before = await snapshotOf(created.id);
+    const lateReceipt = await deliverReceipt(driver.token, created.id);
+    expect(lateReceipt.statusCode).toBe(200);
+    expect(lateReceipt.json<DriverActiveLoad>().lastResult).toMatchObject({
+      loadId: created.id,
+      outcome: "unproven_delivery",
+      rewardCents: 0,
+    });
+    expect(await snapshotOf(created.id)).toEqual(before);
+    expectApiError(
+      await call(shipper.token, "GET", `/loads/${created.id}/receipt`),
+      404,
+      "not_found",
+    );
+    expectApiError(
+      await call(shipper.token, "POST", `/loads/${created.id}/close`),
+      409,
+      "load_not_closable",
+    );
+    await testApp.app.get(LoadClosingService).closeUnproven();
+    expect(await snapshotOf(created.id)).toEqual(before);
+  });
+});
+
+describe("AC-26.7 — Motorista interrompe", () => {
+  it("AC-26.7 interrompe a viagem, deixa R$ 15 na plataforma e libera o motorista", async () => {
+    const shipper = await signupUser("shipper");
+    const driver = await signupUser("driver");
+    const created = await createLoad(shipper.token);
+    await payByPixWebhook(created.id);
+    const code = await readCode(shipper.token, created.id);
+    await linkDriver(driver.token, code);
+    await startTracking(driver.token, created.id);
+    await sendDropoffPoint(driver.token, created.id);
+
+    const interrupted = await call(driver.token, "POST", `/driver/loads/${created.id}/interrupt`);
+    expect(interrupted.statusCode).toBe(200);
+    const body = interrupted.json<DriverActiveLoad>();
+    expect(body.load).toBeNull();
+    expect(body.lastResult).toMatchObject({
+      loadId: created.id,
+      outcome: "interrupted",
+      rewardCents: 0,
+    });
+    expect(await loadOf(shipper.token, created.id)).toMatchObject({
+      status: "closed",
+      outcome: "unproven_delivery",
+    });
+    await expectSection8(created.id, {
+      outcome: "unproven_delivery",
+      driverCents: 0,
+      shipperCents: 0,
+      platformCents: RULES.LOAD_PRICE_CENTS,
+    });
+
+    const before = await snapshotOf(created.id);
+    const again = await call(driver.token, "POST", `/driver/loads/${created.id}/interrupt`);
+    expect(again.statusCode).toBe(200);
+    expect(again.json<DriverActiveLoad>()).toEqual(body);
+    expect(await snapshotOf(created.id)).toEqual(before);
+    expectApiError(
+      await call(shipper.token, "POST", `/loads/${created.id}/close`),
+      409,
+      "load_not_closable",
+    );
+    expect(await snapshotOf(created.id)).toEqual(before);
+
+    const free = await call(driver.token, "GET", "/driver/load");
+    expect(free.statusCode).toBe(200);
+    expect(free.json<DriverActiveLoad>()).toMatchObject({
+      load: null,
+      lastResult: { loadId: created.id, outcome: "interrupted", rewardCents: 0 },
+    });
+
+    const next = await createLoad(shipper.token);
+    await payByPixWebhook(next.id);
+    const nextCode = await readCode(shipper.token, next.id);
+    const nextLinked = await linkDriver(driver.token, nextCode);
+    expect(nextLinked.load?.id).toBe(next.id);
+    expect(
+      (await call(driver.token, "GET", "/driver/load")).json<DriverActiveLoad>().load?.id,
+    ).toBe(next.id);
+    expect(await snapshotOf(created.id)).toEqual(before);
+  });
+});
+
+describe("AC-26.8 — Pix vencido e Pix atrasado", () => {
+  it("AC-26.8 não gera dinheiro para Pix vencido nem atrasado e marca o atrasado como late", async () => {
+    const shipper = await signupUser("shipper");
+    const expiredLoad = await createLoad(shipper.token);
+    const expiredCharge = await issuedCharge(expiredLoad.id);
+    const lateLoad = await createLoad(shipper.token);
+    const lateCharge = await issuedCharge(lateLoad.id);
+
+    await moveChargeDeadline(expiredCharge.id, 30);
+    await moveChargeDeadline(lateCharge.id, 30);
+    const payments = testApp.app.get(LoadPaymentsService);
+    await payments.expireUnpaid();
+
+    for (const id of [expiredLoad.id, lateLoad.id]) {
+      expect(await loadOf(shipper.token, id)).toMatchObject({ status: "payment_expired" });
+      await expectSection8(id, {
+        outcome: null,
+        driverCents: 0,
+        shipperCents: 0,
+        platformCents: 0,
+      });
+    }
+    const expiredBefore = await snapshotOf(expiredLoad.id);
+    const lateBefore = await snapshotOf(lateLoad.id);
+    expect(expiredBefore.charges).toMatchObject([{ id: expiredCharge.id, status: "expired" }]);
+    expect(lateBefore.charges).toMatchObject([{ id: lateCharge.id, status: "expired" }]);
+    expect(expiredBefore.payments).toEqual([]);
+    expect(lateBefore.payments).toEqual([]);
+
+    const lateNotice = fakePix().pay(lateCharge.providerChargeId);
+    if (!lateNotice) throw new Error("fake Pix provider lost the charge");
+    expect((await deliverPixNotice(lateNotice)).statusCode).toBe(204);
+
+    expect(await loadOf(shipper.token, lateLoad.id)).toMatchObject({ status: "payment_expired" });
+    await expectSection8(lateLoad.id, {
+      outcome: null,
+      driverCents: 0,
+      shipperCents: 0,
+      platformCents: 0,
+    });
+    const lateAfter = await snapshotOf(lateLoad.id);
+    expect(lateAfter.payments).toMatchObject([
+      {
+        chargeId: lateCharge.id,
+        disposition: "late",
+        amountCents: lateCharge.totalCents,
+      },
+    ]);
+    expect(lateAfter.charges).toMatchObject([{ id: lateCharge.id, status: "expired" }]);
+
+    const credits = await call(shipper.token, "GET", "/credits");
+    expect(credits.statusCode).toBe(200);
+    expect(credits.json<{ balanceCents: number }>().balanceCents).toBe(0);
+
+    const lateMoneyBefore = await snapshotOf(lateLoad.id);
+    await payments.expireUnpaid();
+    expect(await snapshotOf(expiredLoad.id)).toEqual(expiredBefore);
+    expect(await snapshotOf(lateLoad.id)).toEqual(lateMoneyBefore);
+    expect((await deliverPixNotice(lateNotice)).statusCode).toBe(204);
+    expect(await snapshotOf(lateLoad.id)).toEqual(lateMoneyBefore);
+    expect(await snapshotOf(expiredLoad.id)).toEqual(expiredBefore);
   });
 });
