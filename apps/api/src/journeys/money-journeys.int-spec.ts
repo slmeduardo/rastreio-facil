@@ -26,6 +26,7 @@ import {
   shipperCreditEntries,
   withdrawals,
 } from "../db/schema.js";
+import { LoadPaymentsService } from "../loads/load-payments.service.js";
 import type { PixWebhookRequest } from "../payments/pix-provider.js";
 import {
   expectApiError,
@@ -231,6 +232,16 @@ async function advanceRewardHold(driverId: string): Promise<void> {
     );
     await tx.execute(
       sql`update driver_payout_profiles set pix_key_changed_at = now() - interval '25 hours' where driver_id = ${driverId}`,
+    );
+  });
+}
+
+/** Test database only: the 30-day code deadline moves into the past. */
+async function expireLoadCode(loadId: string): Promise<void> {
+  await testApp.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(
+      sql`update load_codes set expires_at = now() - interval '1 minute' where load_id = ${loadId}`,
     );
   });
 }
@@ -504,6 +515,231 @@ describe("AC-26.2 — Concluída pelo embarcador, paga com crédito", () => {
       409,
       "load_not_cancellable",
     );
+    expect(await snapshotOf(created.id)).toEqual(before);
+  });
+});
+
+describe("AC-26.3 — Embarcador cancela", () => {
+  it("AC-26.3 cancela com e sem motorista vinculado, devolve crédito e libera o motorista", async () => {
+    const shipperEmpty = await signupUser("shipper");
+    const shipperLinked = await signupUser("shipper");
+    const driver = await signupUser("driver");
+
+    const withoutDriver = await createLoad(shipperEmpty.token);
+    await payByPixWebhook(withoutDriver.id);
+    expect(await loadOf(shipperEmpty.token, withoutDriver.id)).toMatchObject({ status: "paid" });
+    const cancelledEmpty = await call(
+      shipperEmpty.token,
+      "POST",
+      `/loads/${withoutDriver.id}/cancel`,
+    );
+    expect(cancelledEmpty.statusCode).toBe(200);
+    expect(cancelledEmpty.json<Load>()).toMatchObject({ status: "closed", outcome: "cancelled" });
+    await expectSection8(withoutDriver.id, {
+      outcome: "cancelled",
+      driverCents: 0,
+      shipperCents: RULES.LOAD_PRICE_CENTS,
+      platformCents: 0,
+    });
+    const beforeEmpty = await snapshotOf(withoutDriver.id);
+    expect(
+      (await call(shipperEmpty.token, "POST", `/loads/${withoutDriver.id}/cancel`)).statusCode,
+    ).toBe(200);
+    expect(await snapshotOf(withoutDriver.id)).toEqual(beforeEmpty);
+
+    const linkedLoad = await createLoad(shipperLinked.token);
+    await payByPixWebhook(linkedLoad.id);
+    const code = await readCode(shipperLinked.token, linkedLoad.id);
+    await linkDriver(driver.token, code);
+    const active = await call(driver.token, "GET", "/driver/load");
+    expect(active.statusCode).toBe(200);
+    expect(active.json<DriverActiveLoad>().load?.id).toBe(linkedLoad.id);
+
+    const cancelledLinked = await call(
+      shipperLinked.token,
+      "POST",
+      `/loads/${linkedLoad.id}/cancel`,
+    );
+    expect(cancelledLinked.statusCode).toBe(200);
+    expect(cancelledLinked.json<Load>()).toMatchObject({ status: "closed", outcome: "cancelled" });
+    await expectSection8(linkedLoad.id, {
+      outcome: "cancelled",
+      driverCents: 0,
+      shipperCents: RULES.LOAD_PRICE_CENTS,
+      platformCents: 0,
+    });
+
+    const afterCancel = await call(driver.token, "GET", "/driver/load");
+    expect(afterCancel.statusCode).toBe(200);
+    const driverState = afterCancel.json<DriverActiveLoad>();
+    expect(driverState.load).toBeNull();
+    expect(driverState.lastResult).toMatchObject({
+      loadId: linkedLoad.id,
+      outcome: "cancelled",
+      rewardCents: 0,
+    });
+    expectApiError(
+      await call(driver.token, "POST", `/driver/loads/${linkedLoad.id}/tracking`, {
+        consentVersion: CURRENT_TRACKING_CONSENT_VERSION,
+      }),
+      404,
+      "not_found",
+    );
+    for (const token of [shipperEmpty.token, shipperLinked.token]) {
+      const credits = await call(token, "GET", "/credits");
+      expect(credits.statusCode).toBe(200);
+      const creditBody = credits.json<{ balanceCents: number; entries: { kind: string }[] }>();
+      expect(creditBody.balanceCents).toBe(RULES.LOAD_PRICE_CENTS);
+      expect(creditBody.entries.map((entry) => entry.kind)).toEqual(["cancelled"]);
+    }
+
+    const before = await snapshotOf(linkedLoad.id);
+    expect(
+      (await call(shipperLinked.token, "POST", `/loads/${linkedLoad.id}/cancel`)).statusCode,
+    ).toBe(200);
+    expect(await snapshotOf(linkedLoad.id)).toEqual(before);
+    expectApiError(
+      await call(driver.token, "POST", "/driver/load/preview", { code }),
+      404,
+      "invalid_code",
+    );
+    await testApp.app.get(LoadPaymentsService).expireUnusedCodes();
+    expect(await snapshotOf(linkedLoad.id)).toEqual(before);
+  });
+});
+
+describe("AC-26.4 — Código expirou sem uso", () => {
+  it("AC-26.4 expira o código em 30 dias e credita os R$ 15 uma vez só", async () => {
+    const shipper = await signupUser("shipper");
+    const driver = await signupUser("driver");
+    const created = await createLoad(shipper.token);
+    await payByPixWebhook(created.id);
+    const code = await readCode(shipper.token, created.id);
+    expect(await loadOf(shipper.token, created.id)).toMatchObject({ status: "paid", code });
+
+    await expireLoadCode(created.id);
+    const payments = testApp.app.get(LoadPaymentsService);
+    await payments.expireUnusedCodes();
+
+    expect(await loadOf(shipper.token, created.id)).toMatchObject({
+      status: "closed",
+      outcome: "code_expired",
+    });
+    await expectSection8(created.id, {
+      outcome: "code_expired",
+      driverCents: 0,
+      shipperCents: RULES.LOAD_PRICE_CENTS,
+      platformCents: 0,
+    });
+    const entries = await testApp.db
+      .select({
+        kind: shipperCreditEntries.kind,
+        amountCents: shipperCreditEntries.amountCents,
+      })
+      .from(shipperCreditEntries)
+      .where(eq(shipperCreditEntries.loadId, created.id));
+    expect(entries).toEqual([{ kind: "code_expired", amountCents: RULES.LOAD_PRICE_CENTS }]);
+    const credits = await call(shipper.token, "GET", "/credits");
+    expect(credits.statusCode).toBe(200);
+    expect(credits.json<{ balanceCents: number }>().balanceCents).toBe(RULES.LOAD_PRICE_CENTS);
+
+    const before = await snapshotOf(created.id);
+    await payments.expireUnusedCodes();
+    expect(await snapshotOf(created.id)).toEqual(before);
+    expectApiError(
+      await call(driver.token, "POST", "/driver/load/preview", { code }),
+      404,
+      "invalid_code",
+    );
+    expect(await snapshotOf(created.id)).toEqual(before);
+  });
+});
+
+describe("AC-26.5 — Motorista liberado e outro conclui", () => {
+  it("AC-26.5 libera o primeiro motorista e só o segundo recebe o prêmio", async () => {
+    const shipper = await signupUser("shipper");
+    const first = await signupUser("driver");
+    const second = await signupUser("driver");
+    const created = await createLoad(shipper.token);
+    await payByPixWebhook(created.id);
+    const oldCode = await readCode(shipper.token, created.id);
+    await linkDriver(first.token, oldCode);
+
+    const releasedRes = await call(shipper.token, "POST", `/loads/${created.id}/release-driver`);
+    expect(releasedRes.statusCode).toBe(200);
+    const released = releasedRes.json<Load>();
+    expect(released).toMatchObject({ status: "paid" });
+    expect(released.code).toBeTruthy();
+    expect(released.code).not.toBe(oldCode);
+    const newCode = released.code ?? "";
+    expect(await loadOf(shipper.token, created.id)).toMatchObject({
+      status: "paid",
+      code: newCode,
+    });
+    const firstState = await call(first.token, "GET", "/driver/load");
+    expect(firstState.statusCode).toBe(200);
+    expect(firstState.json<DriverActiveLoad>()).toMatchObject({
+      load: null,
+      lastResult: { loadId: created.id, outcome: "released", rewardCents: 0 },
+    });
+
+    await linkDriver(second.token, newCode);
+    await startTracking(second.token, created.id);
+    await sendDropoffPoint(second.token, created.id);
+    const receipt = await deliverReceipt(second.token, created.id);
+    expect(receipt.statusCode).toBe(200);
+    expect(receipt.json<DriverActiveLoad>().lastResult).toMatchObject({
+      loadId: created.id,
+      outcome: "completed",
+      closedBy: "receipt",
+      rewardCents: RULES.DRIVER_REWARD_CENTS,
+    });
+
+    const money = await expectSection8(created.id, {
+      outcome: "completed",
+      driverCents: RULES.DRIVER_REWARD_CENTS,
+      shipperCents: 0,
+      platformCents: RULES.PLATFORM_SHARE_CENTS,
+    });
+    expect(money.driverIds).toEqual([second.id]);
+    expect(
+      await testApp.db
+        .select({
+          driverId: driverWalletEntries.driverId,
+          kind: driverWalletEntries.kind,
+          amountCents: driverWalletEntries.amountCents,
+        })
+        .from(driverWalletEntries)
+        .where(eq(driverWalletEntries.loadId, created.id)),
+    ).toEqual([
+      {
+        driverId: second.id,
+        kind: "reward",
+        amountCents: RULES.DRIVER_REWARD_CENTS,
+      },
+    ]);
+    expect(await walletOf(first.token)).toMatchObject({
+      availableCents: 0,
+      pendingCents: 0,
+      history: [],
+    });
+    expect(await walletOf(second.token)).toMatchObject({
+      availableCents: 0,
+      pendingCents: RULES.DRIVER_REWARD_CENTS,
+    });
+
+    const before = await snapshotOf(created.id);
+    expectApiError(
+      await call(first.token, "POST", "/driver/load/preview", { code: oldCode }),
+      404,
+      "invalid_code",
+    );
+    expectApiError(
+      await call(shipper.token, "POST", `/loads/${created.id}/release-driver`),
+      409,
+      "swap_not_allowed",
+    );
+    expect((await call(shipper.token, "POST", `/loads/${created.id}/close`)).statusCode).toBe(200);
     expect(await snapshotOf(created.id)).toEqual(before);
   });
 });
