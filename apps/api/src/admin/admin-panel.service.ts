@@ -44,6 +44,9 @@ import {
   loadAddressEdits,
   loadCodes,
   loads,
+  pixChargeReversals,
+  pixCharges,
+  pixPayments,
   routeSummaries,
   trackingPoints,
   users,
@@ -52,6 +55,7 @@ import {
 import { coveragePercent } from "../loads/coverage.js";
 import { loadTimeline } from "../loads/load-timeline.js";
 import { LoadsService } from "../loads/loads.service.js";
+import { PixRecordsService } from "../payments/pix-records.service.js";
 import { ShipperCreditService } from "../payments/shipper-credit.service.js";
 import { WalletService } from "../wallet/wallet.service.js";
 import { AdminActionsService } from "./admin-actions.service.js";
@@ -88,6 +92,7 @@ export class AdminPanelService {
     private readonly loadsService: LoadsService,
     private readonly wallet: WalletService,
     private readonly shipperCredit: ShipperCreditService,
+    private readonly pixRecords: PixRecordsService,
     private readonly bans: BanService,
     private readonly passwordReset: PasswordResetService,
     private readonly throttle: ThrottleService,
@@ -317,7 +322,7 @@ export class AdminPanelService {
     return result;
   }
 
-  /** One load with timeline, coverage numbers, receipt metadata, edits and flags; logs view_load. */
+  /** One load with timeline, Pix records, coverage numbers, receipt metadata, edits and flags; logs view_load. */
   async loadDetail(adminId: string, ip: string, loadId: string): Promise<AdminLoadDetailResponse> {
     const db = this.database.db;
     const [row] = await db
@@ -330,62 +335,88 @@ export class AdminPanelService {
       .limit(1);
     if (!row) throw notFound();
 
-    const [shipperAccount, driverAccount, codes, editRows, receipt, points, summary, flagRows] =
-      await Promise.all([
-        db
-          .select({ id: users.id, email: users.email })
-          .from(users)
-          .where(eq(users.id, row.shipperId))
-          .then((accounts) => accounts[0]),
-        row.driverId === null
-          ? Promise.resolve(undefined)
-          : db
-              .select({ id: users.id, email: users.email })
-              .from(users)
-              .where(eq(users.id, row.driverId))
-              .then((accounts) => accounts[0]),
-        db
-          .select({
-            createdAt: loadCodes.createdAt,
-            usedAt: loadCodes.usedAt,
-            revokedAt: loadCodes.revokedAt,
-          })
-          .from(loadCodes)
-          .where(eq(loadCodes.loadId, loadId))
-          .orderBy(asc(loadCodes.createdAt), asc(loadCodes.id)),
-        db
-          .select()
-          .from(loadAddressEdits)
-          .where(eq(loadAddressEdits.loadId, loadId))
-          .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id)),
-        db
-          .select()
-          .from(deliveryReceipts)
-          .where(eq(deliveryReceipts.loadId, loadId))
-          .then((rows) => rows[0]),
-        db
-          .select({
-            recordedAt: trackingPoints.recordedAt,
-            lat: trackingPoints.lat,
-            lng: trackingPoints.lng,
-            accuracyMeters: trackingPoints.accuracyMeters,
-            isMocked: trackingPoints.isMocked,
-          })
-          .from(trackingPoints)
-          .where(eq(trackingPoints.loadId, loadId))
-          .orderBy(asc(trackingPoints.recordedAt)),
-        db
-          .select()
-          .from(routeSummaries)
-          .where(eq(routeSummaries.loadId, loadId))
-          .then((rows) => rows[0]),
-        db
-          .select()
-          .from(fraudFlags)
-          .where(eq(fraudFlags.loadId, loadId))
-          .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
-          .limit(LIST_LIMIT),
-      ]);
+    const [
+      shipperAccount,
+      driverAccount,
+      codes,
+      editRows,
+      receipt,
+      points,
+      summary,
+      flagRows,
+      charge,
+    ] = await Promise.all([
+      db
+        .select({ id: users.id, email: users.email })
+        .from(users)
+        .where(eq(users.id, row.shipperId))
+        .then((accounts) => accounts[0]),
+      row.driverId === null
+        ? Promise.resolve(undefined)
+        : db
+            .select({ id: users.id, email: users.email })
+            .from(users)
+            .where(eq(users.id, row.driverId))
+            .then((accounts) => accounts[0]),
+      db
+        .select({
+          createdAt: loadCodes.createdAt,
+          usedAt: loadCodes.usedAt,
+          revokedAt: loadCodes.revokedAt,
+        })
+        .from(loadCodes)
+        .where(eq(loadCodes.loadId, loadId))
+        .orderBy(asc(loadCodes.createdAt), asc(loadCodes.id)),
+      db
+        .select()
+        .from(loadAddressEdits)
+        .where(eq(loadAddressEdits.loadId, loadId))
+        .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id)),
+      db
+        .select()
+        .from(deliveryReceipts)
+        .where(eq(deliveryReceipts.loadId, loadId))
+        .then((rows) => rows[0]),
+      db
+        .select({
+          recordedAt: trackingPoints.recordedAt,
+          lat: trackingPoints.lat,
+          lng: trackingPoints.lng,
+          accuracyMeters: trackingPoints.accuracyMeters,
+          isMocked: trackingPoints.isMocked,
+        })
+        .from(trackingPoints)
+        .where(eq(trackingPoints.loadId, loadId))
+        .orderBy(asc(trackingPoints.recordedAt)),
+      db
+        .select()
+        .from(routeSummaries)
+        .where(eq(routeSummaries.loadId, loadId))
+        .then((rows) => rows[0]),
+      db
+        .select()
+        .from(fraudFlags)
+        .where(eq(fraudFlags.loadId, loadId))
+        .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
+        .limit(LIST_LIMIT),
+      db
+        .select({
+          id: pixCharges.id,
+          status: pixCharges.status,
+          provider: pixCharges.provider,
+          providerChargeId: pixCharges.providerChargeId,
+          baseCents: pixCharges.baseCents,
+          feeCents: pixCharges.feeCents,
+          totalCents: pixCharges.totalCents,
+          expiresAt: pixCharges.expiresAt,
+          paidAt: pixCharges.paidAt,
+          createdAt: pixCharges.createdAt,
+        })
+        .from(pixCharges)
+        .where(eq(pixCharges.loadId, loadId))
+        .limit(1)
+        .then((rows) => rows[0]),
+    ]);
 
     if (!shipperAccount) throw new Error("shipper account missing");
     const timeline = loadTimeline({
@@ -442,6 +473,70 @@ export class AdminPanelService {
       });
     }
 
+    let pix: AdminLoadDetailResponse["pix"] = null;
+    if (charge !== undefined) {
+      const [paymentRows, reversalRows, returned] = await Promise.all([
+        db
+          .select({
+            endToEndId: pixPayments.endToEndId,
+            amountCents: pixPayments.amountCents,
+            disposition: pixPayments.disposition,
+            paidAt: pixPayments.paidAt,
+            createdAt: pixPayments.createdAt,
+          })
+          .from(pixPayments)
+          .where(eq(pixPayments.chargeId, charge.id))
+          .orderBy(asc(pixPayments.createdAt), asc(pixPayments.id)),
+        db
+          .select({
+            endToEndId: pixChargeReversals.endToEndId,
+            amountCents: pixChargeReversals.amountCents,
+            reason: pixChargeReversals.reason,
+            origin: pixChargeReversals.origin,
+            createdAt: pixChargeReversals.createdAt,
+          })
+          .from(pixChargeReversals)
+          .where(eq(pixChargeReversals.chargeId, charge.id))
+          .orderBy(asc(pixChargeReversals.createdAt), asc(pixChargeReversals.id)),
+        this.pixRecords.wasReturned(db, loadId),
+      ]);
+      const extraCents = paymentRows
+        .filter((payment) => payment.disposition !== "applied")
+        .reduce((sum, payment) => sum + payment.amountCents, 0);
+      const refundedCents = reversalRows
+        .filter((reversal) => reversal.reason !== "med")
+        .reduce((sum, reversal) => sum + reversal.amountCents, 0);
+      pix = {
+        charge: {
+          status: charge.status,
+          provider: charge.provider,
+          providerChargeId: charge.providerChargeId,
+          baseCents: charge.baseCents,
+          feeCents: charge.feeCents,
+          totalCents: charge.totalCents,
+          expiresAt: charge.expiresAt.toISOString(),
+          paidAt: charge.paidAt?.toISOString() ?? null,
+          createdAt: charge.createdAt.toISOString(),
+        },
+        payments: paymentRows.map((payment) => ({
+          endToEndId: payment.endToEndId,
+          amountCents: payment.amountCents,
+          disposition: payment.disposition,
+          paidAt: payment.paidAt?.toISOString() ?? null,
+          createdAt: payment.createdAt.toISOString(),
+        })),
+        reversals: reversalRows.map((reversal) => ({
+          endToEndId: reversal.endToEndId,
+          amountCents: reversal.amountCents,
+          reason: reversal.reason,
+          origin: reversal.origin,
+          createdAt: reversal.createdAt.toISOString(),
+        })),
+        returned,
+        unreturnedExtraCents: Math.max(0, extraCents - refundedCents),
+      };
+    }
+
     const result: AdminLoadDetailResponse = {
       load: {
         id: row.id,
@@ -466,6 +561,7 @@ export class AdminPanelService {
           ? null
           : { id: driverAccount.id, email: maskAdminEmail(driverAccount.email) },
       timeline,
+      pix,
       coverage: {
         coveragePercent: coverage,
         pointCount: coveragePointCount,

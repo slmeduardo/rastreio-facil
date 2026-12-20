@@ -86,7 +86,7 @@ export class AdminPanelController {
     return this.panel.userDetail(admin.admin.id, ip, id);
   }
 
-  /** Load, timeline, coverage numbers, receipt metadata, edits and flags; logs view_load. */
+  /** Load, timeline, Pix records, coverage numbers, receipt metadata, edits and flags; logs view_load. */
   @Get("loads/:id")
   @Header("Cache-Control", "no-store")
   loadDetail(
