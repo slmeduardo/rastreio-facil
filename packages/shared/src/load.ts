@@ -176,8 +176,11 @@ export const driverLoadSchema = z.object({
   rewardCents: z.int().nonnegative(),
   /** Corrections made after this driver linked, oldest first; empty otherwise. */
   addressChanges: z.array(loadAddressChangeSchema),
-  /** End of the tracking window (`trackingStartedAt + TRACKING_MAX_HOURS`); null when linked. */
-  trackingEndsAt: z.string().nullable(),
+  /**
+   * End of the tracking window (`trackingStartedAt + TRACKING_MAX_HOURS`); null when linked. The
+   * default keeps a snapshot stored before part 24 readable offline.
+   */
+  trackingEndsAt: z.string().nullable().default(null),
 });
 export type DriverLoad = z.infer<typeof driverLoadSchema>;
 
