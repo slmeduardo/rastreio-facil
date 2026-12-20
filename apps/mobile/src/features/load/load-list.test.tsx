@@ -37,6 +37,7 @@ function makeLoad(
     pix: null,
     timeline: [],
     live: null,
+    driverFirstName: null,
     ...overrides,
   };
 }
@@ -56,6 +57,7 @@ const AWAITING = makeLoad(
       totalCents: 1515,
       copyPasteCode: "000201-fake-code",
       expiresAt: "2026-12-07T12:30:00.000Z",
+      returned: false,
     },
   },
 );
@@ -117,6 +119,7 @@ const EXPIRED_PIX = makeLoad("10", "Carga Kapa", "Rua J - Curitiba, PR", "Rua K 
     totalCents: 1515,
     copyPasteCode: null,
     expiresAt: "2026-12-07T12:30:00.000Z",
+    returned: false,
   },
 });
 

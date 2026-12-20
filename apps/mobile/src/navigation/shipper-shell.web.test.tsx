@@ -59,6 +59,7 @@ const LOAD: Load = {
   pix: null,
   timeline: [],
   live: null,
+  driverFirstName: null,
 };
 
 function setViewport(width: number): void {

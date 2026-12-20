@@ -64,7 +64,8 @@ export function LoadActions({ load, onChanged }: { load: Load; onChanged: () => 
     settled &&
     (load.status === "paid" || load.status === "linked") &&
     (load.addressEditsLeft ?? 0) > 0;
-  const canCancel = settled && (load.status === "paid" || load.status === "linked");
+  const canCancel =
+    settled && (load.status === "paid" || load.status === "linked") && load.pix?.returned !== true;
   const canRelease = settled && load.canReleaseDriver === true;
   const canClose = settled && load.status === "tracking" && !trackingExpired(load);
   const failure = cancelling.error ?? releasing.error ?? closing.error;

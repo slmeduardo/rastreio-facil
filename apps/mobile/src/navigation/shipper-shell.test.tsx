@@ -26,6 +26,7 @@ const LOAD: Load = {
   pix: null,
   timeline: [],
   live: null,
+  driverFirstName: null,
 };
 
 const ACTIVE_LOAD: Load = {

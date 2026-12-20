@@ -15,6 +15,7 @@ function makePix(overrides: Partial<Pix> = {}): Pix {
     totalCents: 1515,
     copyPasteCode: "000201-fake-code",
     expiresAt: new Date(NOW + EXPIRES_IN).toISOString(),
+    returned: false,
     ...overrides,
   };
 }

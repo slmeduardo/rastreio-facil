@@ -22,6 +22,7 @@ function makeLoad(overrides: Partial<Load> = {}): Load {
     pix: null,
     timeline: [],
     live: null,
+    driverFirstName: null,
     ...overrides,
   };
 }
@@ -106,6 +107,26 @@ describe("AC-04.10 — Ações com confirmação", () => {
         expect(screen.queryByRole("button", { name })).toBeNull();
       }
     }
+  });
+
+  it("AC-24.4 carga paga com Pix devolvido não mostra Cancelar carga", async () => {
+    await renderActions(
+      makeLoad({
+        status: "paid",
+        code: null,
+        pix: {
+          status: "paid",
+          baseCents: 1500,
+          feeCents: 15,
+          totalCents: 1515,
+          copyPasteCode: "000201-fake-code",
+          expiresAt: "2026-12-07T12:30:00.000Z",
+          returned: true,
+        },
+      }),
+    );
+
+    expect(screen.queryByRole("button", { name: "Cancelar carga" })).toBeNull();
   });
 
   it("AC-24.3 passado o prazo de rastreio Encerrar carga some", async () => {

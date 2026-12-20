@@ -29,6 +29,7 @@ function makeLoad(overrides: Partial<Load> = {}): Load {
     pix: null,
     timeline: [],
     live: null,
+    driverFirstName: null,
     ...overrides,
   };
 }
@@ -164,6 +165,7 @@ describe("AC-04.11 — Estados finais", () => {
         totalCents: 1515,
         copyPasteCode: null,
         expiresAt: "2026-12-07T12:30:00.000Z",
+        returned: false,
       },
       timeline: [{ kind: "created", at: "2026-12-07T12:00:00.000Z" }],
     });
@@ -174,5 +176,16 @@ describe("AC-04.11 — Estados finais", () => {
     expect(screen.getAllByText("Pix vencido").length).toBeGreaterThan(0);
     expect(screen.getByText("Nada foi cobrado. Crie outra carga.")).toBeOnTheScreen();
     expect(screen.getByRole("link", { name: "Nova carga" })).toBeOnTheScreen();
+  });
+
+  it("AC-24.5 mostra Motorista: Ana no totem da carga vinculada", async () => {
+    const { store, http } = createTestStore({ session: SHIPPER_SESSION });
+    const linked = makeLoad({ status: "linked", code: null, driverFirstName: "Ana" });
+    http.script(ROUTE, { status: 200, body: linked });
+
+    await renderWithAuth(store, { initialUrl: `/loads/${LOAD_ID}` });
+
+    expect(screen.getByText("Motorista: Ana")).toBeOnTheScreen();
+    expect(screen.getByText("Aguardando o rastreio")).toBeOnTheScreen();
   });
 });

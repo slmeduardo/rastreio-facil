@@ -8,11 +8,17 @@ import { formatDateTime } from "./load-timeline";
 type LoadTotem = {
   title: string;
   aside?: string;
+  /** "Motorista: Ana" in `linked` and `tracking` when the driver has a name. */
+  driver?: string;
   items: TotemItem[];
   footnote?: string;
   /** Shown in chips by the totem. */
   code?: string;
 };
+
+function driverLine(load: Load): { driver?: string } {
+  return load.driverFirstName === null ? {} : { driver: `Motorista: ${load.driverFirstName}` };
+}
 
 function lastEvent(
   timeline: readonly LoadTimelineEvent[],
@@ -46,6 +52,13 @@ export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
         footnote: "Nada foi cobrado. Crie outra carga.",
       };
     case "paid": {
+      if (load.pix?.returned === true) {
+        return {
+          title: "Pix devolvido",
+          items: [],
+          footnote: "O pagamento desta carga foi devolvido pelo banco. Fale com o suporte.",
+        };
+      }
       if (load.code === null) {
         return {
           title: "Sem código disponível",
@@ -66,6 +79,7 @@ export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
       return {
         title: "Aguardando o rastreio",
         ...(linked === undefined ? {} : { aside: `vinculado às ${formatClock(linked.at)}` }),
+        ...driverLine(load),
         items: [{ value: `${RULES.PICKUP_GEOFENCE_METERS} m`, label: "liga o rastreio" }],
         footnote: "O rastreio liga sozinho perto da coleta.",
       };
@@ -82,6 +96,7 @@ export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
               ).toISOString());
         return {
           title: "Prazo do rastreio encerrado",
+          ...driverLine(load),
           items: coverageItem(live?.coveragePercent),
           ...(resultBy === undefined
             ? {}
@@ -94,6 +109,7 @@ export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
       if (live === null || live.lastSignalAt === null) {
         return {
           title: "Aguardando o primeiro ponto",
+          ...driverLine(load),
           items: [
             { value: "—", label: "faltam (aprox.)", quiet: true },
             { value: coverage, label: "cobertura" },
@@ -106,6 +122,7 @@ export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
         return {
           title: "Aguardando sinal",
           aside: `último sinal ${formatClock(live.lastSignalAt)}`,
+          ...driverLine(load),
           items: [
             { value: remaining, label: "faltam (aprox.)", quiet: true },
             { value: coverage, label: "cobertura", quiet: true },
@@ -117,6 +134,7 @@ export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
         return {
           title: `Parado desde ${formatClock(live.stoppedSince)}`,
           aside: `posição de ${formatClock(live.lastSignalAt)}`,
+          ...driverLine(load),
           items: [
             { value: remaining, label: "faltam (aprox.)", quiet: true },
             { value: coverage, label: "cobertura", quiet: true },
@@ -127,6 +145,7 @@ export function loadTotem(load: Load, now = Date.now()): LoadTotem | null {
       return {
         title: `A caminho de ${cityOf(load.dropoff.address)}`,
         aside: `posição de ${formatClock(live.lastSignalAt)}`,
+        ...driverLine(load),
         items: [
           { value: remaining, label: "faltam (aprox.)" },
           { value: coverage, label: "cobertura" },

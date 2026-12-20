@@ -41,9 +41,9 @@ function nameLabel(role: AuthUser["role"]): string {
 function nameHelp(role: AuthUser["role"]): string {
   switch (role) {
     case "driver":
-      return "O embarcador da carga vê só este nome.";
+      return "O embarcador da carga vê só seu primeiro nome.";
     case "shipper":
-      return "Aparece no topo do site e para o motorista da carga.";
+      return "Aparece no topo do site.";
     default: {
       const _exhaustive: never = role;
       return _exhaustive;

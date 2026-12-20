@@ -23,6 +23,7 @@ function makeLoad(overrides: Partial<Load> = {}): Load {
     pix: null,
     timeline: [],
     live: null,
+    driverFirstName: null,
     ...overrides,
   };
 }
@@ -68,6 +69,7 @@ describe("AC-04.8 — Totem por estado", () => {
         totalCents: 1515,
         copyPasteCode: "000201-fake-code",
         expiresAt: "2026-12-07T12:30:00.000Z",
+        returned: false,
       },
     });
 
@@ -100,6 +102,44 @@ describe("AC-04.8 — Totem por estado", () => {
     expect(norm(totem?.footnote ?? "")).toBe(
       norm(`Cancele para receber ${formatCents(1500)} em crédito.`),
     );
+  });
+
+  it("AC-24.4 carga paga com Pix devolvido mostra Pix devolvido e o texto de suporte, sem promessa de crédito", () => {
+    const totem = loadTotem(
+      makeLoad({
+        status: "paid",
+        code: null,
+        pix: {
+          status: "paid",
+          baseCents: 1500,
+          feeCents: 15,
+          totalCents: 1515,
+          copyPasteCode: "000201-fake-code",
+          expiresAt: "2026-12-07T12:30:00.000Z",
+          returned: true,
+        },
+      }),
+    );
+
+    expect(totem?.title).toBe("Pix devolvido");
+    expect(totem?.items).toEqual([]);
+    expect(totem?.footnote).toBe(
+      "O pagamento desta carga foi devolvido pelo banco. Fale com o suporte.",
+    );
+    expect(totem?.footnote).not.toMatch(/crédito/i);
+  });
+
+  it("AC-24.5 motorista vinculado e em rastreio mostram o primeiro nome no totem", () => {
+    const linked = loadTotem(makeLoad({ status: "linked", driverFirstName: "Ana" }));
+    expect(linked?.driver).toBe("Motorista: Ana");
+    const tracking = loadTotem(
+      makeLoad({ status: "tracking", driverFirstName: "Ana", live: makeLive() }),
+    );
+    expect(tracking?.driver).toBe("Motorista: Ana");
+    const paid = loadTotem(
+      makeLoad({ status: "paid", code: "K7PM4QXR9TWD", driverFirstName: "Ana" }),
+    );
+    expect(paid?.driver).toBeUndefined();
   });
 
   it("AC-04.8 motorista vinculado mostra o rastreio que liga a 500 m e a hora do último vínculo", () => {

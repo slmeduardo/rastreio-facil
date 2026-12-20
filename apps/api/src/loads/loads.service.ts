@@ -2,7 +2,15 @@ import { GoneException, Injectable, NotFoundException } from "@nestjs/common";
 import type { AdminReceiptResponse, ApiError, Load, LoadLive, LoadReceipt } from "@rastreio/shared";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
-import { deliveryReceipts, loadAddressEdits, loadCodes, loads, pixCharges } from "../db/schema.js";
+import {
+  deliveryReceipts,
+  loadAddressEdits,
+  loadCodes,
+  loads,
+  pixCharges,
+  users,
+} from "../db/schema.js";
+import { PixRecordsService } from "../payments/pix-records.service.js";
 import {
   type LiveCoverageHoles,
   liveCoveragePercent,
@@ -21,12 +29,20 @@ function notFound(): NotFoundException {
   return new NotFoundException(body);
 }
 
+/** First whitespace-separated word of the driver's name (ADR 0029), trimmed; null without one. */
+function driverFirstName(name: string | null): string | null {
+  const trimmed = name?.trim();
+  if (!trimmed) return null;
+  return trimmed.split(/\s+/)[0] ?? null;
+}
+
 /** Reads of a shipper's own loads. */
 @Injectable()
 export class LoadsService {
   constructor(
     private readonly database: DatabaseService,
     private readonly storage: ReceiptStorage,
+    private readonly records: PixRecordsService,
   ) {}
 
   /** Newest first. */
@@ -99,10 +115,12 @@ export class LoadsService {
         charge: pixCharges,
         code: loadCodes.code,
         receiptTakenAt: deliveryReceipts.takenAt,
+        driverName: users.name,
         now: sql<number>`(extract(epoch from now()) * 1000)::float8`,
       })
       .from(loads)
       .leftJoin(pixCharges, eq(pixCharges.loadId, loads.id))
+      .leftJoin(users, eq(users.id, loads.driverId))
       .leftJoin(deliveryReceipts, eq(deliveryReceipts.loadId, loads.id))
       .leftJoin(
         loadCodes,
@@ -125,6 +143,7 @@ export class LoadsService {
     const loadIds = rows.map(({ load }) => load.id);
     const codesByLoad = await this.codesByLoad(loadIds);
     const addressEditsByLoad = await this.addressEditsByLoad(loadIds);
+    const returnedByLoad = await this.records.returnedByLoad(this.database.db, loadIds);
     const trackingIds = [
       ...new Set(
         rows
@@ -143,7 +162,7 @@ export class LoadsService {
     );
     const holesByLoad = await readLiveCoverageHoles(this.database.db, coverageWindows);
     const result: Load[] = [];
-    for (const { load, charge, code, receiptTakenAt, now } of rows) {
+    for (const { load, charge, code, receiptTakenAt, driverName, now } of rows) {
       const live = this.liveOf(
         load,
         now,
@@ -188,7 +207,12 @@ export class LoadsService {
                 totalCents: charge.totalCents,
                 copyPasteCode: charge.copyPasteCode,
                 expiresAt: charge.expiresAt.toISOString(),
+                returned: returnedByLoad.get(load.id) === true,
               },
+        driverFirstName:
+          load.status === "linked" || load.status === "tracking"
+            ? driverFirstName(driverName)
+            : null,
         timeline: loadTimeline({
           load: {
             createdAt: load.createdAt,

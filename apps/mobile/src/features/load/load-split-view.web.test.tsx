@@ -52,6 +52,7 @@ function makeLoad(id: string, name: string, code: string): Load {
     pix: null,
     timeline: [],
     live: null,
+    driverFirstName: null,
   };
 }
 

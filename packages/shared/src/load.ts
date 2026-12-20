@@ -121,8 +121,12 @@ export const loadSchema = z.object({
       /** Null while the provider has not answered. */
       copyPasteCode: z.string().nullable(),
       expiresAt: z.string(),
+      /** The charge was returned by the bank (MED or excess refund); the screen promises no credit. */
+      returned: z.boolean(),
     })
     .nullable(),
+  /** First word of the linked driver's name, only in `linked` and `tracking`; null otherwise. */
+  driverFirstName: z.string().nullable(),
   /** From oldest to newest. */
   timeline: z.array(loadTimelineEventSchema),
   /** Only in tracking; null in every other case. */
