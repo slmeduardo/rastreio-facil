@@ -1,6 +1,6 @@
 # 25 — Pix da carga no painel
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/admin-pix`
 - **Regras:** 4.2, 4.3 e 12 de [business-rules.md](../../product/business-rules.md)
 

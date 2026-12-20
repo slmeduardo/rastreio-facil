@@ -3,6 +3,18 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 25 — Pix da carga no painel (2026-12-20)
+
+O painel do suporte não mostrava nada do Pix: um pagamento atrasado, repetido ou devolvido só aparecia no banco.
+
+### Adicionado
+
+- Seção "Pix" no detalhe da carga do painel, só de leitura: a cobrança (status, provedor, id no provedor, valores,
+  vencimento), cada pagamento com o destino ("Aplicado à carga", "Chegou depois do prazo", "Pagamento repetido",
+  "Valor diferente da cobrança") e cada devolução (MED ou devolução, aviso do provedor ou suporte).
+- "Recebido a mais sem devolução" e o aviso "Pix devolvido pelo banco". Quando há MED e pagamento extra numa cobrança
+  já aplicada, o painel avisa para conferir no provedor qual pagamento voltou antes de devolver.
+
 ## Parte 24 — Regras de negócio que o código não seguia (2026-12-20)
 
 O que a conferência de `business-rules.md` com o código de 2026-12-20 achou e que não dependia do dono.
