@@ -3,6 +3,14 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 26 — Jornadas completas e a conta dos R$ 15 (2026-12-20)
+
+### Adicionado
+
+- Testes que atravessam a API de ponta a ponta para cada resultado da seção 8 (concluída pelo canhoto ou pelo
+  embarcador, cancelada, código expirado, motorista liberado, não comprovada, interrompida, Pix vencido ou atrasado),
+  conferindo para onde vão os R$ 15 e que um resultado não muda depois de decidido. Nenhuma divergência achada.
+
 ## Parte 25 — Pix da carga no painel (2026-12-20)
 
 O painel do suporte não mostrava nada do Pix: um pagamento atrasado, repetido ou devolvido só aparecia no banco.

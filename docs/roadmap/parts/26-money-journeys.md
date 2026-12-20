@@ -1,6 +1,6 @@
 # 26 — Jornadas completas e a conta dos R$ 15
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `test/money-journeys`
 - **Regras:** 4, 5, 6.4 e 8 de [business-rules.md](../../product/business-rules.md)
 
