@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                                                                   | Entrega                                                                                  | Regras       |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------ |
+| [26 Jornadas completas e a conta dos R$ 15](parts/26-money-journeys.md) | Testes de ponta a ponta pela API para cada resultado da seção 8, com a conta do dinheiro | 4, 5, 6.4, 8 |
 
 ## Próximo
 
