@@ -1,6 +1,7 @@
 import {
   type AdminLoadDetailResponse,
   type AdminLoadPointsResponse,
+  type AdminPix,
   type AdminReceiptResponse,
   formatCents,
 } from "@rastreio/shared";
@@ -16,11 +17,16 @@ import { Loading } from "@/components/loading";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { ListRow } from "@/components/ui/list-row";
+import { Notice } from "@/components/ui/notice";
 import { colors, spacing, type } from "@/theme";
 import {
   adminLoadStatusLabel,
   adminLoadTitle,
   formatDateTime,
+  PIX_CHARGE_STATUS_LABEL,
+  PIX_PAYMENT_DISPOSITION_LABEL,
+  PIX_REVERSAL_ORIGIN_LABEL,
+  PIX_REVERSAL_REASON_LABEL,
   TIMELINE_LABEL,
 } from "./admin-format";
 import { useAdmin } from "./admin-session";
@@ -70,6 +76,93 @@ function AdminLoadDetail({ id }: { id: string }) {
       )}
       {data === null ? null : <LoadedLoad id={id} data={data} />}
     </AdminShell>
+  );
+}
+
+function PixSection({ pix, paidAt }: { pix: AdminPix | null; paidAt: string | null }) {
+  return (
+    <View style={{ gap: spacing.md }}>
+      <AdminSectionHeading title="Pix" />
+      {pix === null ? (
+        <Text style={[type.body, { color: colors.secondaryLabel }]}>
+          {paidAt === null ? "Sem cobrança Pix." : "Paga só com crédito, sem Pix."}
+        </Text>
+      ) : (
+        <>
+          {pix.returned ? <Notice tone="error" message="Pix devolvido pelo banco" /> : null}
+          <Card>
+            <InfoRow label="Status" value={PIX_CHARGE_STATUS_LABEL[pix.charge.status]} />
+            <InfoRow label="Provedor" value={pix.charge.provider} />
+            <InfoRow
+              label="ID da cobrança no provedor"
+              value={pix.charge.providerChargeId ?? "—"}
+            />
+            <InfoRow label="Valor base" value={formatCents(pix.charge.baseCents)} />
+            <InfoRow label="Taxa" value={formatCents(pix.charge.feeCents)} />
+            <InfoRow label="Total" value={formatCents(pix.charge.totalCents)} />
+            <InfoRow label="Vencimento" value={formatDateTime(pix.charge.expiresAt)} />
+            <InfoRow
+              label="Pago em"
+              value={pix.charge.paidAt === null ? "—" : formatDateTime(pix.charge.paidAt)}
+            />
+            <InfoRow label="Criada em" value={formatDateTime(pix.charge.createdAt)} />
+          </Card>
+          {pix.payments.length === 0 ? null : (
+            <View style={{ gap: spacing.sm }}>
+              <Text
+                accessibilityRole="header"
+                aria-level={3}
+                style={[type.callout, { color: colors.secondaryLabel, fontWeight: "700" }]}
+              >
+                Pagamentos
+              </Text>
+              <Card padded={false}>
+                {pix.payments.map((payment, index) => (
+                  <ListRow
+                    key={payment.endToEndId}
+                    title={PIX_PAYMENT_DISPOSITION_LABEL[payment.disposition]}
+                    detail={`Pago em ${
+                      payment.paidAt === null ? "—" : formatDateTime(payment.paidAt)
+                    } · Recebido em ${formatDateTime(payment.createdAt)} · ${payment.endToEndId}`}
+                    figure={formatCents(payment.amountCents)}
+                    divided={index > 0}
+                  />
+                ))}
+              </Card>
+            </View>
+          )}
+          {pix.reversals.length === 0 ? null : (
+            <View style={{ gap: spacing.sm }}>
+              <Text
+                accessibilityRole="header"
+                aria-level={3}
+                style={[type.callout, { color: colors.secondaryLabel, fontWeight: "700" }]}
+              >
+                Devoluções
+              </Text>
+              <Card padded={false}>
+                {pix.reversals.map((reversal, index) => (
+                  <ListRow
+                    key={reversal.endToEndId}
+                    title={PIX_REVERSAL_REASON_LABEL[reversal.reason]}
+                    detail={`${PIX_REVERSAL_ORIGIN_LABEL[reversal.origin]} · ${formatDateTime(
+                      reversal.createdAt,
+                    )} · ${reversal.endToEndId}`}
+                    figure={formatCents(reversal.amountCents)}
+                    divided={index > 0}
+                  />
+                ))}
+              </Card>
+            </View>
+          )}
+          {pix.unreturnedExtraCents > 0 ? (
+            <Text style={[type.callout, { color: colors.label }]}>
+              {`Recebido a mais sem devolução: ${formatCents(pix.unreturnedExtraCents)}`}
+            </Text>
+          ) : null}
+        </>
+      )}
+    </View>
   );
 }
 
@@ -143,6 +236,8 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
           </Card>
         )}
       </View>
+
+      <PixSection pix={data.pix} paidAt={load.paidAt} />
 
       <View style={{ gap: spacing.md }}>
         <AdminSectionHeading title="Cobertura" />

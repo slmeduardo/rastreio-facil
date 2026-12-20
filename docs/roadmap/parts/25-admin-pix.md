@@ -115,3 +115,9 @@ Cada etapa termina com `pnpm check` verde e um commit.
 ## Decisões tomadas na execução
 
 Só o que a spec não previa. Vazio até a parte começar.
+
+- O status da cobrança aparece traduzido no painel (`Criando`, `Aguardando pagamento`, `Paga`, `Vencida`,
+  `Falhou`); a spec listou o campo sem fixar os rótulos.
+- Com `pix: null` numa carga ainda não paga, a seção mostra "Sem cobrança Pix." em vez do texto de carga paga só
+  com crédito.
+- `providerChargeId` e `paidAt` nulos aparecem como `—`.

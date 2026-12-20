@@ -4,6 +4,8 @@ import type {
   AdminLoadOutcome,
   AdminLoadStatus,
   AdminLoadSummary,
+  AdminPix,
+  AdminPixCharge,
   AdminRole,
   AdminUserDevice,
   AdminWallet,
@@ -97,6 +99,34 @@ export const CREDIT_ENTRY_LABEL: Record<ShipperCredits["entries"][number]["kind"
   applied_to_load: "Usado em carga",
   released_from_load: "Devolvido da carga",
   account_deleted_forfeit: "Perdido na exclusão",
+};
+
+export const PIX_CHARGE_STATUS_LABEL: Record<AdminPixCharge["status"], string> = {
+  creating: "Criando",
+  pending: "Aguardando pagamento",
+  paid: "Paga",
+  expired: "Vencida",
+  failed: "Falhou",
+};
+
+export const PIX_PAYMENT_DISPOSITION_LABEL: Record<
+  AdminPix["payments"][number]["disposition"],
+  string
+> = {
+  applied: "Aplicado à carga",
+  late: "Chegou depois do prazo",
+  duplicate: "Pagamento repetido",
+  amount_mismatch: "Valor diferente da cobrança",
+};
+
+export const PIX_REVERSAL_REASON_LABEL: Record<AdminPix["reversals"][number]["reason"], string> = {
+  med: "MED (contestação no banco)",
+  refund: "Devolução",
+};
+
+export const PIX_REVERSAL_ORIGIN_LABEL: Record<AdminPix["reversals"][number]["origin"], string> = {
+  webhook: "Aviso do provedor",
+  support: "Suporte",
 };
 
 export function formatDateTime(iso: string): string {
