@@ -86,7 +86,10 @@ function userDetail(devices: AdminUserDetailResponse["devices"] = []): AdminUser
   };
 }
 
-function loadDetail(pix: AdminLoadDetailResponse["pix"]): AdminLoadDetailResponse {
+function loadDetail(
+  pix: AdminLoadDetailResponse["pix"],
+  loadOverrides: Partial<AdminLoadDetailResponse["load"]> = {},
+): AdminLoadDetailResponse {
   return {
     load: {
       id: LOAD_ID,
@@ -104,6 +107,7 @@ function loadDetail(pix: AdminLoadDetailResponse["pix"]): AdminLoadDetailRespons
       creditAppliedCents: 0,
       pickup: { address: "Rua A, 1", lat: -23.55, lng: -46.63 },
       dropoff: { address: "Rua B, 2", lat: -22.9, lng: -43.2 },
+      ...loadOverrides,
     },
     shipper: { id: USER_ID, email: "ed***@gm***.com" },
     driver: null,
@@ -194,6 +198,17 @@ function buttonByText(root: ParentNode, label: string): HTMLElement {
     throw new Error(`No button ${label}`);
   }
   return match;
+}
+
+function sectionByHeading(title: string): HTMLElement {
+  const heading = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="heading"], [aria-level]'),
+  ).find((element) => (element.textContent ?? "").trim() === title);
+  const section = heading?.parentElement ?? null;
+  if (section === null) {
+    throw new Error(`No section ${title}`);
+  }
+  return section;
 }
 
 describe("AC-12.8 — Site do painel de suporte", () => {
@@ -725,45 +740,60 @@ describe("AC-25.3 — Seção Pix no detalhe da carga", () => {
         ],
         returned: true,
         unreturnedExtraCents: 700,
+        medAmbiguous: true,
       }),
     });
     await openAdmin(`/admin/loads/${LOAD_ID}`);
     await waitFor(() => (text().includes("Aplicado à carga") ? true : null), "the Pix section");
+    const section = sectionByHeading("Pix");
+    const pixText = section.textContent ?? "";
     const page = text();
 
-    expect(page).toContain("fake-charge-123");
-    expect(page).toContain(formatCents(1500));
-    expect(page).toContain(formatCents(100));
-    expect(page).toContain(formatCents(1600));
-    expect(page).toContain("Aplicado à carga");
-    expect(page).toContain("Chegou depois do prazo");
-    expect(page).toContain("Pagamento repetido");
-    expect(page).toContain("Valor diferente da cobrança");
-    expect(page).toContain("MED (contestação no banco)");
-    expect(page).toContain("Devolução");
-    expect(page).toContain("Aviso do provedor");
-    expect(page).toContain("Suporte");
-    expect(page).toContain("E2EAPPLIED");
-    expect(page).toContain("E2ELATE");
-    expect(page).toContain("E2EDUP");
-    expect(page).toContain("E2EMISMATCH");
-    expect(page).toContain("E2EMED");
-    expect(page).toContain("E2EREFUND");
-    expect(page).toContain("Pix devolvido pelo banco");
-    expect(page).toContain(`Recebido a mais sem devolução: ${formatCents(700)}`);
+    expect(pixText).toContain("fake-charge-123");
+    expect(pixText).toContain(formatCents(1500));
+    expect(pixText).toContain(formatCents(100));
+    expect(pixText).toContain(formatCents(1600));
+    expect(pixText).toContain("Aplicado à carga");
+    expect(pixText).toContain("Chegou depois do prazo");
+    expect(pixText).toContain("Pagamento repetido");
+    expect(pixText).toContain("Valor diferente da cobrança");
+    expect(pixText).toContain("MED (contestação no banco)");
+    expect(pixText).toContain("Devolução");
+    expect(pixText).toContain("Aviso do provedor");
+    expect(pixText).toContain("Suporte");
+    expect(pixText).toContain("E2EAPPLIED");
+    expect(pixText).toContain("E2ELATE");
+    expect(pixText).toContain("E2EDUP");
+    expect(pixText).toContain("E2EMISMATCH");
+    expect(pixText).toContain("E2EMED");
+    expect(pixText).toContain("E2EREFUND");
+    expect(pixText).toContain("Pix devolvido pelo banco");
+    expect(pixText).toContain(`Recebido a mais sem devolução: ${formatCents(700)}`);
+    expect(pixText).toContain(
+      "Há MED nesta cobrança: confira no provedor qual pagamento voltou antes de devolver.",
+    );
 
     expect(page.indexOf("Linha do tempo")).toBeLessThan(page.indexOf("Pix"));
     expect(page.indexOf("Pix")).toBeLessThan(page.indexOf("Cobertura"));
-    expect(page.indexOf("Aplicado à carga")).toBeLessThan(page.indexOf("Chegou depois do prazo"));
-    expect(page.indexOf("Chegou depois do prazo")).toBeLessThan(page.indexOf("Pagamento repetido"));
-    expect(page.indexOf("Pagamento repetido")).toBeLessThan(
-      page.indexOf("Valor diferente da cobrança"),
+    expect(pixText.indexOf("Aplicado à carga")).toBeLessThan(
+      pixText.indexOf("Chegou depois do prazo"),
     );
-    expect(page.indexOf("MED (contestação no banco)")).toBeLessThan(page.indexOf("Devolução"));
+    expect(pixText.indexOf("Chegou depois do prazo")).toBeLessThan(
+      pixText.indexOf("Pagamento repetido"),
+    );
+    expect(pixText.indexOf("Pagamento repetido")).toBeLessThan(
+      pixText.indexOf("Valor diferente da cobrança"),
+    );
+    expect(pixText.indexOf("MED (contestação no banco)")).toBeLessThan(
+      pixText.indexOf("Devolução"),
+    );
   });
 
-  it("AC-25.3 shows the credit-only text for a paid load with no charge", async () => {
-    jest.mocked(adminApi.getLoad).mockResolvedValue({ ok: true, data: loadDetail(null) });
+  it("AC-25.3 shows the credit-only text when credit covers the price and the retained text otherwise", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, { creditAppliedCents: 1500, priceCents: 1500 }),
+    });
     await openAdmin(`/admin/loads/${LOAD_ID}`);
     await waitFor(
       () => (text().includes("Paga só com crédito, sem Pix.") ? true : null),
@@ -771,6 +801,35 @@ describe("AC-25.3 — Seção Pix no detalhe da carga", () => {
     );
     expect(text()).not.toContain("Pix devolvido pelo banco");
     expect(text()).not.toContain("Recebido a mais sem devolução");
+    expect(text()).not.toContain("Registros Pix não disponíveis.");
+  });
+
+  it("AC-25.3 shows unavailable Pix records for a paid load whose charge was purged", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, { creditAppliedCents: 0, priceCents: 1500 }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Registros Pix não disponíveis.") ? true : null),
+      "the purged-charge Pix section",
+    );
+    expect(text()).not.toContain("Paga só com crédito, sem Pix.");
+    expect(text()).not.toContain("Sem cobrança Pix.");
+  });
+
+  it("AC-25.3 shows no charge for an unpaid load without a Pix charge", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, { status: "awaiting_payment", paidAt: null }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Sem cobrança Pix.") ? true : null),
+      "the unpaid Pix section",
+    );
+    expect(text()).not.toContain("Paga só com crédito, sem Pix.");
+    expect(text()).not.toContain("Registros Pix não disponíveis.");
   });
 
   it("AC-25.3 shows a failed charge and hides the returned notice and extra total when not returned", async () => {
@@ -792,11 +851,67 @@ describe("AC-25.3 — Seção Pix no detalhe da carga", () => {
         reversals: [],
         returned: false,
         unreturnedExtraCents: 0,
+        medAmbiguous: false,
       }),
     });
     await openAdmin(`/admin/loads/${LOAD_ID}`);
     await waitFor(() => (text().includes("Falhou") ? true : null), "the failed charge");
     expect(text()).not.toContain("Pix devolvido pelo banco");
     expect(text()).not.toContain("Recebido a mais sem devolução");
+    expect(text()).not.toContain("Há MED nesta cobrança");
+  });
+
+  it("AC-25.3 shows the MED note even when no extra amount remains unreturned", async () => {
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail({
+        charge: {
+          status: "paid",
+          provider: "fake",
+          providerChargeId: "fake-charge-456",
+          baseCents: 1500,
+          feeCents: 0,
+          totalCents: 1500,
+          expiresAt: EXPIRES_AT,
+          paidAt: PAID_AT,
+          createdAt: CREATED_AT,
+        },
+        payments: [
+          {
+            endToEndId: "E2EAPPLIED",
+            amountCents: 1500,
+            disposition: "applied",
+            paidAt: PAID_AT,
+            createdAt: CREATED_AT,
+          },
+          {
+            endToEndId: "E2EDUP",
+            amountCents: 1500,
+            disposition: "duplicate",
+            paidAt: PAID_AT,
+            createdAt: CREATED_AT,
+          },
+        ],
+        reversals: [
+          {
+            endToEndId: "E2EMED",
+            amountCents: 1500,
+            reason: "med",
+            origin: "webhook",
+            createdAt: CREATED_AT,
+          },
+        ],
+        returned: true,
+        unreturnedExtraCents: 0,
+        medAmbiguous: true,
+      }),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Aplicado à carga") ? true : null), "the Pix section");
+    const pixText = sectionByHeading("Pix").textContent ?? "";
+    expect(pixText).not.toContain("Recebido a mais sem devolução");
+    expect(pixText).toContain(
+      "Há MED nesta cobrança: confira no provedor qual pagamento voltou antes de devolver.",
+    );
   });
 });

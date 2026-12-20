@@ -95,12 +95,19 @@ Todas exigem o cabeçalho `x-admin-session`, exceto `POST /admin/login` e `POST 
 
 O detalhe da carga (`GET /admin/loads/:id`, campo `pix`) mostra, só para leitura e para os dois papéis, a cobrança,
 os pagamentos e as devoluções da carga, entre "Linha do tempo" e "Cobertura". Abrir o detalhe já registra
-`view_load`; nada novo é registrado e nenhum valor ou id Pix vai para o log. Sem cobrança (carga paga só com
-crédito), `pix` é `null` e a seção diz "Paga só com crédito, sem Pix."; uma cobrança `failed` continua visível (o
-suporte precisa dela). Os pagamentos e as devoluções vêm do mais antigo para o mais novo. `returned` usa a mesma
-regra do app (`PixRecordsService.wasReturned`); `unreturnedExtraCents` é a soma dos pagamentos não aplicados menos a
-das devoluções que não são MED, nunca negativo. O painel não devolve dinheiro nem reprocessa pagamento: a devolução
-continua sendo feita no provedor.
+`view_load`; nada novo é registrado e nenhum valor ou id Pix vai para o log. O bloco Pix é lido numa única transação
+(`wasReturned` primeiro, travando a cobrança, depois cobrança, pagamentos e devoluções). Sem cobrança, `pix` é
+`null`: carga não paga mostra "Sem cobrança Pix."; carga paga mostra "Paga só com crédito, sem Pix." quando
+`creditAppliedCents >= priceCents` e "Registros Pix não disponíveis." quando o crédito não cobre o preço (a cobrança
+foi apagada pela retenção); uma cobrança `failed` continua visível (o suporte precisa dela). Os pagamentos e as
+devoluções vêm do mais antigo para o mais novo; com o mesmo `createdAt`, o pagamento `applied` vem primeiro e depois
+ordena por `id`, e as devoluções empatam por `id`. `returned` usa a mesma regra do app
+(`PixRecordsService.wasReturned`). `unreturnedExtraCents` é a soma dos pagamentos não aplicados menos as devoluções:
+com pagamento aplicado, só as devoluções que não são MED; sem pagamento aplicado, todas as devoluções, inclusive
+MED; nunca negativo. `medAmbiguous` fica verdadeiro quando há MED, pagamento não aplicado e pagamento aplicado; o
+painel mostra "Há MED nesta cobrança: confira no provedor qual pagamento voltou antes de devolver." (também quando o
+total a mais é zero). O painel não devolve dinheiro nem reprocessa pagamento: a devolução continua sendo feita no
+provedor.
 
 ## Aparelhos na conta
 

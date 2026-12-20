@@ -79,14 +79,28 @@ function AdminLoadDetail({ id }: { id: string }) {
   );
 }
 
-function PixSection({ pix, paidAt }: { pix: AdminPix | null; paidAt: string | null }) {
+function PixSection({
+  pix,
+  paidAt,
+  creditAppliedCents,
+  priceCents,
+}: {
+  pix: AdminPix | null;
+  paidAt: string | null;
+  creditAppliedCents: number;
+  priceCents: number;
+}) {
+  const emptyText =
+    paidAt === null
+      ? "Sem cobrança Pix."
+      : creditAppliedCents >= priceCents
+        ? "Paga só com crédito, sem Pix."
+        : "Registros Pix não disponíveis.";
   return (
     <View style={{ gap: spacing.md }}>
       <AdminSectionHeading title="Pix" />
       {pix === null ? (
-        <Text style={[type.body, { color: colors.secondaryLabel }]}>
-          {paidAt === null ? "Sem cobrança Pix." : "Paga só com crédito, sem Pix."}
-        </Text>
+        <Text style={[type.body, { color: colors.secondaryLabel }]}>{emptyText}</Text>
       ) : (
         <>
           {pix.returned ? <Notice tone="error" message="Pix devolvido pelo banco" /> : null}
@@ -158,6 +172,11 @@ function PixSection({ pix, paidAt }: { pix: AdminPix | null; paidAt: string | nu
           {pix.unreturnedExtraCents > 0 ? (
             <Text style={[type.callout, { color: colors.label }]}>
               {`Recebido a mais sem devolução: ${formatCents(pix.unreturnedExtraCents)}`}
+            </Text>
+          ) : null}
+          {pix.medAmbiguous ? (
+            <Text style={[type.callout, { color: colors.label }]}>
+              Há MED nesta cobrança: confira no provedor qual pagamento voltou antes de devolver.
             </Text>
           ) : null}
         </>
@@ -237,7 +256,12 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
         )}
       </View>
 
-      <PixSection pix={data.pix} paidAt={load.paidAt} />
+      <PixSection
+        pix={data.pix}
+        paidAt={load.paidAt}
+        creditAppliedCents={load.creditAppliedCents}
+        priceCents={load.priceCents}
+      />
 
       <View style={{ gap: spacing.md }}>
         <AdminSectionHeading title="Cobertura" />

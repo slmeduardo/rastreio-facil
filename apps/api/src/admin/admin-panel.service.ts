@@ -335,88 +335,62 @@ export class AdminPanelService {
       .limit(1);
     if (!row) throw notFound();
 
-    const [
-      shipperAccount,
-      driverAccount,
-      codes,
-      editRows,
-      receipt,
-      points,
-      summary,
-      flagRows,
-      charge,
-    ] = await Promise.all([
-      db
-        .select({ id: users.id, email: users.email })
-        .from(users)
-        .where(eq(users.id, row.shipperId))
-        .then((accounts) => accounts[0]),
-      row.driverId === null
-        ? Promise.resolve(undefined)
-        : db
-            .select({ id: users.id, email: users.email })
-            .from(users)
-            .where(eq(users.id, row.driverId))
-            .then((accounts) => accounts[0]),
-      db
-        .select({
-          createdAt: loadCodes.createdAt,
-          usedAt: loadCodes.usedAt,
-          revokedAt: loadCodes.revokedAt,
-        })
-        .from(loadCodes)
-        .where(eq(loadCodes.loadId, loadId))
-        .orderBy(asc(loadCodes.createdAt), asc(loadCodes.id)),
-      db
-        .select()
-        .from(loadAddressEdits)
-        .where(eq(loadAddressEdits.loadId, loadId))
-        .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id)),
-      db
-        .select()
-        .from(deliveryReceipts)
-        .where(eq(deliveryReceipts.loadId, loadId))
-        .then((rows) => rows[0]),
-      db
-        .select({
-          recordedAt: trackingPoints.recordedAt,
-          lat: trackingPoints.lat,
-          lng: trackingPoints.lng,
-          accuracyMeters: trackingPoints.accuracyMeters,
-          isMocked: trackingPoints.isMocked,
-        })
-        .from(trackingPoints)
-        .where(eq(trackingPoints.loadId, loadId))
-        .orderBy(asc(trackingPoints.recordedAt)),
-      db
-        .select()
-        .from(routeSummaries)
-        .where(eq(routeSummaries.loadId, loadId))
-        .then((rows) => rows[0]),
-      db
-        .select()
-        .from(fraudFlags)
-        .where(eq(fraudFlags.loadId, loadId))
-        .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
-        .limit(LIST_LIMIT),
-      db
-        .select({
-          id: pixCharges.id,
-          status: pixCharges.status,
-          provider: pixCharges.provider,
-          providerChargeId: pixCharges.providerChargeId,
-          baseCents: pixCharges.baseCents,
-          feeCents: pixCharges.feeCents,
-          totalCents: pixCharges.totalCents,
-          expiresAt: pixCharges.expiresAt,
-          paidAt: pixCharges.paidAt,
-          createdAt: pixCharges.createdAt,
-        })
-        .from(pixCharges)
-        .where(eq(pixCharges.loadId, loadId))
-        .limit(1)
-        .then((rows) => rows[0]),
-    ]);
+    const [shipperAccount, driverAccount, codes, editRows, receipt, points, summary, flagRows] =
+      await Promise.all([
+        db
+          .select({ id: users.id, email: users.email })
+          .from(users)
+          .where(eq(users.id, row.shipperId))
+          .then((accounts) => accounts[0]),
+        row.driverId === null
+          ? Promise.resolve(undefined)
+          : db
+              .select({ id: users.id, email: users.email })
+              .from(users)
+              .where(eq(users.id, row.driverId))
+              .then((accounts) => accounts[0]),
+        db
+          .select({
+            createdAt: loadCodes.createdAt,
+            usedAt: loadCodes.usedAt,
+            revokedAt: loadCodes.revokedAt,
+          })
+          .from(loadCodes)
+          .where(eq(loadCodes.loadId, loadId))
+          .orderBy(asc(loadCodes.createdAt), asc(loadCodes.id)),
+        db
+          .select()
+          .from(loadAddressEdits)
+          .where(eq(loadAddressEdits.loadId, loadId))
+          .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id)),
+        db
+          .select()
+          .from(deliveryReceipts)
+          .where(eq(deliveryReceipts.loadId, loadId))
+          .then((rows) => rows[0]),
+        db
+          .select({
+            recordedAt: trackingPoints.recordedAt,
+            lat: trackingPoints.lat,
+            lng: trackingPoints.lng,
+            accuracyMeters: trackingPoints.accuracyMeters,
+            isMocked: trackingPoints.isMocked,
+          })
+          .from(trackingPoints)
+          .where(eq(trackingPoints.loadId, loadId))
+          .orderBy(asc(trackingPoints.recordedAt)),
+        db
+          .select()
+          .from(routeSummaries)
+          .where(eq(routeSummaries.loadId, loadId))
+          .then((rows) => rows[0]),
+        db
+          .select()
+          .from(fraudFlags)
+          .where(eq(fraudFlags.loadId, loadId))
+          .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
+          .limit(LIST_LIMIT),
+      ]);
 
     if (!shipperAccount) throw new Error("shipper account missing");
     const timeline = loadTimeline({
@@ -473,40 +447,62 @@ export class AdminPanelService {
       });
     }
 
-    let pix: AdminLoadDetailResponse["pix"] = null;
-    if (charge !== undefined) {
-      const [paymentRows, reversalRows, returned] = await Promise.all([
-        db
-          .select({
-            endToEndId: pixPayments.endToEndId,
-            amountCents: pixPayments.amountCents,
-            disposition: pixPayments.disposition,
-            paidAt: pixPayments.paidAt,
-            createdAt: pixPayments.createdAt,
-          })
-          .from(pixPayments)
-          .where(eq(pixPayments.chargeId, charge.id))
-          .orderBy(asc(pixPayments.createdAt), asc(pixPayments.id)),
-        db
-          .select({
-            endToEndId: pixChargeReversals.endToEndId,
-            amountCents: pixChargeReversals.amountCents,
-            reason: pixChargeReversals.reason,
-            origin: pixChargeReversals.origin,
-            createdAt: pixChargeReversals.createdAt,
-          })
-          .from(pixChargeReversals)
-          .where(eq(pixChargeReversals.chargeId, charge.id))
-          .orderBy(asc(pixChargeReversals.createdAt), asc(pixChargeReversals.id)),
-        this.pixRecords.wasReturned(db, loadId),
-      ]);
+    const pix: AdminLoadDetailResponse["pix"] = await db.transaction(async (tx) => {
+      const returned = await this.pixRecords.wasReturned(tx, loadId);
+      const [charge] = await tx
+        .select({
+          id: pixCharges.id,
+          status: pixCharges.status,
+          provider: pixCharges.provider,
+          providerChargeId: pixCharges.providerChargeId,
+          baseCents: pixCharges.baseCents,
+          feeCents: pixCharges.feeCents,
+          totalCents: pixCharges.totalCents,
+          expiresAt: pixCharges.expiresAt,
+          paidAt: pixCharges.paidAt,
+          createdAt: pixCharges.createdAt,
+        })
+        .from(pixCharges)
+        .where(eq(pixCharges.loadId, loadId))
+        .limit(1);
+      if (charge === undefined) return null;
+      const paymentRows = await tx
+        .select({
+          endToEndId: pixPayments.endToEndId,
+          amountCents: pixPayments.amountCents,
+          disposition: pixPayments.disposition,
+          paidAt: pixPayments.paidAt,
+          createdAt: pixPayments.createdAt,
+        })
+        .from(pixPayments)
+        .where(eq(pixPayments.chargeId, charge.id))
+        .orderBy(
+          asc(pixPayments.createdAt),
+          sql`case when ${pixPayments.disposition} = 'applied' then 0 else 1 end`,
+          asc(pixPayments.id),
+        );
+      const reversalRows = await tx
+        .select({
+          endToEndId: pixChargeReversals.endToEndId,
+          amountCents: pixChargeReversals.amountCents,
+          reason: pixChargeReversals.reason,
+          origin: pixChargeReversals.origin,
+          createdAt: pixChargeReversals.createdAt,
+        })
+        .from(pixChargeReversals)
+        .where(eq(pixChargeReversals.chargeId, charge.id))
+        .orderBy(asc(pixChargeReversals.createdAt), asc(pixChargeReversals.id));
+
       const extraCents = paymentRows
         .filter((payment) => payment.disposition !== "applied")
         .reduce((sum, payment) => sum + payment.amountCents, 0);
-      const refundedCents = reversalRows
-        .filter((reversal) => reversal.reason !== "med")
+      const hasExtra = paymentRows.some((payment) => payment.disposition !== "applied");
+      const hasApplied = paymentRows.some((payment) => payment.disposition === "applied");
+      const hasMed = reversalRows.some((reversal) => reversal.reason === "med");
+      const resolvedCents = reversalRows
+        .filter((reversal) => !hasApplied || reversal.reason !== "med")
         .reduce((sum, reversal) => sum + reversal.amountCents, 0);
-      pix = {
+      return {
         charge: {
           status: charge.status,
           provider: charge.provider,
@@ -533,9 +529,10 @@ export class AdminPanelService {
           createdAt: reversal.createdAt.toISOString(),
         })),
         returned,
-        unreturnedExtraCents: Math.max(0, extraCents - refundedCents),
+        unreturnedExtraCents: Math.max(0, extraCents - resolvedCents),
+        medAmbiguous: hasMed && hasExtra && hasApplied,
       };
-    }
+    });
 
     const result: AdminLoadDetailResponse = {
       load: {

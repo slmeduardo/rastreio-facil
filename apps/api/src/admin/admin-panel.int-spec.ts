@@ -1196,6 +1196,59 @@ describe("shared device flags in the panel (AC-17.3)", () => {
   });
 });
 
+async function chargeForLoad(loadId: string) {
+  const [charge] = await testApp.db
+    .select()
+    .from(pixCharges)
+    .where(eq(pixCharges.loadId, loadId))
+    .limit(1);
+  if (!charge) throw new Error("charge missing");
+  return charge;
+}
+
+function pixEndToEndId(): string {
+  return randomUUID().replaceAll("-", "");
+}
+
+async function insertPixPayment(
+  chargeId: string,
+  disposition: "applied" | "late" | "duplicate" | "amount_mismatch",
+  amountCents: number,
+  options: { id?: string; createdAt?: Date; paidAt?: Date | null } = {},
+): Promise<string> {
+  const endToEndId = pixEndToEndId();
+  const createdAt = options.createdAt ?? new Date(Date.now() - 60_000);
+  await testApp.db.insert(pixPayments).values({
+    ...(options.id === undefined ? {} : { id: options.id }),
+    chargeId,
+    endToEndId,
+    amountCents,
+    disposition,
+    paidAt: options.paidAt === undefined ? createdAt : options.paidAt,
+    createdAt,
+  });
+  return endToEndId;
+}
+
+async function insertPixReversal(
+  chargeId: string,
+  reason: "med" | "refund",
+  amountCents: number,
+  options: { id?: string; origin?: "webhook" | "support"; createdAt?: Date } = {},
+): Promise<string> {
+  const endToEndId = pixEndToEndId();
+  await testApp.db.insert(pixChargeReversals).values({
+    ...(options.id === undefined ? {} : { id: options.id }),
+    chargeId,
+    endToEndId,
+    amountCents,
+    reason,
+    origin: options.origin ?? "webhook",
+    createdAt: options.createdAt ?? new Date(Date.now() - 30_000),
+  });
+  return endToEndId;
+}
+
 describe("support panel Pix records (AC-25.1, AC-25.2)", () => {
   it("AC-25.1 returns the charge, payments and reversal of a paid load in order", async () => {
     const admin = await createAdmin(testApp.app, "support");
@@ -1329,6 +1382,7 @@ describe("support panel Pix records (AC-25.1, AC-25.2)", () => {
     expect(medRes.statusCode).toBe(200);
     const medBody = adminLoadDetailResponseSchema.parse(JSON.parse(medRes.body));
     expect(medBody.pix?.returned).toBe(true);
+    expect(medBody.pix?.medAmbiguous).toBe(false);
     expect(medBody.pix?.reversals).toHaveLength(1);
     expect(medBody.pix?.reversals[0]).toMatchObject({
       endToEndId: medReversalId,
@@ -1361,6 +1415,7 @@ describe("support panel Pix records (AC-25.1, AC-25.2)", () => {
     const lateBody = adminLoadDetailResponseSchema.parse(JSON.parse(lateRes.body));
     expect(lateBody.pix?.returned).toBe(false);
     expect(lateBody.pix?.unreturnedExtraCents).toBe(700);
+    expect(lateBody.pix?.medAmbiguous).toBe(false);
     expect(lateBody.pix?.payments).toEqual([
       {
         endToEndId: latePaymentId,
@@ -1419,5 +1474,142 @@ describe("support panel Pix records (AC-25.1, AC-25.2)", () => {
     expect(pix.reversals).toEqual([]);
     expect(pix.returned).toBe(false);
     expect(pix.unreturnedExtraCents).toBe(0);
+    expect(pix.medAmbiguous).toBe(false);
+  });
+
+  it("AC-25.2 counts a MED against a late-only payment when no payment was applied", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "payment_expired",
+    });
+    const charge = await chargeForLoad(loadId);
+    await insertPixPayment(charge.id, "late", 700);
+    await insertPixReversal(charge.id, "med", 700);
+
+    const res = await adminCall(session.token, "GET", `/admin/loads/${loadId}`);
+    expect(res.statusCode).toBe(200);
+    const pix = adminLoadDetailResponseSchema.parse(JSON.parse(res.body)).pix;
+    if (pix === null) throw new Error("pix missing");
+    expect(pix.returned).toBe(true);
+    expect(pix.unreturnedExtraCents).toBe(0);
+    expect(pix.medAmbiguous).toBe(false);
+  });
+
+  it("AC-25.2 keeps the extra total from a MED when an applied payment exists and flags it", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const charge = await chargeForLoad(loadId);
+    await insertPixPayment(charge.id, "applied", RULES.LOAD_PRICE_CENTS);
+    await insertPixPayment(charge.id, "duplicate", 1_500);
+    await insertPixReversal(charge.id, "med", 1_500);
+
+    const res = await adminCall(session.token, "GET", `/admin/loads/${loadId}`);
+    expect(res.statusCode).toBe(200);
+    const pix = adminLoadDetailResponseSchema.parse(JSON.parse(res.body)).pix;
+    if (pix === null) throw new Error("pix missing");
+    expect(pix.returned).toBe(true);
+    expect(pix.unreturnedExtraCents).toBe(1_500);
+    expect(pix.medAmbiguous).toBe(true);
+  });
+
+  it("AC-25.2 clamps a refund larger than the extras to zero and flags the load as returned", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const charge = await chargeForLoad(loadId);
+    await insertPixPayment(charge.id, "applied", RULES.LOAD_PRICE_CENTS);
+    await insertPixPayment(charge.id, "duplicate", 1_500);
+    await insertPixReversal(charge.id, "refund", 2_000, { origin: "support" });
+
+    const res = await adminCall(session.token, "GET", `/admin/loads/${loadId}`);
+    expect(res.statusCode).toBe(200);
+    const pix = adminLoadDetailResponseSchema.parse(JSON.parse(res.body)).pix;
+    if (pix === null) throw new Error("pix missing");
+    expect(pix.returned).toBe(true);
+    expect(pix.unreturnedExtraCents).toBe(0);
+    expect(pix.medAmbiguous).toBe(false);
+  });
+
+  it("AC-25.2 reports the remainder of a partial refund of an extra payment", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const charge = await chargeForLoad(loadId);
+    await insertPixPayment(charge.id, "applied", RULES.LOAD_PRICE_CENTS);
+    await insertPixPayment(charge.id, "duplicate", 1_500);
+    await insertPixReversal(charge.id, "refund", 500, { origin: "support" });
+
+    const res = await adminCall(session.token, "GET", `/admin/loads/${loadId}`);
+    expect(res.statusCode).toBe(200);
+    const pix = adminLoadDetailResponseSchema.parse(JSON.parse(res.body)).pix;
+    if (pix === null) throw new Error("pix missing");
+    expect(pix.returned).toBe(false);
+    expect(pix.unreturnedExtraCents).toBe(1_000);
+    expect(pix.medAmbiguous).toBe(false);
+  });
+
+  it("AC-25.1 orders tied payments with applied first and then by id, and reversals by id", async () => {
+    const admin = await createAdmin(testApp.app, "support");
+    const session = await loginAdmin(testApp.app, admin.admin);
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const charge = await chargeForLoad(loadId);
+    const at = new Date(Date.now() - 60_000);
+    const lowId = "00000000-0000-4000-8000-000000000001";
+    const middleId = "77777777-7777-4777-8777-777777777777";
+    const highId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const duplicateOne = await insertPixPayment(charge.id, "duplicate", 100, {
+      id: lowId,
+      createdAt: at,
+    });
+    const duplicateTwo = await insertPixPayment(charge.id, "duplicate", 200, {
+      id: middleId,
+      createdAt: at,
+    });
+    const applied = await insertPixPayment(charge.id, "applied", RULES.LOAD_PRICE_CENTS, {
+      id: highId,
+      createdAt: at,
+    });
+    const reversalLow = await insertPixReversal(charge.id, "refund", 100, {
+      id: lowId,
+      createdAt: at,
+    });
+    const reversalHigh = await insertPixReversal(charge.id, "refund", 100, {
+      id: highId,
+      createdAt: at,
+    });
+
+    const res = await adminCall(session.token, "GET", `/admin/loads/${loadId}`);
+    expect(res.statusCode).toBe(200);
+    const pix = adminLoadDetailResponseSchema.parse(JSON.parse(res.body)).pix;
+    if (pix === null) throw new Error("pix missing");
+    expect(pix.payments.map((payment) => payment.endToEndId)).toEqual([
+      applied,
+      duplicateOne,
+      duplicateTwo,
+    ]);
+    expect(pix.reversals.map((reversal) => reversal.endToEndId)).toEqual([
+      reversalLow,
+      reversalHigh,
+    ]);
   });
 });

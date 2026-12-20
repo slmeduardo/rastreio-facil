@@ -300,6 +300,7 @@ export const adminPixSchema = z.strictObject({
   reversals: z.array(adminPixReversalSchema),
   returned: z.boolean(),
   unreturnedExtraCents: z.int().nonnegative(),
+  medAmbiguous: z.boolean(),
 });
 export type AdminPix = z.infer<typeof adminPixSchema>;
 
