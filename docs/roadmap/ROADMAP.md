@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                                              | Entrega                                                                                          | Regras       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------ |
+| [25 Pix da carga no painel](parts/25-admin-pix.md) | O suporte vê cobrança, pagamentos e devoluções de Pix no detalhe da carga, com o recebido a mais | 4.2, 4.3, 12 |
 
 ## Próximo
 
