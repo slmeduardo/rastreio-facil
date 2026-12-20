@@ -18,6 +18,7 @@ import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
 import { loads, trackingPoints, users } from "../db/schema.js";
 import { DriverLoadsService } from "./driver-loads.service.js";
+import { liveCoveragePercent, readLiveCoverageHoles } from "./live-coverage.js";
 import { liveNumbers } from "./live-numbers.js";
 import { trackingLimit } from "./load-closing.service.js";
 import {
@@ -196,9 +197,15 @@ export class TrackingService {
       .where(visible);
     if (!load?.startedAt) throw notFound();
     // The condition is repeated: nothing is returned if the load closes between the two reads.
-    const points = (await readNewestTrackingPoints(this.database.db, [loadId])).get(loadId) ?? [];
+    const startedAt = load.startedAt.getTime();
+    const [pointsByLoad, holesByLoad] = await Promise.all([
+      readNewestTrackingPoints(this.database.db, [loadId]),
+      readLiveCoverageHoles(this.database.db, [{ loadId, startedAt, now: load.now }]),
+    ]);
+    const points = pointsByLoad.get(loadId) ?? [];
+    const holes = holesByLoad.get(loadId);
     const live = liveNumbers({
-      startedAt: load.startedAt.getTime(),
+      startedAt,
       now: load.now,
       points: points.map((point) => ({
         at: point.recordedAt.getTime(),
@@ -206,6 +213,13 @@ export class TrackingService {
         lng: point.lng,
       })),
       dropoff: { lat: load.dropoffLat, lng: load.dropoffLng },
+      coveragePercent: liveCoveragePercent({
+        startedAt,
+        now: load.now,
+        firstAt: holes?.firstAt ?? null,
+        lastAt: holes?.lastAt ?? null,
+        gaps: holes?.gaps ?? [],
+      }),
     });
     return {
       startedAt: load.startedAt.toISOString(),

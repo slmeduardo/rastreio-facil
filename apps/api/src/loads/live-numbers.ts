@@ -1,5 +1,5 @@
 import { distanceMeters, type LoadLive, type Position, RULES } from "@rastreio/shared";
-import { coveragePercent, STATIONARY_METERS } from "./coverage.js";
+import { STATIONARY_METERS } from "./coverage.js";
 import { TRACKING_CLOCK_SKEW_MS } from "./tracking-limits.js";
 
 export interface LivePoint extends Position {
@@ -9,19 +9,22 @@ export interface LivePoint extends Position {
 export interface LiveNumbersInput {
   startedAt: number;
   now: number;
-  /** By device time, in any order. */
+  /** By device time, in any order. Only the newest 5000 points read; coverage uses every point. */
   points: readonly LivePoint[];
   dropoff: Position;
+  /** Over every point of the load in `[startedAt, now]` (live-coverage.ts). */
+  coveragePercent: number;
 }
 
 const QUIET_MS = RULES.SIGNAL_QUIET_MINUTES * 60_000;
 
 /**
  * The live summary of a load in tracking (sections 6.2 and 7): straight-line kilometres left,
- * coverage until the last point, silence and a stop at the same place.
+ * silence and a stop at the same place, from the newest points; the coverage comes from every point
+ * of the load in the period (part 24, AC-24.1).
  */
 export function liveNumbers(input: LiveNumbersInput): LoadLive {
-  const { startedAt, now, points, dropoff } = input;
+  const { startedAt, now, points, dropoff, coveragePercent: coverage } = input;
   // The same window the upload accepts: the phone clock may be a few minutes off.
   const sorted = points
     .filter(
@@ -29,7 +32,6 @@ export function liveNumbers(input: LiveNumbersInput): LoadLive {
         point.at >= startedAt - TRACKING_CLOCK_SKEW_MS && point.at <= now + TRACKING_CLOCK_SKEW_MS,
     )
     .sort((a, b) => a.at - b.at);
-  const coverage = coveragePercent({ startedAt, endedAt: now, points: sorted, endPosition: null });
   const latest = sorted[sorted.length - 1];
 
   if (!latest) {

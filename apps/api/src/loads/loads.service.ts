@@ -3,6 +3,11 @@ import type { AdminReceiptResponse, ApiError, Load, LoadLive, LoadReceipt } from
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { DatabaseService } from "../db/database.service.js";
 import { deliveryReceipts, loadAddressEdits, loadCodes, loads, pixCharges } from "../db/schema.js";
+import {
+  type LiveCoverageHoles,
+  liveCoveragePercent,
+  readLiveCoverageHoles,
+} from "./live-coverage.js";
 import { liveNumbers } from "./live-numbers.js";
 import { loadTimeline, type TimelineAddressEdit, type TimelineCode } from "./load-timeline.js";
 import { ReceiptStorage } from "./receipt-storage.js";
@@ -130,9 +135,20 @@ export class LoadsService {
       trackingIds.length > 0
         ? await readNewestTrackingPoints(this.database.db, trackingIds)
         : new Map();
+    const coverageWindows = rows.flatMap(({ load, now }) =>
+      load.status === "tracking" && load.trackingStartedAt
+        ? [{ loadId: load.id, startedAt: load.trackingStartedAt.getTime(), now }]
+        : [],
+    );
+    const holesByLoad = await readLiveCoverageHoles(this.database.db, coverageWindows);
     const result: Load[] = [];
     for (const { load, charge, code, receiptTakenAt, now } of rows) {
-      const live = this.liveOf(load, now, pointsByLoad.get(load.id) ?? []);
+      const live = this.liveOf(
+        load,
+        now,
+        pointsByLoad.get(load.id) ?? [],
+        holesByLoad.get(load.id),
+      );
       result.push({
         id: load.id,
         status: load.status,
@@ -222,15 +238,17 @@ export class LoadsService {
     return byLoad;
   }
 
-  /** Only in tracking, with the same points and limit as the view. */
+  /** Only in tracking: every point for the coverage, the newest 5000 for the other numbers. */
   private liveOf(
     load: typeof loads.$inferSelect,
     now: number,
     points: readonly TrackingPointReading[],
+    holes: LiveCoverageHoles | undefined,
   ): LoadLive | null {
     if (load.status !== "tracking" || !load.trackingStartedAt) return null;
+    const startedAt = load.trackingStartedAt.getTime();
     return liveNumbers({
-      startedAt: load.trackingStartedAt.getTime(),
+      startedAt,
       now,
       points: points.map((point) => ({
         at: point.recordedAt.getTime(),
@@ -238,6 +256,13 @@ export class LoadsService {
         lng: point.lng,
       })),
       dropoff: { lat: load.dropoffLat, lng: load.dropoffLng },
+      coveragePercent: liveCoveragePercent({
+        startedAt,
+        now,
+        firstAt: holes?.firstAt ?? null,
+        lastAt: holes?.lastAt ?? null,
+        gaps: holes?.gaps ?? [],
+      }),
     });
   }
 }

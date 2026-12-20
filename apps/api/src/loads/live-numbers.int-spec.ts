@@ -7,8 +7,9 @@ import {
   type Position,
   RULES,
 } from "@rastreio/shared";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { trackingPoints } from "../db/schema.js";
+import { loads, trackingPoints } from "../db/schema.js";
 import {
   createUserWithSession,
   expectApiError,
@@ -16,6 +17,7 @@ import {
   insertLoad,
 } from "../test/auth-fixtures.js";
 import { createTestApp, type TestApp } from "../test/test-app.js";
+import { coveragePercent } from "./coverage.js";
 
 let testApp: TestApp;
 
@@ -65,14 +67,120 @@ interface TestPoint {
 }
 
 async function addPoints(loadId: string, points: TestPoint[]): Promise<void> {
-  await testApp.db
-    .insert(trackingPoints)
-    .values(
-      points.map((point) => ({ loadId, recordedAt: point.at, lat: point.lat, lng: point.lng })),
-    );
+  for (let index = 0; index < points.length; index += 1000) {
+    await testApp.db
+      .insert(trackingPoints)
+      .values(
+        points
+          .slice(index, index + 1000)
+          .map((point) => ({ loadId, recordedAt: point.at, lat: point.lat, lng: point.lng })),
+      );
+  }
 }
 
 const expectedKm = (position: Position) => Math.round(distanceMeters(position, DROPOFF) / 100) / 10;
+
+/** A tracking load whose tracking started at `startedAt` (test database only). */
+async function trackingLoadStartedAt(startedAt: Date) {
+  const { shipper, driver, id } = await trackingLoad();
+  await testApp.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.update(loads).set({ trackingStartedAt: startedAt }).where(eq(loads.id, id));
+  });
+  return { shipper, driver, id };
+}
+
+/** Deterministic PRNG (mulberry32) so the random cases are reproducible. */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function pick(next: () => number, options: readonly number[]): number {
+  const index = Math.min(options.length - 1, Math.floor(next() * options.length));
+  return options[index] ?? 0;
+}
+
+describe("live coverage with every point (AC-24.1)", () => {
+  it("AC-24.1 a long tracking with more than 5000 points and no gap has 100% coverage", async () => {
+    const now = Date.now();
+    const startedAt = new Date(now - 60 * MIN);
+    const { shipper, id } = await trackingLoadStartedAt(startedAt);
+    const points: TestPoint[] = [
+      { at: new Date(now - 59 * MIN), lat: -23.5, lng: -46.6 },
+      { at: new Date(now - 35 * MIN), lat: -23.6, lng: -46.7 },
+    ];
+    const denseStart = now - 10 * MIN;
+    for (let index = 0; index < 5_100; index += 1) {
+      points.push({
+        at: new Date(denseStart + index * 100),
+        lat: -23.6 - index * 0.000001,
+        lng: -46.7,
+      });
+    }
+    await addPoints(id, points);
+
+    const tracking = (await view(shipper.token, id)).json<LoadTracking>();
+    expect(tracking.coveragePercent).toBe(100);
+    expect((await detail(shipper.token, id)).json<Load>().live?.coveragePercent).toBe(100);
+    expect(
+      (await listLoads(shipper.token)).find((load) => load.id === id)?.live?.coveragePercent,
+    ).toBe(100);
+  });
+
+  it("AC-24.1 matches coveragePercent on seeded random point sets with stops and moving gaps", async () => {
+    const baseNow = Date.now();
+    const next = seededRandom(0x24a1);
+    for (let trial = 0; trial < 8; trial += 1) {
+      const firstGap = pick(next, [2, 10, 35, 50]);
+      const thenGaps = [1, 5, 20, 35, 50, 80];
+      const count = 5 + Math.floor(next() * 5);
+      let minute = firstGap;
+      let lat = -23.5 + next() * 0.1;
+      let lng = -46.6 + next() * 0.1;
+      const offsets: { minute: number; lat: number; lng: number }[] = [{ minute, lat, lng }];
+      for (let index = 1; index < count; index += 1) {
+        minute += pick(next, thenGaps);
+        if (next() < 0.4) {
+          // A stop: under 300 m from the previous point.
+          lat += (next() - 0.5) * 0.002;
+          lng += (next() - 0.5) * 0.002;
+        } else {
+          // Moving: more than 1 km from the previous point.
+          lat += (next() < 0.5 ? -1 : 1) * (0.01 + next() * 0.05);
+          lng += (next() - 0.5) * 0.1;
+        }
+        offsets.push({ minute, lat, lng });
+      }
+      const finalGap = pick(next, [1, 5, 20, 40]);
+      const duration = (minute + finalGap) * MIN;
+      const startedAt = new Date(baseNow - duration);
+      const { shipper, id } = await trackingLoadStartedAt(startedAt);
+      const points: TestPoint[] = offsets.map((offset) => ({
+        at: new Date(startedAt.getTime() + offset.minute * MIN),
+        lat: offset.lat,
+        lng: offset.lng,
+      }));
+      await addPoints(id, points);
+
+      const tracking = (await view(shipper.token, id)).json<LoadTracking>();
+      const expected = coveragePercent({
+        startedAt: startedAt.getTime(),
+        endedAt: Date.now(),
+        points: points.map((point) => ({ at: point.at.getTime(), lat: point.lat, lng: point.lng })),
+        endPosition: null,
+      });
+      expect(tracking.coveragePercent).toBe(expected);
+      expect((await detail(shipper.token, id)).json<Load>().live?.coveragePercent).toBe(expected);
+    }
+  });
+});
 
 describe("live numbers (AC-04.12)", () => {
   it("AC-04.12 returns the latest signal, straight-line km and coverage in the view and in the load summary", async () => {
