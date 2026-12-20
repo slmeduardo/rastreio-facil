@@ -1,6 +1,6 @@
 # 24 — Regras de negócio que o código não seguia
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `fix/audit-rules`
 - **Regras:** 3, 4.2, 5.1, 5.4 a 5.6, 6.1 a 6.4, 7 e 13 de [business-rules.md](../../product/business-rules.md)
 

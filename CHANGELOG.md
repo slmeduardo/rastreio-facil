@@ -3,6 +3,25 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 24 — Regras de negócio que o código não seguia (2026-12-20)
+
+O que a conferência de `business-rules.md` com o código de 2026-12-20 achou e que não dependia do dono.
+
+### Corrigido
+
+- A cobertura ao vivo conta todos os pontos da carga (antes, só os 5.000 mais novos: uma viagem perfeita de mais de
+  14 h aparecia com a cobertura caindo) e para no fim do prazo de 96 h.
+- Passadas as 96 h, o celular para de coletar posições (mantendo o envio do canhoto e dos pontos que estão na fila),
+  "Fotografar canhoto" some, e motorista e embarcador veem até quando sai o resultado. "Encerrar carga" some na web.
+- Carga paga com Pix devolvido pelo banco mostra "Pix devolvido" e manda falar com o suporte, sem prometer crédito nem
+  oferecer cancelar ou liberar o motorista.
+- O embarcador vê o primeiro nome do motorista na carga vinculada e em rastreio (ADR 0029); os textos de cadastro e
+  "Minha conta" dizem o que cada lado vê de verdade.
+- Consentimento e termos citam a equipe de suporte e o OpenFreeMap; a carga vinculada não diz mais que o rastreio liga
+  sozinho.
+- A carga vinculada se atualiza a cada 60 s na tela do motorista, o nome da carga aparece na viagem e o Pix com o
+  relógio zerado diz para aguardar a confirmação em vez de "Nada foi cobrado".
+
 ## Parte 23 — Viagem sem internet e canhoto que não se perde (2026-12-19)
 
 O que a auditoria do app e do deploy de 2026-12-19 achou e que fazia um motorista perder os R$ 7.
