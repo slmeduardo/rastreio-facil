@@ -5,17 +5,18 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Próximo".
+| Parte                          | Entrega                                                                                                                                                                                 | Regras        |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 28 Ações de dinheiro no painel | Decidir prêmio em análise, devolver Pix e crédito, usar o fundo e corrigir entrega comprovada, sempre com dois aprovadores e registro imutável. [Spec](parts/28-admin-money-actions.md) | 8, 11, 12, 15 |
 
 ## Próximo
 
 A interface vem antes das features, para tudo nascer no padrão visual.
 
-| Parte                          | Entrega                                                                                                                                                                                                                                                                                                                     | Regras       |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| 07 Rastreio em aparelho        | **Guardada: só executar quando o dono pedir.** Viagem de até 7 dias com o app minimizado, com ou sem internet: 1 ponto a cada 5 min (10 parado), envio quando houver rede, aviso "O rastreio parou", guia de bateria, início automático a 500 m e "Entregou? Envie o canhoto". [Spec aprovada](parts/07-device-tracking.md) | 6.1 a 6.4, 7 |
-| 28 Ações de dinheiro no painel | Devolver Pix, crédito manual, usar o fundo, liberar ou reter prêmio e corrigir desfecho, sempre com dois aprovadores e registro imutável                                                                                                                                                                                    | 8, 11, 15    |
-| 29 LGPD                        | Conta banida exporta ou exclui pelos canais da LGPD; foto do canhoto sem EXIF                                                                                                                                                                                                                                               | 12, 13       |
+| Parte                   | Entrega                                                                                                                                                                                                                                                                                                                     | Regras       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 07 Rastreio em aparelho | **Guardada: só executar quando o dono pedir.** Viagem de até 7 dias com o app minimizado, com ou sem internet: 1 ponto a cada 5 min (10 parado), envio quando houver rede, aviso "O rastreio parou", guia de bateria, início automático a 500 m e "Entregou? Envie o canhoto". [Spec aprovada](parts/07-device-tracking.md) | 6.1 a 6.4, 7 |
+| 29 LGPD                 | Conta banida exporta ou exclui pelos canais da LGPD; foto do canhoto sem EXIF                                                                                                                                                                                                                                               | 12, 13       |
 
 ## Depois
 
