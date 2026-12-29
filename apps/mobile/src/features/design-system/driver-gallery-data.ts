@@ -113,6 +113,7 @@ const HISTORY: WalletEntry[] = [
     amountCents: 700,
     createdAt: "2026-12-10T17:00:00.000Z",
     availableAt: "2026-12-17T17:00:00.000Z",
+    heldUntil: null,
     withdrawal: null,
   },
   {
@@ -121,6 +122,7 @@ const HISTORY: WalletEntry[] = [
     amountCents: -700,
     createdAt: "2026-12-11T12:30:00.000Z",
     availableAt: "2026-12-11T12:30:00.000Z",
+    heldUntil: null,
     withdrawal: { status: "paid", feeCents: 15 },
   },
   {
@@ -129,6 +131,20 @@ const HISTORY: WalletEntry[] = [
     amountCents: 700,
     createdAt: "2026-12-16T19:20:00.000Z",
     availableAt: "2099-12-23T12:00:00.000Z",
+    heldUntil: null,
+    withdrawal: null,
+  },
+];
+
+const HELD_HISTORY: WalletEntry[] = [
+  HISTORY[0] as WalletEntry,
+  {
+    id: "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+    kind: "reward",
+    amountCents: 700,
+    createdAt: "2026-12-16T19:20:00.000Z",
+    availableAt: "2099-12-23T12:00:00.000Z",
+    heldUntil: "2099-12-23T12:00:00.000Z",
     withdrawal: null,
   },
 ];
@@ -144,8 +160,15 @@ export const GALLERY_WALLET: Wallet = {
     pixKey: "motorista@exemplo.com",
   },
   blockedUntil: null,
-  feeCents: 15,
+  feeCents: 0,
   history: HISTORY,
+};
+
+/** A wallet with a reward under review (`heldUntil`): "Em análise até …". */
+export const GALLERY_HELD_WALLET: Wallet = {
+  ...GALLERY_WALLET,
+  pendingCents: 700,
+  history: HELD_HISTORY,
 };
 
 type GalleryReply = { ok: true; data: unknown } | { ok: false; status: number; body: unknown };
@@ -203,6 +226,14 @@ export const GALLERY_API_RESULT_INTERRUPTED = createDriverApi(GALLERY_RESULT_INT
 export const GALLERY_API_WALLET: ApiClient = createGalleryApi((method, path) => {
   if (method === "GET" && path === "/driver/wallet") {
     return { ok: true, data: GALLERY_WALLET };
+  }
+  return { ok: false, status: 404, body: { code: "not_found" } };
+});
+
+/** The same API with a held reward, for the review gallery frame. */
+export const GALLERY_API_HELD_WALLET: ApiClient = createGalleryApi((method, path) => {
+  if (method === "GET" && path === "/driver/wallet") {
+    return { ok: true, data: GALLERY_HELD_WALLET };
   }
   return { ok: false, status: 404, body: { code: "not_found" } };
 });

@@ -374,6 +374,28 @@ describe("AC-04.8 — Totem dos estados finais", () => {
     expectItem(totem?.items[0], { value: formatCents(1500), label: "em crédito" });
   });
 
+  it("AC-27.8 cancelada com Pix devolvido antes do vínculo mostra o aviso sem crédito", () => {
+    const totem = loadTotem(
+      makeLoad({
+        status: "closed",
+        outcome: "cancelled",
+        pix: {
+          status: "paid",
+          baseCents: 1500,
+          feeCents: 15,
+          totalCents: 1515,
+          copyPasteCode: "000201-fake-code",
+          expiresAt: "2026-12-07T12:30:00.000Z",
+          returned: true,
+        },
+      }),
+    );
+
+    expect(totem?.title).toBe("Cancelada: o Pix foi devolvido pelo banco.");
+    expect(totem?.items).toEqual([]);
+    expect(totem?.footnote).toBeUndefined();
+  });
+
   it("AC-04.8 código vencido mostra o valor em crédito", () => {
     const totem = loadTotem(
       makeLoad({

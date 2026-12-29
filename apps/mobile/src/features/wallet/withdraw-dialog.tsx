@@ -1,4 +1,4 @@
-import { formatCents, type Wallet } from "@rastreio/shared";
+import { formatCents, type Wallet, type WithdrawalRequest } from "@rastreio/shared";
 import { useEffect, useRef } from "react";
 import { Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -24,12 +24,15 @@ const row = {
 export function WithdrawDialog({
   visible,
   wallet,
+  purpose,
   onClose,
   onDone,
   embedded = false,
 }: {
   visible: boolean;
   wallet: Wallet;
+  /** `account_closing` withdraws the whole balance, even below the R$ 7 minimum (Part 27). */
+  purpose?: "account_closing";
   onClose(): void;
   /** Passes the wallet returned by the POST; without it, the caller reloads the wallet. */
   onDone(wallet?: Wallet): void;
@@ -60,7 +63,12 @@ export function WithdrawDialog({
       return;
     }
     requestId.current ??= newRequestId();
-    const request = { requestId: requestId.current, amountCents, feeCents: wallet.feeCents };
+    const request: WithdrawalRequest = {
+      requestId: requestId.current,
+      amountCents,
+      feeCents: wallet.feeCents,
+      ...(purpose === undefined ? {} : { purpose }),
+    };
     const result = await submit.submit(() => walletApi.withdraw(api, scope, request));
     if (result === null) {
       return;
@@ -103,12 +111,16 @@ export function WithdrawDialog({
             {formatCents(amountCents)}
           </Text>
         </View>
-        <View style={row}>
-          <Text style={[type.body, { color: colors.label }]}>Taxa do Pix</Text>
-          <Text style={[type.body, { color: colors.label, fontVariant: ["tabular-nums"] }]}>
-            − {formatCents(wallet.feeCents)}
-          </Text>
-        </View>
+        {wallet.feeCents === 0 ? (
+          <Text style={[type.body, { color: colors.label }]}>Sem taxa</Text>
+        ) : (
+          <View style={row}>
+            <Text style={[type.body, { color: colors.label }]}>Taxa do Pix</Text>
+            <Text style={[type.body, { color: colors.label, fontVariant: ["tabular-nums"] }]}>
+              − {formatCents(wallet.feeCents)}
+            </Text>
+          </View>
+        )}
         <View style={row}>
           <Text style={[type.body, { color: colors.label, fontWeight: "700" }]}>Você recebe</Text>
           <Text

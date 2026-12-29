@@ -132,6 +132,10 @@ function defaultMessage(code: ApiErrorCode): string {
       return "As correções acabaram.";
     case "balance_not_acknowledged":
       return "Você tem crédito, que se perde com a exclusão da conta.";
+    case "wallet_balance":
+      return "Saque o saldo da carteira antes de excluir a conta.";
+    case "closing_amount_mismatch":
+      return "O saldo mudou. Atualize a carteira e tente de novo.";
     case "consent_outdated":
       return "O termo de localização mudou. Atualize o app para ver a versão nova.";
     case "receipt_too_far":

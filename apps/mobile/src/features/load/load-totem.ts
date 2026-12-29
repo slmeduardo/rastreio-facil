@@ -186,9 +186,19 @@ export function loadTotem(load: Load, now = correctedNow()): LoadTotem | null {
           };
         }
         case "cancelled":
+          if (load.pix?.returned === true) {
+            return {
+              title: "Cancelada: o Pix foi devolvido pelo banco.",
+              items: [],
+            };
+          }
+          return {
+            title: "Cancelada",
+            items: [{ value: formatCents(load.priceCents), label: "em crédito" }],
+          };
         case "code_expired":
           return {
-            title: load.outcome === "cancelled" ? "Cancelada" : "Código vencido",
+            title: "Código vencido",
             items: [{ value: formatCents(load.priceCents), label: "em crédito" }],
           };
         case "unproven_delivery":

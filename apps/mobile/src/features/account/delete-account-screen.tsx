@@ -4,8 +4,8 @@ import {
   accountDeletionRequestSchema,
   formatCents,
 } from "@rastreio/shared";
-import { Stack } from "expo-router";
-import { useRef, useState } from "react";
+import { router, Stack, useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import { Text, type TextInputInstance } from "react-native";
 import * as authApi from "@/api/auth-api";
 import type { ClientError } from "@/api/client";
@@ -23,6 +23,7 @@ import { FormScreen } from "@/components/form-screen";
 import { LinkButton } from "@/components/link-button";
 import { PasswordField } from "@/components/password-field";
 import { SubmitButton } from "@/components/submit-button";
+import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { useAuth } from "@/features/auth/auth-context";
 import { loginFieldMessages } from "@/features/auth/login-field-messages";
@@ -45,21 +46,40 @@ export const DELETION_NOTICE_LINES: readonly string[] = [
 export const DELETION_UNCONFIRMED =
   "Não foi possível confirmar a exclusão. Se ela aconteceu, você recebe um e-mail e sai do app. Tente de novo.";
 
-/** The shipper has credit; the driver, a wallet balance. */
+/** The shipper has credit; the driver, a wallet balance that must be withdrawn first. */
 const balanceName = (role: AuthUser["role"]) => (role === "driver" ? "saldo" : "crédito");
 
-/** What the person loses by deleting now, by role (AC-03.9, ADR 0042). */
-function balanceNotice(role: AuthUser["role"], cents: number): { title: string; message: string } {
+/** What the shipper loses by deleting now (AC-03.9, ADR 0042). Drivers withdraw first. */
+function creditNotice(cents: number): { title: string; message: string } {
   const value = formatCents(cents);
-  return role === "driver"
-    ? {
-        title: `Você tem ${value} de saldo`,
-        message: "Saque antes de excluir. Se excluir agora, você perde esse valor.",
-      }
-    : {
-        title: `Você tem ${value} de crédito`,
-        message: "Crédito não pode ser sacado. Se excluir a conta, você perde esse valor.",
-      };
+  return {
+    title: `Você tem ${value} de crédito`,
+    message:
+      "Para receber de volta por Pix, fale com o suporte antes de excluir (o contato está nos Termos de uso). Se excluir sem pedir a devolução, você perde esse valor.",
+  };
+}
+
+/** "dd/mm" in São Paulo time, as the API shows the reward release date. */
+const SHORT_DATE = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+});
+
+/** The driver's wallet refusal (`409 wallet_balance`): withdraw, or wait for the release. */
+function walletBalanceText(refusal: {
+  availableCents: number;
+  pendingCents: number;
+  releasesAt: string | null;
+}): string {
+  if (refusal.pendingCents === 0) {
+    return `Você tem ${formatCents(refusal.availableCents)} na carteira. Saque tudo antes de excluir a conta.`;
+  }
+  const total = formatCents(refusal.availableCents + refusal.pendingCents);
+  if (refusal.releasesAt === null) {
+    return `Você tem ${total} a receber. Você poderá sacar e excluir a conta quando esse valor for liberado.`;
+  }
+  return `Você tem ${total} a receber. Você poderá sacar e excluir a conta a partir de ${SHORT_DATE.format(new Date(refusal.releasesAt))}.`;
 }
 
 type DeletionField = "password";
@@ -80,7 +100,11 @@ export function deletionErrorMessage(error: ClientError, role: AuthUser["role"])
     case "unexpected":
       return DELETION_UNCONFIRMED;
     case "api":
-      if (error.error.code === "invalid_body" || error.error.code === "balance_not_acknowledged") {
+      if (
+        error.error.code === "invalid_body" ||
+        error.error.code === "balance_not_acknowledged" ||
+        error.error.code === "wallet_balance"
+      ) {
         return null;
       }
       if (error.error.code === "active_load") {
@@ -108,12 +132,25 @@ export function DeleteAccountScreen() {
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<DeletionField>>({});
   const submit = useSubmit<undefined>();
-  // Set once the API says there is a balance or credit to lose; the notice and box then stay.
+  // Set once the API says the shipper has credit to lose; the notice and box then stay.
   const [lostCents, setLostCents] = useState<number | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  // Set once the API says the driver's wallet must be emptied first (409 wallet_balance).
+  const [walletRefusal, setWalletRefusal] = useState<{
+    availableCents: number;
+    pendingCents: number;
+    releasesAt: string | null;
+  } | null>(null);
   // Set once the API refuses because of an active load; the notice and the way to the loads stay.
   const [blockingStatus, setBlockingStatus] = useState<AccountDeletionBlockingStatus | null>(null);
   const passwordRef = useRef<TextInputInstance>(null);
+
+  // Returning from the closing withdrawal leaves the old refusal stale: deletion can be tried again.
+  useFocusEffect(
+    useCallback(() => {
+      setWalletRefusal(null);
+    }, []),
+  );
 
   async function send(): Promise<void> {
     if (lostCents !== null && !acknowledged) {
@@ -157,11 +194,22 @@ export function DeleteAccountScreen() {
     if (failure.kind === "api" && failure.error.code === "balance_not_acknowledged") {
       setLostCents(failure.error.balanceCents);
       setAcknowledged(false);
+      setWalletRefusal(null);
+      setBlockingStatus(null);
+    } else if (failure.kind === "api" && failure.error.code === "wallet_balance") {
+      setWalletRefusal({
+        availableCents: failure.error.availableCents,
+        pendingCents: failure.error.pendingCents,
+        releasesAt: failure.error.releasesAt,
+      });
+      setLostCents(null);
+      setAcknowledged(false);
       setBlockingStatus(null);
     } else if (failure.kind === "api" && failure.error.code === "active_load") {
       setBlockingStatus(failure.error.loadStatus);
       setLostCents(null);
       setAcknowledged(false);
+      setWalletRefusal(null);
     } else {
       setBlockingStatus(null); // another failure: the load notice may be stale
     }
@@ -177,10 +225,11 @@ export function DeleteAccountScreen() {
   const handledByState =
     submit.error?.kind === "api" &&
     (submit.error.error.code === "active_load" ||
-      submit.error.error.code === "balance_not_acknowledged");
+      submit.error.error.code === "balance_not_acknowledged" ||
+      submit.error.error.code === "wallet_balance");
   const general =
     submit.error === null || handledByState ? null : deletionErrorMessage(submit.error, role);
-  const balance = lostCents === null ? null : balanceNotice(role, lostCents);
+  const credit = lostCents === null ? null : creditNotice(lostCents);
 
   return (
     <FormScreen onSubmit={() => void send()}>
@@ -203,18 +252,31 @@ export function DeleteAccountScreen() {
         autoComplete="current-password"
         textContentType="password"
       />
-      {balance === null || lostCents === null ? null : (
+      {credit === null || lostCents === null || role !== "shipper" ? null : (
         <>
-          <Notice title={balance.title} message={balance.message} />
-          {role === "driver" ? (
-            <LinkButton href="/wallet" label="Ir para a carteira" variant="secondary" />
-          ) : null}
+          <Notice title={credit.title} message={credit.message} />
           <CheckboxField
             label={`Aceito perder ${formatCents(lostCents)} de ${balanceName(role)}`}
             value={acknowledged}
             onValueChange={setAcknowledged}
             disabled={submit.busy}
           />
+        </>
+      )}
+      {walletRefusal === null ? null : (
+        <>
+          <Notice message={walletBalanceText(walletRefusal)} />
+          {walletRefusal.pendingCents === 0 ? (
+            // The wallet owns the closing withdrawal dialog: open it through the route param,
+            // keeping the feature boundary (account does not import wallet).
+            <Button
+              label="Sacar tudo"
+              variant="secondary"
+              onPress={() =>
+                router.push({ pathname: "/wallet", params: { closing: String(Date.now()) } })
+              }
+            />
+          ) : null}
         </>
       )}
       {blockingStatus === null ? null : (
