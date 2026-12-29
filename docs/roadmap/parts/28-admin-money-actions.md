@@ -77,8 +77,10 @@ docs/architecture/admin.md, payments.md, notifications.md; docs/decisions/0043 (
 - Erros (409): `money_request_not_pending`, `money_request_self_approval`, `money_request_too_early`,
   `money_request_invalid_target` (análise já decidida ou vencida, pagamento já devolvido ou aplicado, sem crédito,
   carga que não é não comprovada ou passou de 90 dias, fundo insuficiente, valor fora de R$ 0,01–R$ 100),
-  `money_request_duplicate` (já existe pedido `pending` para o mesmo alvo e tipo). Falha do provedor na execução:
-  o pedido fica `failed` com `failureCode = "provider_refused"` e a resposta é `502 { code: "provider_unavailable" }`.
+  `money_request_duplicate` (já existe pedido `pending` para o mesmo alvo e tipo). Provedor recusou a devolução: o
+  pedido fica `failed` com `failureCode = "provider_refused"`. Provedor fora do ar ou sem resposta: nada é gravado,
+  o pedido continua `pending` e pode ser executado de novo com o mesmo `refundId` e o mesmo valor. Nos dois casos a
+  resposta é `502 { code: "provider_unavailable" }`.
 - O alvo é conferido duas vezes: ao pedir e de novo dentro da transação da execução, com as linhas travadas na
   ordem carga → cobrança → carteira.
 - Textos do painel (pt-BR): título da página "Pedidos de dinheiro"; tipos "Decidir análise do prêmio", "Devolver
@@ -124,8 +126,9 @@ Cada etapa termina com `pnpm check` verde e um commit; as que mexem no banco tam
 - **Dado** um pagamento `duplicate`
 - **Quando** o pedido é executado
 - **Então** o provedor recebe a devolução com um `refundId` estável, grava-se a devolução `support` ligada ao
-  pagamento, `unreturnedExtraCents` zera e um segundo pedido para o mesmo pagamento é recusado; provedor fora →
-  pedido `failed`, nada gravado
+  pagamento, `unreturnedExtraCents` zera e um segundo pedido para o mesmo pagamento é recusado; provedor recusa →
+  pedido `failed`, nada gravado; provedor fora → pedido continua `pending`, nada gravado, e a nova tentativa usa o
+  mesmo `refundId` e valor
 - **Prova:** teste `apps/api/src/admin/money-requests.int-spec.ts`
 
 ### AC-28.4 — Devolver crédito
@@ -181,8 +184,17 @@ Só o que a spec não previa.
 - O banco escreve o efeito de cada ação (gatilho na passagem do pedido para `executed`), como já faz com prêmio e
   saque; o serviço só grava a devolução do Pix, porque precisa do id que o provedor devolve. Um gatilho adiado
   recusa o commit de uma devolução executada sem a linha em `pix_charge_reversals`.
-- O valor da devolução de crédito é recalculado na execução (menor entre o crédito da carga e o saldo daquele
-  momento), porque o saldo pode ter mudado desde o pedido.
+- O valor da devolução de crédito é fixado ao pedir: o menor entre o crédito da carga, o saldo do embarcador e o
+  que o Pix aplicado da carga pagou menos o que já voltou (crédito antigo usado na carga não sai em dinheiro, regra
+  4.3). Na execução o valor não muda; se o saldo caiu abaixo dele, o pedido é recusado. Assim uma nova tentativa
+  manda ao provedor o mesmo valor com o mesmo `refundId`.
+- Só a recusa do provedor marca o pedido `failed`. Falta de resposta pode ter devolvido de fato: a transação é
+  desfeita, o pedido continua `pending` e a nova tentativa é idempotente pelo `refundId` (revisão de segurança).
+- A correção de entrega é recusada quando o Pix da carga voltou (MED ou devolução acima do excedente), porque
+  pagaria R$ 7,80 sem os R$ 15 da carga. A devolução de Pix é recusada quando há MED numa cobrança com pagamento
+  aplicado e não aplicado (não dá para saber qual voltou).
+- Pagamento do fundo e correção recusam conta excluída ou bloqueada. Decidir a análise exige que ela ainda esteja
+  correndo (até 7 dias depois da última análise).
 - Decidir a análise exige carga concluída com prêmio na carência: sem prêmio não há o que liberar ou reter.
   Depois de uma decisão, a carga não recebe análise nova (o suporte já olhou o caso).
 - Na decisão, a data efetiva do prêmio passa a ser a menor entre a carência normal e a hora da decisão: `release`

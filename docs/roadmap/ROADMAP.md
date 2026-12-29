@@ -20,10 +20,10 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 ## Depois
 
-| Parte                | Entrega                                                                                                                               | Regras      | Espera você                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------- |
-| 11 Integrações reais | Pix e busca de endereço, atrás das portas que já existem (e-mail e fotos na parte 15)                                                 | 4, 5.1, 6.4 | [0044](../decisions/0044-real-providers.md) |
-| 13 Deploy e lojas    | [Pré-requisitos do deploy](../product/launch-checklist.md#6-pré-requisitos-do-primeiro-deploy), hospedagem, domínio, EAS e publicação | 13          | contas, domínio e revisão legal             |
+| Parte                | Entrega                                                                                                                                                                                                                                            | Regras      | Espera você                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------- |
+| 11 Integrações reais | Pix e busca de endereço, atrás das portas que já existem (e-mail e fotos na parte 15). Devolução da Efí: o webhook da devolução feita pelo suporte não pode gravar outra linha (parte 28), e a chamada de rede não deve segurar as travas da carga | 4, 5.1, 6.4 | [0044](../decisions/0044-real-providers.md) |
+| 13 Deploy e lojas    | [Pré-requisitos do deploy](../product/launch-checklist.md#6-pré-requisitos-do-primeiro-deploy), hospedagem, domínio, EAS e publicação                                                                                                              | 13          | contas, domínio e revisão legal             |
 
 ## Feito
 
