@@ -14,6 +14,8 @@ export const RULES = {
   PLATFORM_SHARE_CENTS: 800,
   /** Reserve fund set aside from the platform share for each completed load (ADR 0038): R$ 0,80. */
   RESERVE_FUND_CENTS_PER_LOAD: 80,
+  /** Reserve fund cap (ADR 0038, Part 27): R$ 2.000,00. */
+  RESERVE_FUND_CAP_CENTS: 200000,
   /** Radius that arms automatic tracking around the pickup point (section 6.1). */
   PICKUP_GEOFENCE_METERS: 500,
   /** Max distance from destination to accept the delivery receipt photo (section 6.4). */
@@ -43,8 +45,12 @@ export const RULES = {
   PIX_VALID_MINUTES: 30,
   /** Safety period between the conclusion and the withdrawal (section 4.4) [A CONFIRMAR]. */
   REWARD_HOLD_HOURS: 168,
+  /** How long a reward under review waits without a decision before releasing (Part 27). */
+  REWARD_REVIEW_HOURS: 168,
   /** Smallest withdrawal (section 4.5; decision 0049): R$ 7,00. */
   MIN_WITHDRAWAL_CENTS: 700,
+  /** Withdrawal Pix fee paid by the platform; the driver gets the full amount (section 4.5; Part 27). */
+  WITHDRAWAL_FEE_CENTS: 0,
   /** No withdrawal for this long after a Pix key or password change (section 11) [A CONFIRMAR]. */
   WITHDRAWAL_BLOCK_HOURS: 24,
   /** Fraud signals (part 09, rule 4.2 and section 11): thresholds of the daily task. */

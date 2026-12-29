@@ -20,9 +20,72 @@ describe("apiErrorSchema", () => {
     );
   });
 
+  it("accepts closing_amount_mismatch without fields and refuses it with fields", () => {
+    expect(apiErrorSchema.safeParse({ code: "closing_amount_mismatch" }).success).toBe(true);
+    expect(
+      apiErrorSchema.safeParse({ code: "closing_amount_mismatch", amountCents: 300 }).success,
+    ).toBe(false);
+  });
+
+  it("accepts wallet_balance with available balance and null releasesAt", () => {
+    expect(
+      apiErrorSchema.safeParse({
+        code: "wallet_balance",
+        availableCents: 300,
+        pendingCents: 0,
+        releasesAt: null,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts wallet_balance with pending balance and releasesAt", () => {
+    expect(
+      apiErrorSchema.safeParse({
+        code: "wallet_balance",
+        availableCents: 0,
+        pendingCents: 700,
+        releasesAt: "2027-01-05T10:00:00.000Z",
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    [
+      "wallet_balance without availableCents",
+      { code: "wallet_balance", pendingCents: 0, releasesAt: null },
+    ],
+    [
+      "wallet_balance without pendingCents",
+      { code: "wallet_balance", availableCents: 0, releasesAt: null },
+    ],
+    [
+      "wallet_balance without releasesAt",
+      { code: "wallet_balance", availableCents: 0, pendingCents: 0 },
+    ],
+    [
+      "wallet_balance with negative availableCents",
+      { code: "wallet_balance", availableCents: -1, pendingCents: 0, releasesAt: null },
+    ],
+    [
+      "wallet_balance with an extra property",
+      {
+        code: "wallet_balance",
+        availableCents: 300,
+        pendingCents: 0,
+        releasesAt: null,
+        balanceCents: 300,
+      },
+    ],
+  ])("rejects %s", (_label, body) => {
+    expect(apiErrorSchema.safeParse(body).success).toBe(false);
+  });
+
   it.each(
     API_ERROR_CODES.filter(
-      (code) => !["invalid_body", "active_load", "balance_not_acknowledged"].includes(code),
+      (code) =>
+        !["invalid_body", "active_load", "balance_not_acknowledged", "wallet_balance"].includes(
+          code,
+        ),
     ),
   )("accepts %s without fields", (code) => {
     expect(apiErrorSchema.safeParse({ code }).success).toBe(true);
