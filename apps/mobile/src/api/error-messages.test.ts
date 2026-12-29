@@ -60,6 +60,12 @@ describe("messageForError", () => {
     ["account_unavailable", "Conta excluída ou bloqueada."],
     ["wallet_balance", "Saque o saldo da carteira antes de excluir a conta."],
     ["closing_amount_mismatch", "O saldo mudou. Atualize a carteira e tente de novo."],
+    ["money_request_not_pending", "Este pedido já foi decidido."],
+    ["money_request_self_approval", "Quem pediu não pode aprovar o próprio pedido."],
+    ["money_request_too_early", "Ainda não pode executar: espere o horário indicado."],
+    ["money_request_invalid_target", "O caso mudou e esta ação não vale mais. Atualize a página."],
+    ["money_request_duplicate", "Já existe um pedido aguardando para este caso."],
+    ["provider_unavailable", "O provedor do Pix não respondeu. Tente de novo em alguns minutos."],
   ])("%s → %p", (code, expected) => {
     expect(messageForError(apiError(code))).toBe(expected);
   });

@@ -36,6 +36,8 @@ describe("AC-04.14 — Créditos: movimentos", () => {
     expect(CREDIT_ENTRY_LABELS.applied_to_load).toBe("Usado em carga");
     expect(CREDIT_ENTRY_LABELS.released_from_load).toBe("Devolvido de carga");
     expect(CREDIT_ENTRY_LABELS.account_deleted_forfeit).toBe("Conta excluída");
+    expect(CREDIT_ENTRY_LABELS.refunded).toBe("Devolvido por Pix");
+    expect(CREDIT_ENTRY_LABELS.reserve_credit).toBe("Crédito do fundo de reserva");
   });
 
   it("AC-04.14 creditEntryView usa o rótulo do tipo do movimento", () => {
@@ -45,6 +47,8 @@ describe("AC-04.14 — Créditos: movimentos", () => {
       "applied_to_load",
       "released_from_load",
       "account_deleted_forfeit",
+      "refunded",
+      "reserve_credit",
     ] as const;
     for (const kind of kinds) {
       expect(creditEntryView(makeEntry({ kind })).label).toBe(CREDIT_ENTRY_LABELS[kind]);

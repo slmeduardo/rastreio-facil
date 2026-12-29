@@ -1,9 +1,11 @@
 import {
   type AdminLoadDetailResponse,
+  type AdminLoadMoneyActions,
   type AdminLoadPointsResponse,
   type AdminPix,
   type AdminReceiptResponse,
   formatCents,
+  RULES,
 } from "@rastreio/shared";
 import { useCanGoBack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -15,7 +17,10 @@ import { Card } from "@/components/card";
 import { FormAlert } from "@/components/form-alert";
 import { Loading } from "@/components/loading";
 import { SubmitButton } from "@/components/submit-button";
+import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { FilterChips } from "@/components/ui/filter-chips";
 import { ListRow } from "@/components/ui/list-row";
 import { Notice } from "@/components/ui/notice";
 import { colors, spacing, type } from "@/theme";
@@ -32,10 +37,17 @@ import {
 import { useAdmin } from "./admin-session";
 import { AdminSectionHeading, AdminShell } from "./admin-shell";
 import { FraudFlagsList } from "./fraud-flags-list";
+import { MoneyRequestConfirmation } from "./money-request-confirmation";
 import { ReasonDialog } from "./reason-dialog";
 import { useAdminQuery } from "./use-admin-query";
 
 type LoadAction = "points" | "receipt";
+
+type MoneyDialog =
+  | { kind: "reward_hold" }
+  | { kind: "pix_refund"; endToEndId: string; amountCents: number }
+  | { kind: "credit_refund"; amountCents: number }
+  | { kind: "outcome_correction" };
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
@@ -84,11 +96,19 @@ function PixSection({
   paidAt,
   creditAppliedCents,
   priceCents,
+  moneyActions,
+  superadmin,
+  onRequestPixRefund,
+  onRequestCreditRefund,
 }: {
   pix: AdminPix | null;
   paidAt: string | null;
   creditAppliedCents: number;
   priceCents: number;
+  moneyActions: AdminLoadMoneyActions;
+  superadmin: boolean;
+  onRequestPixRefund(payment: { endToEndId: string; amountCents: number }): void;
+  onRequestCreditRefund(amountCents: number): void;
 }) {
   const emptyText =
     paidAt === null
@@ -131,20 +151,67 @@ function PixSection({
                 Pagamentos
               </Text>
               <Card padded={false}>
-                {pix.payments.map((payment, index) => (
-                  <ListRow
-                    key={payment.endToEndId}
-                    title={PIX_PAYMENT_DISPOSITION_LABEL[payment.disposition]}
-                    detail={`Pago em ${
-                      payment.paidAt === null ? "—" : formatDateTime(payment.paidAt)
-                    } · Recebido em ${formatDateTime(payment.createdAt)} · ${payment.endToEndId}`}
-                    figure={formatCents(payment.amountCents)}
-                    divided={index > 0}
-                  />
-                ))}
+                {pix.payments.map((payment, index) => {
+                  const refundable = superadmin
+                    ? moneyActions.refundablePayments.find(
+                        (item) => item.endToEndId === payment.endToEndId,
+                      )
+                    : undefined;
+                  const refunded = payment.disposition !== "applied" && payment.refunded === true;
+                  return (
+                    <View
+                      key={payment.endToEndId}
+                      style={{
+                        borderTopWidth: index > 0 ? 1 : 0,
+                        borderTopColor: colors.separator,
+                      }}
+                    >
+                      <ListRow
+                        title={PIX_PAYMENT_DISPOSITION_LABEL[payment.disposition]}
+                        detail={`Pago em ${
+                          payment.paidAt === null ? "—" : formatDateTime(payment.paidAt)
+                        } · Recebido em ${formatDateTime(payment.createdAt)} · ${payment.endToEndId}`}
+                        figure={formatCents(payment.amountCents)}
+                      />
+                      {refunded || refundable !== undefined ? (
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            gap: spacing.sm,
+                            paddingHorizontal: spacing.md - 2,
+                            paddingBottom: spacing.sm,
+                          }}
+                        >
+                          {refunded ? <Chip label="Devolvido" tone="ok" /> : null}
+                          {refundable !== undefined ? (
+                            <Button
+                              label="Devolver este Pix"
+                              variant="secondary"
+                              onPress={() => onRequestPixRefund(refundable)}
+                            />
+                          ) : null}
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
               </Card>
             </View>
           )}
+          {superadmin && moneyActions.refundableCreditCents > 0 ? (
+            <View style={{ gap: spacing.xs }}>
+              <Text style={[type.callout, { color: colors.label }]}>
+                {`Crédito a devolver por Pix: ${formatCents(moneyActions.refundableCreditCents)}`}
+              </Text>
+              <Button
+                label="Devolver crédito por Pix"
+                variant="secondary"
+                onPress={() => onRequestCreditRefund(moneyActions.refundableCreditCents)}
+              />
+            </View>
+          ) : null}
           {pix.reversals.length === 0 ? null : (
             <View style={{ gap: spacing.sm }}>
               <Text
@@ -190,10 +257,14 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
   const [action, setAction] = useState<LoadAction | null>(null);
   const [points, setPoints] = useState<AdminLoadPointsResponse | null>(null);
   const [receipt, setReceipt] = useState<AdminReceiptResponse | null>(null);
+  const [moneyDialog, setMoneyDialog] = useState<MoneyDialog | null>(null);
+  const [moneyRequested, setMoneyRequested] = useState(false);
 
   if (session === null) {
     return null;
   }
+  const superadmin = session.admin.role === "superadmin";
+  const moneyActions = data.moneyActions;
   const load = data.load;
   const coverage = data.coverage;
   const sourceLabel =
@@ -213,6 +284,8 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
           {adminLoadStatusLabel(load)}
         </Text>
       </View>
+
+      {moneyRequested ? <MoneyRequestConfirmation /> : null}
 
       <Card>
         <InfoRow label="Situação" value={adminLoadStatusLabel(load)} />
@@ -235,6 +308,28 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
         <InfoRow label="Embarcador" value={data.shipper.email} />
         <InfoRow label="Motorista" value={data.driver?.email ?? "Sem motorista"} />
       </Card>
+
+      {superadmin && (moneyActions.rewardHoldOpen || moneyActions.canCorrectOutcome) ? (
+        <View style={{ gap: spacing.md }}>
+          <AdminSectionHeading title="Ações de dinheiro" />
+          <View style={{ gap: spacing.sm }}>
+            {moneyActions.rewardHoldOpen ? (
+              <Button
+                label="Decidir análise"
+                variant="secondary"
+                onPress={() => setMoneyDialog({ kind: "reward_hold" })}
+              />
+            ) : null}
+            {moneyActions.canCorrectOutcome ? (
+              <Button
+                label="Corrigir: entrega comprovada"
+                variant="secondary"
+                onPress={() => setMoneyDialog({ kind: "outcome_correction" })}
+              />
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       <View style={{ gap: spacing.md }}>
         <AdminSectionHeading title="Linha do tempo" />
@@ -261,6 +356,18 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
         paidAt={load.paidAt}
         creditAppliedCents={load.creditAppliedCents}
         priceCents={load.priceCents}
+        moneyActions={moneyActions}
+        superadmin={superadmin}
+        onRequestPixRefund={(payment) =>
+          setMoneyDialog({
+            kind: "pix_refund",
+            endToEndId: payment.endToEndId,
+            amountCents: payment.amountCents,
+          })
+        }
+        onRequestCreditRefund={(amountCents) =>
+          setMoneyDialog({ kind: "credit_refund", amountCents })
+        }
       />
 
       <View style={{ gap: spacing.md }}>
@@ -386,6 +493,77 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
         <FraudFlagsList flags={data.fraudFlags} />
       </View>
 
+      {moneyDialog?.kind === "reward_hold" ? (
+        <RewardHoldDialog
+          loadId={id}
+          onCancel={() => setMoneyDialog(null)}
+          onDone={() => {
+            setMoneyDialog(null);
+            setMoneyRequested(true);
+          }}
+        />
+      ) : null}
+      {moneyDialog?.kind === "pix_refund" ? (
+        <ReasonDialog
+          title="Devolver este Pix"
+          message={`O Pix de ${formatCents(moneyDialog.amountCents)} volta para quem pagou depois da aprovação de outro superadmin.`}
+          confirmLabel="Pedir devolução"
+          busyLabel="Enviando…"
+          onCancel={() => setMoneyDialog(null)}
+          onSubmit={(reason) =>
+            adminApi.createMoneyRequest(api, session.token, {
+              kind: "pix_refund",
+              reason,
+              paymentEndToEndId: moneyDialog.endToEndId,
+            })
+          }
+          onDone={() => {
+            setMoneyDialog(null);
+            setMoneyRequested(true);
+          }}
+        />
+      ) : null}
+      {moneyDialog?.kind === "credit_refund" ? (
+        <ReasonDialog
+          title="Devolver crédito por Pix"
+          message={`O crédito de ${formatCents(moneyDialog.amountCents)} será devolvido por Pix ao embarcador depois da aprovação de outro superadmin.`}
+          confirmLabel="Pedir devolução"
+          busyLabel="Enviando…"
+          onCancel={() => setMoneyDialog(null)}
+          onSubmit={(reason) =>
+            adminApi.createMoneyRequest(api, session.token, {
+              kind: "credit_refund",
+              reason,
+              loadId: id,
+            })
+          }
+          onDone={() => {
+            setMoneyDialog(null);
+            setMoneyRequested(true);
+          }}
+        />
+      ) : null}
+      {moneyDialog?.kind === "outcome_correction" ? (
+        <ReasonDialog
+          title="Corrigir: entrega comprovada"
+          message="A carga continua não comprovada, mas o motorista recebe o prêmio depois da aprovação de outro superadmin."
+          confirmLabel="Pedir correção"
+          busyLabel="Enviando…"
+          onCancel={() => setMoneyDialog(null)}
+          onSubmit={(reason) =>
+            adminApi.createMoneyRequest(api, session.token, {
+              kind: "outcome_correction",
+              reason,
+              loadId: id,
+            })
+          }
+          onDone={() => {
+            setMoneyDialog(null);
+            setMoneyRequested(true);
+          }}
+        />
+      ) : null}
+
       {action === "points" ? (
         <ReasonDialog
           title="Ver pontos"
@@ -416,5 +594,89 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
         />
       ) : null}
     </>
+  );
+}
+
+function RewardHoldDialog({
+  loadId,
+  onCancel,
+  onDone,
+}: {
+  loadId: string;
+  onCancel(): void;
+  onDone(): void;
+}) {
+  const { api, session } = useAdmin();
+  const [decision, setDecision] = useState<"release" | "forfeit">("release");
+  const [driverMessage, setDriverMessage] = useState("");
+  const [driverMessageError, setDriverMessageError] = useState<string | undefined>(undefined);
+  if (session === null) {
+    return null;
+  }
+  const token = session.token;
+  const maxLength = RULES.MONEY_REQUEST_DRIVER_MESSAGE_MAX_LENGTH;
+  return (
+    <ReasonDialog
+      title="Decidir análise do prêmio"
+      message="A decisão libera ou retém o prêmio do motorista depois da aprovação de outro superadmin."
+      confirmLabel="Pedir decisão"
+      busyLabel="Enviando…"
+      onCancel={onCancel}
+      validate={() => {
+        if (decision !== "forfeit") {
+          setDriverMessageError(undefined);
+          return true;
+        }
+        const trimmed = driverMessage.trim();
+        if (trimmed.length === 0) {
+          setDriverMessageError("Escreva a mensagem ao motorista.");
+          return false;
+        }
+        if (trimmed.length > maxLength) {
+          setDriverMessageError(`A mensagem pode ter até ${maxLength} caracteres.`);
+          return false;
+        }
+        setDriverMessageError(undefined);
+        return true;
+      }}
+      onSubmit={(reason) =>
+        adminApi.createMoneyRequest(api, token, {
+          kind: "reward_hold_decision",
+          reason,
+          loadId,
+          decision,
+          ...(decision === "forfeit" ? { driverMessage: driverMessage.trim() } : {}),
+        })
+      }
+      onDone={onDone}
+    >
+      <FilterChips
+        label="Decisão"
+        options={[
+          { id: "release", label: "Liberar" },
+          { id: "forfeit", label: "Reter" },
+        ]}
+        value={decision}
+        onChange={(id) => {
+          setDecision(id === "forfeit" ? "forfeit" : "release");
+          setDriverMessageError(undefined);
+        }}
+      />
+      {decision === "forfeit" ? (
+        <TextField
+          label="Mensagem ao motorista"
+          description={`Até ${maxLength} caracteres.`}
+          value={driverMessage}
+          onChangeText={(text) => {
+            setDriverMessage(text);
+            setDriverMessageError(undefined);
+          }}
+          error={driverMessageError}
+          multiline
+          autoCapitalize="sentences"
+          autoCorrect={false}
+        />
+      ) : null}
+    </ReasonDialog>
   );
 }

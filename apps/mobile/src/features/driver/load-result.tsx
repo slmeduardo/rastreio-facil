@@ -12,6 +12,14 @@ type ResultView = {
 };
 
 function resultView(result: DriverLoadResult): ResultView {
+  if (result.correctedBySupport) {
+    return {
+      title: "Entrega confirmada pelo suporte",
+      money: { value: formatCents(result.rewardCents), label: "seu prêmio" },
+      release:
+        result.availableAt === undefined ? undefined : `libera ${shortDate(result.availableAt)}`,
+    };
+  }
   switch (result.outcome) {
     case "completed":
       return {

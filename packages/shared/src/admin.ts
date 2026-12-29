@@ -43,6 +43,14 @@ export const adminVerifyResponseSchema = z.strictObject({
 });
 export type AdminVerifyResponse = z.infer<typeof adminVerifyResponseSchema>;
 
+/** `GET /admin/me`: the signed-in admin, with the id that tells who requested each money request. */
+export const adminMeSchema = z.strictObject({
+  id: z.uuid(),
+  email: emailSchema,
+  role: adminRoleSchema,
+});
+export type AdminMe = z.infer<typeof adminMeSchema>;
+
 /** One append-only audit row (`admin_actions`); `at` is an ISO timestamp. */
 export const adminActionSchema = z.strictObject({
   id: z.uuid(),

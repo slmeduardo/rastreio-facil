@@ -4,6 +4,7 @@ import {
   type AdminLoginRequest,
   type AdminLoginResponse,
   type AdminLoginVerifyRequest,
+  type AdminMe,
   type AdminVerifyResponse,
   adminLoginRequestSchema,
   adminLoginVerifyRequestSchema,
@@ -75,6 +76,13 @@ export class AdminController {
       before: null,
       after: null,
     });
+  }
+
+  /** The signed-in admin, with the id used to tell who requested each money request (Part 28). */
+  @Get("me")
+  @Header("Cache-Control", "no-store")
+  me(@CurrentAdmin() admin: AdminContext): AdminMe {
+    return { id: admin.admin.id, email: admin.admin.email, role: admin.admin.role };
   }
 
   /** The latest 100 recorded actions, newest first (superadmin only). */

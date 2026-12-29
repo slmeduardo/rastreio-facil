@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { ApiResult } from "@/api/client";
 import { messageForError } from "@/api/error-messages";
 import { FormAlert } from "@/components/form-alert";
@@ -15,6 +15,9 @@ export function ReasonDialog<T>({
   confirmLabel,
   busyLabel,
   destructive = false,
+  reasonRequired = true,
+  validate,
+  children,
   onCancel,
   onSubmit,
   onDone,
@@ -24,6 +27,12 @@ export function ReasonDialog<T>({
   confirmLabel: string;
   busyLabel: string;
   destructive?: boolean;
+  /** Optional reason (approve and execute requests) allows an empty field. */
+  reasonRequired?: boolean;
+  /** Extra fields of the dialog validate themselves; false keeps the dialog open. */
+  validate?: () => boolean;
+  /** Extra form fields above the reason field (a choice, an amount, a message). */
+  children?: ReactNode;
   onCancel(): void;
   onSubmit(reason: string): Promise<ApiResult<T>>;
   onDone(data: T): void;
@@ -36,13 +45,17 @@ export function ReasonDialog<T>({
     if (submit.busy || submit.coolingDown) {
       return;
     }
+    const extraValid = validate === undefined ? true : validate();
     const trimmed = reason.trim();
-    if (trimmed.length === 0) {
+    if (reasonRequired && trimmed.length === 0) {
       setFieldError("Digite o motivo.");
       return;
     }
     if (trimmed.length > 500) {
       setFieldError("O motivo pode ter até 500 caracteres.");
+      return;
+    }
+    if (!extraValid) {
       return;
     }
     const result = await submit.submit(() => onSubmit(trimmed));
@@ -64,6 +77,7 @@ export function ReasonDialog<T>({
       onConfirm={() => void confirm()}
       onCancel={onCancel}
     >
+      {children}
       <TextField
         label={REASON_LABEL}
         value={reason}

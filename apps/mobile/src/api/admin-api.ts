@@ -9,6 +9,7 @@ import {
   type AdminLoginRequest,
   type AdminLoginResponse,
   type AdminLoginVerifyRequest,
+  type AdminMe,
   type AdminPasswordResetResponse,
   type AdminReasonRequest,
   type AdminReceiptResponse,
@@ -25,6 +26,7 @@ import {
   adminLoadDetailResponseSchema,
   adminLoadPointsResponseSchema,
   adminLoginResponseSchema,
+  adminMeSchema,
   adminPasswordResetResponseSchema,
   adminReceiptResponseSchema,
   adminRevealResponseSchema,
@@ -32,6 +34,13 @@ import {
   adminUserDetailResponseSchema,
   adminUserSearchResponseSchema,
   adminVerifyResponseSchema,
+  type CreateMoneyRequest,
+  type DecideMoneyRequest,
+  type MoneyRequest,
+  type MoneyRequestListResponse,
+  moneyRequestListResponseSchema,
+  moneyRequestSchema,
+  type ReasonRequiredRequest,
 } from "@rastreio/shared";
 import type { ApiClient, ApiResult } from "./client";
 
@@ -253,6 +262,99 @@ export function actions(api: ApiClient, token: string): Promise<ApiResult<AdminA
     method: "GET",
     path: "/admin/actions",
     response: adminActionsResponseSchema,
+    ...adminSession(token),
+  });
+}
+
+export function me(api: ApiClient, token: string): Promise<ApiResult<AdminMe>> {
+  return api.request({
+    method: "GET",
+    path: "/admin/me",
+    response: adminMeSchema,
+    ...adminSession(token),
+  });
+}
+
+export function moneyRequests(
+  api: ApiClient,
+  token: string,
+): Promise<ApiResult<MoneyRequestListResponse>> {
+  return api.request({
+    method: "GET",
+    path: "/admin/money-requests",
+    response: moneyRequestListResponseSchema,
+    ...adminSession(token),
+  });
+}
+
+export function createMoneyRequest(
+  api: ApiClient,
+  token: string,
+  body: CreateMoneyRequest,
+): Promise<ApiResult<MoneyRequest>> {
+  return api.request({
+    method: "POST",
+    path: "/admin/money-requests",
+    body,
+    response: moneyRequestSchema,
+    ...adminSession(token),
+  });
+}
+
+export function approveMoneyRequest(
+  api: ApiClient,
+  token: string,
+  id: string,
+  body: DecideMoneyRequest,
+): Promise<ApiResult<MoneyRequest>> {
+  return api.request({
+    method: "POST",
+    path: `/admin/money-requests/${encodeURIComponent(id)}/approve`,
+    body,
+    response: moneyRequestSchema,
+    ...adminSession(token),
+  });
+}
+
+export function rejectMoneyRequest(
+  api: ApiClient,
+  token: string,
+  id: string,
+  body: ReasonRequiredRequest,
+): Promise<ApiResult<MoneyRequest>> {
+  return api.request({
+    method: "POST",
+    path: `/admin/money-requests/${encodeURIComponent(id)}/reject`,
+    body,
+    response: moneyRequestSchema,
+    ...adminSession(token),
+  });
+}
+
+export function cancelMoneyRequest(
+  api: ApiClient,
+  token: string,
+  id: string,
+  body: ReasonRequiredRequest,
+): Promise<ApiResult<MoneyRequest>> {
+  return api.request({
+    method: "POST",
+    path: `/admin/money-requests/${encodeURIComponent(id)}/cancel`,
+    body,
+    response: moneyRequestSchema,
+    ...adminSession(token),
+  });
+}
+
+export function executeMoneyRequest(
+  api: ApiClient,
+  token: string,
+  id: string,
+): Promise<ApiResult<MoneyRequest>> {
+  return api.request({
+    method: "POST",
+    path: `/admin/money-requests/${encodeURIComponent(id)}/execute`,
+    response: moneyRequestSchema,
     ...adminSession(token),
   });
 }

@@ -271,6 +271,43 @@ describe("AC-05.10 — Saque de R$ 7", () => {
     expect(screen.getByText("Nada por aqui ainda.")).toBeOnTheScreen();
   });
 
+  it("Part 28 shows the new wallet kinds: forfeited reward, reserve credit and corrected reward", async () => {
+    const reserveCredit: WalletEntry = {
+      id: "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+      kind: "reserve_credit",
+      amountCents: 3000,
+      createdAt: "2026-12-18T12:10:00.000Z",
+      availableAt: "2026-12-18T12:10:00.000Z",
+      heldUntil: null,
+      withdrawal: null,
+    };
+    const rewardForfeit: WalletEntry = {
+      ...reserveCredit,
+      id: "7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d",
+      kind: "reward_forfeit",
+      amountCents: -700,
+    };
+    const rewardCorrection: WalletEntry = {
+      ...reserveCredit,
+      id: "8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e",
+      kind: "reward_correction",
+      amountCents: 700,
+      availableAt: "2099-12-25T12:10:00.000Z",
+    };
+    await openWallet({
+      ...WALLET,
+      availableCents: 3700,
+      history: [reserveCredit, rewardForfeit, rewardCorrection],
+    });
+
+    expect(screen.getByText("Crédito do fundo de reserva")).toBeOnTheScreen();
+    expect(screen.getByText("Prêmio retido pelo suporte")).toBeOnTheScreen();
+    expect(screen.getByText("Entrega confirmada pelo suporte")).toBeOnTheScreen();
+    expect(screen.getByText(/^−\s*R\$\s7,00$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^\+\s*R\$\s30,00$/)).toBeOnTheScreen();
+    expect(screen.getByText(/libera 25\/12/)).toBeOnTheScreen();
+  });
+
   it("AC-05.10 Trocar chave Pix opens the form and Cancelar returns to the saved key view", async () => {
     await openWallet(WALLET);
 

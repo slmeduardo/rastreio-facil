@@ -12,6 +12,7 @@ import type { ApiClient } from "@/api/client";
 import { messageForError } from "@/api/error-messages";
 import { Card } from "@/components/card";
 import { FormAlert } from "@/components/form-alert";
+import { LinkButton } from "@/components/link-button";
 import { Loading } from "@/components/loading";
 import { SubmitButton } from "@/components/submit-button";
 import { TextField } from "@/components/text-field";
@@ -58,6 +59,9 @@ function AdminHomeContent() {
   return (
     <>
       <AccountSearch />
+      {session.admin.role === "superadmin" ? (
+        <LinkButton href="/admin/money-requests" label="Pedidos de dinheiro" variant="secondary" />
+      ) : null}
       <FilterChips
         label="Seções do painel"
         options={options.map((id) => ({ id, label: TABS[id] }))}

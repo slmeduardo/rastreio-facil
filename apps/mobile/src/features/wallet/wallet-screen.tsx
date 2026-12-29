@@ -324,6 +324,18 @@ function movement(entry: WalletEntry): {
       return { title: "Valor devolvido: o Pix falhou", detail: shortDate(entry.createdAt), figure };
     case "account_deleted_forfeit":
       return { title: "Saldo encerrado", detail: shortDate(entry.createdAt), figure };
+    case "reward_forfeit":
+      return { title: "Prêmio retido pelo suporte", detail: shortDate(entry.createdAt), figure };
+    case "reserve_credit":
+      return { title: "Crédito do fundo de reserva", detail: shortDate(entry.createdAt), figure };
+    case "reward_correction": {
+      const pending = new Date(entry.availableAt).getTime() > Date.now();
+      return {
+        title: "Entrega confirmada pelo suporte",
+        detail: `${shortDate(entry.createdAt)}${pending ? ` · libera ${shortDate(entry.availableAt)}` : ""}`,
+        figure,
+      };
+    }
     default: {
       const _exhaustive: never = entry.kind;
       return _exhaustive;
