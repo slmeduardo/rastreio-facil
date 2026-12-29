@@ -23,6 +23,7 @@ import {
 } from "vitest";
 import { CapacityExceededError } from "../common/http-errors.js";
 import {
+  admins,
   bannedCpfs,
   bannedInstallations,
   deliveryReceipts,
@@ -32,6 +33,7 @@ import {
   fraudFlags,
   loadCodes,
   loads,
+  moneyRequests,
   rewardHolds,
   sessions,
   termsAcceptances,
@@ -314,6 +316,24 @@ async function fullAccount() {
     await tx.execute(
       sql`update reward_holds set created_at = now() - interval '8 days' where load_id = ${loadId}`,
     );
+  });
+  // A money request of support (part 28): another financial record kept after deletion.
+  // Created before the CPF ban below, which makes the account an invalid payout target.
+  const [requester] = await db
+    .insert(admins)
+    .values({
+      email: `requester-${randomUUID()}@example.com`,
+      passwordHash: "hash",
+      role: "superadmin",
+    })
+    .returning({ id: admins.id });
+  if (!requester) throw new Error("insert returned no row");
+  await db.insert(moneyRequests).values({
+    kind: "reserve_payout",
+    amountCents: 1,
+    userId,
+    reason: "saldo residual",
+    requestedBy: requester.id,
   });
   // Fraud records (part 09): a banned CPF hash and one flag of each user column, kept after deletion.
   await db.insert(bannedCpfs).values({

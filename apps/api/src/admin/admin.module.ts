@@ -12,6 +12,8 @@ import { AdminPanelController } from "./admin-panel.controller.js";
 import { AdminPanelService } from "./admin-panel.service.js";
 import { AdminSessionGuard } from "./admin-session.guard.js";
 import { AdminSessionService } from "./admin-session.service.js";
+import { MoneyRequestsController } from "./money-requests.controller.js";
+import { MoneyRequestsService } from "./money-requests.service.js";
 
 /**
  * Support panel (part 12): own accounts, sign-in with emailed code, own sessions and append-only
@@ -20,7 +22,7 @@ import { AdminSessionService } from "./admin-session.service.js";
  */
 @Module({
   imports: [AuthModule, LoadsModule, MailModule, PaymentsModule, WalletModule],
-  controllers: [AdminController, AdminPanelController],
+  controllers: [AdminController, AdminPanelController, MoneyRequestsController],
   providers: [
     AdminActionsService,
     AdminAuthService,
@@ -28,6 +30,7 @@ import { AdminSessionService } from "./admin-session.service.js";
     AdminPanelService,
     AdminSessionGuard,
     AdminSessionService,
+    MoneyRequestsService,
   ],
   exports: [AdminActionsService, AdminSessionService],
 })

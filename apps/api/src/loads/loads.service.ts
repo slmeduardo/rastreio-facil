@@ -6,6 +6,7 @@ import {
   deliveryReceipts,
   loadAddressEdits,
   loadCodes,
+  loadOutcomeCorrections,
   loads,
   pixCharges,
   users,
@@ -138,6 +139,7 @@ export class LoadsService {
     const loadIds = rows.map(({ load }) => load.id);
     const codesByLoad = await this.codesByLoad(loadIds);
     const addressEditsByLoad = await this.addressEditsByLoad(loadIds);
+    const correctionsByLoad = await this.outcomeCorrectionsByLoad(loadIds);
     const returnedByLoad = await this.records.returnedByLoad(this.database.db, loadIds);
     const trackingIds = [
       ...new Set(
@@ -227,6 +229,7 @@ export class LoadsService {
           codes: codesByLoad.get(load.id) ?? [],
           addressEdits: addressEditsByLoad.get(load.id) ?? [],
           receiptTakenAt,
+          outcomeCorrectedAt: correctionsByLoad.get(load.id) ?? null,
         }),
         live,
       });
@@ -269,6 +272,18 @@ export class LoadsService {
       byLoad.set(row.loadId, edits);
     }
     return byLoad;
+  }
+
+  /** Outcome corrections by support of the listed loads (Part 28), at their creation time. */
+  private async outcomeCorrectionsByLoad(loadIds: string[]): Promise<Map<string, Date>> {
+    const rows = await this.database.db
+      .select({
+        loadId: loadOutcomeCorrections.loadId,
+        createdAt: loadOutcomeCorrections.createdAt,
+      })
+      .from(loadOutcomeCorrections)
+      .where(inArray(loadOutcomeCorrections.loadId, loadIds));
+    return new Map(rows.map((row) => [row.loadId, row.createdAt]));
   }
 
   /** Only in tracking: every point for the coverage, the newest 5000 for the other numbers. */

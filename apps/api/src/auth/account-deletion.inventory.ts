@@ -71,6 +71,9 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "fraud_flags.other_user_id": { onDelete: "kept", guard: false },
     // Rewards under review (part 27): written by triggers of fraud_flags and pix_charge_reversals.
     "reward_holds.driver_id": { onDelete: "kept", guard: false },
+    // Money requests of support (part 28): financial record, kept pointing to the pseudonym; the
+    // request trigger refuses a deleted target user.
+    "money_requests.user_id": { onDelete: "kept", guard: true },
     // Notification outbox (part 08): written by event triggers; the worker skips a deleted account.
     "notification_outbox.user_id": { onDelete: "kept", guard: false },
     // Device info (part 17): devices of the account are deleted; the banned installations stay.

@@ -11,6 +11,8 @@ import type {
   AdminWallet,
   AppPlatform,
   LoadTimelineEvent,
+  MoneyRequestKind,
+  MoneyRequestStatus,
   ShipperCredits,
   UserRole,
 } from "@rastreio/shared";
@@ -77,6 +79,7 @@ export const TIMELINE_LABEL: Record<Exclude<LoadTimelineEvent["kind"], "closed">
   tracking_started: "Rastreio iniciado",
   shipper_closed: "Encerrada pelo embarcador",
   receipt_sent: "Canhoto enviado",
+  outcome_corrected: "Entrega confirmada pelo suporte",
 };
 
 export const WALLET_ENTRY_LABEL: Record<AdminWallet["entries"][number]["kind"], string> = {
@@ -84,6 +87,9 @@ export const WALLET_ENTRY_LABEL: Record<AdminWallet["entries"][number]["kind"], 
   withdrawal: "Saque",
   withdrawal_reversal: "Estorno de saque",
   account_deleted_forfeit: "Saldo perdido na exclusão",
+  reward_forfeit: "Prêmio retido pelo suporte",
+  reserve_credit: "Crédito do fundo de reserva",
+  reward_correction: "Prêmio da entrega confirmada",
 };
 
 export const WITHDRAWAL_STATUS_LABEL: Record<AdminWallet["withdrawals"][number]["status"], string> =
@@ -99,6 +105,25 @@ export const CREDIT_ENTRY_LABEL: Record<ShipperCredits["entries"][number]["kind"
   applied_to_load: "Usado em carga",
   released_from_load: "Devolvido da carga",
   account_deleted_forfeit: "Perdido na exclusão",
+  refunded: "Devolvido por Pix",
+  reserve_credit: "Crédito do fundo de reserva",
+};
+
+export const MONEY_REQUEST_KIND_LABEL: Record<MoneyRequestKind, string> = {
+  reward_hold_decision: "Decidir análise do prêmio",
+  pix_refund: "Devolver Pix",
+  credit_refund: "Devolver crédito por Pix",
+  reserve_payout: "Pagar do fundo de reserva",
+  outcome_correction: "Corrigir: entrega comprovada",
+};
+
+export const MONEY_REQUEST_STATUS_LABEL: Record<MoneyRequestStatus, string> = {
+  pending: "Aguardando aprovação",
+  executed: "Executado",
+  rejected: "Recusado",
+  cancelled: "Cancelado",
+  failed: "Falhou no provedor",
+  expired: "Venceu",
 };
 
 export const PIX_CHARGE_STATUS_LABEL: Record<AdminPixCharge["status"], string> = {

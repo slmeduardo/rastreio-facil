@@ -31,6 +31,12 @@ type OutboxStatus = typeof notificationOutbox.$inferSelect.status;
 type DrainOutcome = "empty" | "handled" | "failed";
 
 const OUTBOX_SEND_STATUSES: readonly OutboxStatus[] = ["sent", "failed"];
+/** Transactional/security emails sent even when the recipient turned notifications off. */
+const ALWAYS_SENT_KINDS: ReadonlySet<typeof notificationOutbox.$inferSelect.kind> = new Set([
+  "reward_held",
+  "reward_released",
+  "reward_forfeited",
+]);
 
 /** Sends one message, rejecting if the transport does not settle within `timeoutMs`. */
 async function sendWithTimeout(send: () => Promise<void>, timeoutMs: number): Promise<void> {
@@ -152,6 +158,12 @@ export class NotificationOutboxService
             when ${driverWalletEntries.id} is not null then
               wallet_entry_available_at(${driverWalletEntries.loadId}, ${driverWalletEntries.availableAt})
           end`,
+          driverMessage: sql<string | null>`(
+            select mr."driver_message"
+            from "reward_hold_decisions" d
+            join "money_requests" mr on mr."id" = d."money_request_id"
+            where d."load_id" = ${notificationOutbox.loadId}
+          )`,
         })
         .from(notificationOutbox)
         .innerJoin(users, eq(users.id, notificationOutbox.userId))
@@ -177,8 +189,9 @@ export class NotificationOutboxService
         return "empty";
       }
 
-      // `reward_held` is sent even with the preference off, like security mail (part 27).
-      const followsPreference = row.kind !== "reward_held";
+      // `reward_held`, `reward_released` and `reward_forfeited` are sent even with the preference
+      // off, like security mail (parts 27 and 28).
+      const followsPreference = !ALWAYS_SENT_KINDS.has(row.kind);
       if (
         row.deletedAt !== null ||
         row.bannedAt !== null ||
@@ -204,7 +217,11 @@ export class NotificationOutboxService
           dropoffAddress: row.dropoffAddress,
         },
         this.appUrl,
-        { supportEmail: this.supportEmail, rewardAvailableAt: row.rewardAvailableAt },
+        {
+          supportEmail: this.supportEmail,
+          rewardAvailableAt: row.rewardAvailableAt,
+          driverMessage: row.driverMessage,
+        },
       );
       try {
         await sendWithTimeout(() => this.mailer.send(message), this.sendTimeoutMs);

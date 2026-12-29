@@ -85,6 +85,48 @@ describe("FakePixProvider", () => {
     await expect(provider.createCharge(REQUEST)).resolves.toBeDefined();
   });
 
+  it("refunds idempotently by refundId with a deterministic return end-to-end id", async () => {
+    const provider = new FakePixProvider(LOCAL);
+    const first = await provider.refundPayment("E123", 1500, "refund-1");
+
+    expect(first).toMatch(/^[A-Za-z0-9]{1,64}$/);
+    expect(await provider.refundPayment("E123", 1500, "refund-1")).toBe(first);
+    expect(await provider.refundPayment("E123", 1500, "refund-2")).not.toBe(first);
+    await expect(provider.refundPayment("E123", 1400, "refund-1")).rejects.toThrow(
+      PixProviderRejectedError,
+    );
+  });
+
+  it.each([
+    ["E123", 0, "refund-1"],
+    ["E123", 1.5, "refund-1"],
+    ["bad id", 100, "refund-1"],
+    ["E123", 100, ""],
+  ])("refuses invalid refund arguments %o", async (endToEndId, amountCents, refundId) => {
+    const provider = new FakePixProvider(LOCAL);
+
+    await expect(provider.refundPayment(endToEndId, amountCents, refundId)).rejects.toThrow(
+      PixProviderRejectedError,
+    );
+  });
+
+  it.each([
+    ["unavailable", PixProviderUnavailableError],
+    ["rejected", PixProviderRejectedError],
+    ["timeout", Error],
+  ] as const)("fails the next refund only (%s)", async (failure, error) => {
+    const provider = new FakePixProvider(LOCAL);
+    provider.failNextRefund(failure);
+
+    const failed = provider.refundPayment("E123", 1500, "refund-1");
+    if (failure === "timeout") {
+      await expect(failed).rejects.toThrow("Pix provider request timed out");
+    } else {
+      await expect(failed).rejects.toThrow(error);
+    }
+    await expect(provider.refundPayment("E123", 1500, "refund-1")).resolves.toBeDefined();
+  });
+
   it("drops, on creation, the charges expired for more than an hour", async () => {
     vi.useFakeTimers();
     const provider = new FakePixProvider(LOCAL);

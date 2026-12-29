@@ -74,6 +74,16 @@ export abstract class PixProvider {
   abstract getCharge(providerChargeId: string): Promise<PixChargeState | null>;
 
   /**
+   * Sends part or all of a received payment back and returns the end-to-end id of the return.
+   * Idempotent by `refundId`: the same refund always answers the same return id.
+   */
+  abstract refundPayment(
+    endToEndId: string,
+    amountCents: number,
+    refundId: string,
+  ): Promise<string>;
+
+  /**
    * What the provider holds for the platform in cents: money received minus money paid out and the
    * fees it keeps. Used by the cash reconciliation (rule 11) to compare with what the platform owes.
    */

@@ -316,6 +316,13 @@
       "when": 1798520772723,
       "tag": "0044_money_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798525046435,
+      "tag": "0045_money_requests",
+      "breakpoints": true
     }
   ]
 }

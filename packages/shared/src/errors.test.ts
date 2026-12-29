@@ -80,6 +80,18 @@ describe("apiErrorSchema", () => {
     expect(apiErrorSchema.safeParse(body).success).toBe(false);
   });
 
+  it.each([
+    "money_request_not_pending",
+    "money_request_self_approval",
+    "money_request_too_early",
+    "money_request_invalid_target",
+    "money_request_duplicate",
+    "provider_unavailable",
+  ] as const)("accepts the part 28 code %s without fields", (code) => {
+    expect(apiErrorSchema.safeParse({ code }).success).toBe(true);
+    expect(apiErrorSchema.safeParse({ code, extra: true }).success).toBe(false);
+  });
+
   it.each(
     API_ERROR_CODES.filter(
       (code) =>

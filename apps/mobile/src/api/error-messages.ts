@@ -170,6 +170,18 @@ function defaultMessage(code: ApiErrorCode): string {
       return "O CPF da conta não pode ser trocado.";
     case "cpf_has_withdrawals":
       return "Esta conta já teve saque pago ou em andamento: o CPF não pode ser liberado.";
+    case "money_request_not_pending":
+      return "Este pedido já foi decidido.";
+    case "money_request_self_approval":
+      return "Quem pediu não pode aprovar o próprio pedido.";
+    case "money_request_too_early":
+      return "Ainda não pode executar: espere o horário indicado.";
+    case "money_request_invalid_target":
+      return "O caso mudou e esta ação não vale mais. Atualize a página.";
+    case "money_request_duplicate":
+      return "Já existe um pedido aguardando para este caso.";
+    case "provider_unavailable":
+      return "O provedor do Pix não respondeu. Tente de novo em alguns minutos.";
     case "not_found":
     case "payload_too_large":
     case "bad_request":

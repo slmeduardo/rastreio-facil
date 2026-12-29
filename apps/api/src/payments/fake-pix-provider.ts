@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Logger } from "@nestjs/common";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -24,6 +24,13 @@ import { PIX_TXID_PATTERN } from "./pix-txid.js";
 
 const FEE: PixFeeSchedule = { fixedCents: 0, basisPoints: 99 };
 const KEEP_AFTER_EXPIRY_MS = 60 * 60 * 1000;
+const PIX_END_TO_END_ID_PATTERN = /^[A-Za-z0-9]{1,64}$/;
+
+interface FakeRefund {
+  paymentEndToEndId: string;
+  amountCents: number;
+  returnEndToEndId: string;
+}
 
 export interface FakePixCharge extends PixProviderCharge {
   totalCents: number;
@@ -46,7 +53,9 @@ const fakeEndToEndId = (prefix: "E" | "D") => `${prefix}${randomUUID().replaceAl
 export class FakePixProvider extends PixProvider {
   readonly name = "fake";
   private readonly charges = new Map<string, FakePixCharge>();
+  private readonly refunds = new Map<string, FakeRefund>();
   private nextFailure: "unavailable" | "rejected" | undefined;
+  private nextRefundFailure: "unavailable" | "rejected" | "timeout" | undefined;
   /** It signs and verifies itself, so the secret never leaves the process. */
   private readonly webhookSecret = randomBytes(32);
   private readonly database: Database | undefined;
@@ -171,6 +180,40 @@ export class FakePixProvider extends PixProvider {
     return this.notice(providerChargeId);
   }
 
+  /** Simulates a return of a received payment, idempotent by `refundId`. */
+  async refundPayment(endToEndId: string, amountCents: number, refundId: string): Promise<string> {
+    if (
+      !PIX_END_TO_END_ID_PATTERN.test(endToEndId) ||
+      !Number.isSafeInteger(amountCents) ||
+      amountCents <= 0 ||
+      refundId.length === 0 ||
+      refundId.length > 128
+    ) {
+      throw new PixProviderRejectedError();
+    }
+    const failure = this.nextRefundFailure;
+    this.nextRefundFailure = undefined;
+    if (failure === "unavailable") throw new PixProviderUnavailableError();
+    if (failure === "rejected") throw new PixProviderRejectedError();
+    if (failure === "timeout") throw new Error("Pix provider request timed out");
+
+    const existing = this.refunds.get(refundId);
+    if (existing) {
+      if (existing.paymentEndToEndId !== endToEndId || existing.amountCents !== amountCents) {
+        throw new PixProviderRejectedError();
+      }
+      return existing.returnEndToEndId;
+    }
+    const returnEndToEndId = `D${createHash("sha256").update(refundId).digest("hex").slice(0, 32)}`;
+    this.refunds.set(refundId, { paymentEndToEndId: endToEndId, amountCents, returnEndToEndId });
+    for (const charge of this.charges.values()) {
+      if (charge.endToEndIds.includes(endToEndId)) {
+        charge.reversals.push({ endToEndId: returnEndToEndId, amountCents, reason: "refund" });
+      }
+    }
+    return returnEndToEndId;
+  }
+
   /** A signed notice; each call is a new event. */
   notice(providerChargeId: string): PixWebhookRequest {
     return this.signed(JSON.stringify({ eventId: randomUUID(), providerChargeId }));
@@ -246,6 +289,11 @@ export class FakePixProvider extends PixProvider {
   /** Tests only: makes the next `createCharge` fail. */
   failNextCreate(failure: "unavailable" | "rejected"): void {
     this.nextFailure = failure;
+  }
+
+  /** Tests only: makes the next `refundPayment` fail with a provider error or a timeout. */
+  failNextRefund(failure: "unavailable" | "rejected" | "timeout"): void {
+    this.nextRefundFailure = failure;
   }
 
   /** Tests only: the next `times` calls to `getCharge` fail as a provider outage (0 clears). */

@@ -3,6 +3,31 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 28 — Ações de dinheiro no painel, com dois aprovadores (2026-12-29)
+
+O dono delegou estas regras com o mesmo critério da parte 27: o caminho com menos chance de processo.
+
+### Adicionado
+
+- Página "Pedidos de dinheiro" no painel ([0043](docs/decisions/0043-support-admin-approval.md), agora aceita): o
+  suporte resolve pelo painel, sem mexer no banco nem no provedor, cinco casos de dinheiro: decidir um prêmio em
+  análise (liberar ou reter, com mensagem ao motorista), devolver um Pix atrasado ou repetido, devolver por Pix o
+  crédito de uma carga cancelada, pagar até R$ 100 do fundo de reserva e corrigir uma entrega que o motorista provou
+  por outro meio (até 90 dias).
+- Nenhuma ação sai com uma pessoa só: outro superadmin aprova; com um único superadmin, quem pediu executa depois de
+  24 h. Pedido sem decisão vence em 7 dias. O banco confere quem aprova, confere o caso de novo na hora de executar e
+  escreve o efeito no dinheiro; cada passo fica no registro do painel.
+- E-mails "Prêmio liberado" e "Prêmio retido" (com o motivo escrito pelo suporte e "Se discordar, responda este
+  e-mail."), enviados mesmo com os avisos desligados.
+- O motorista vê na carteira "Crédito do fundo de reserva", "Prêmio retido pelo suporte" e "Entrega confirmada pelo
+  suporte"; o embarcador vê "Devolvido por Pix" e "Crédito do fundo de reserva" no crédito.
+
+### Segurança
+
+- Sem resposta do provedor, a devolução não é marcada como falha (pode ter saído): nada é gravado e a nova tentativa
+  é idempotente. A devolução de crédito nunca passa do que o Pix da carga pagou, e a correção de entrega é recusada
+  quando o Pix da carga voltou.
+
 ## Parte 27 — Regras de dinheiro com menos risco de processo (2026-12-29)
 
 O dono delegou as regras de dinheiro pedindo o caminho com menos chance de processo.

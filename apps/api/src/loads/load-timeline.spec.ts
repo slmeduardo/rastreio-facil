@@ -133,6 +133,20 @@ describe("loadTimeline (rules 5.1 to 6.4)", () => {
     ]);
   });
 
+  it("shows a support outcome correction after the close", () => {
+    const timeline = loadTimeline({
+      load: { ...emptyLoad, closedAt: at(8) },
+      codes: [],
+      outcomeCorrectedAt: at(20),
+    });
+
+    expect(timeline).toEqual([
+      { kind: "created", at: iso(0) },
+      { kind: "closed", at: iso(8) },
+      { kind: "outcome_corrected", at: iso(20) },
+    ]);
+  });
+
   it("emits one address_edited event per correction request at its time", () => {
     const timeline = loadTimeline({
       load: { ...emptyLoad, paidAt: at(1) },

@@ -26,6 +26,8 @@ const SUBJECTS: Record<NotificationKind, string> = {
   driver_released: "Você foi liberado da carga",
   reward_available: "Seus R$ 7,00 já podem ser sacados",
   reward_held: "Prêmio em análise",
+  reward_released: "Prêmio liberado",
+  reward_forfeited: "Prêmio retido",
 };
 
 const KINDS = Object.keys(SUBJECTS) as NotificationKind[];
@@ -200,6 +202,26 @@ describe("notification texts (part 08)", () => {
   it("shows the reward from RULES in the driver emails", () => {
     expect(notificationText("reward_pending", ADDRESSES, DEFAULT_APP_URL)).toContain("R$ 7,00");
     expect(notificationText("reward_available", ADDRESSES, DEFAULT_APP_URL)).toContain("R$ 7,00");
+    expect(notificationText("reward_released", ADDRESSES, DEFAULT_APP_URL)).toContain(
+      "o prêmio de R$ 7,00 foi liberado e já está disponível para saque.",
+    );
+    expect(notificationText("reward_forfeited", ADDRESSES, DEFAULT_APP_URL)).toContain(
+      "o prêmio de R$ 7,00 foi retido pelo suporte.",
+    );
+  });
+
+  it("includes the support message in reward_forfeited and ends with the reply line", () => {
+    const text = notificationText(
+      "reward_forfeited",
+      { ...ADDRESSES, name: "NF 4821" },
+      DEFAULT_APP_URL,
+      { driverMessage: "A localização não conferiu com a rota." },
+    );
+
+    expect(text).toContain("Carga “NF 4821”: o prêmio de R$ 7,00 foi retido pelo suporte.");
+    expect(text).toContain("A localização não conferiu com a rota.");
+    expect(text.endsWith("Se discordar, responda este e-mail.")).toBe(true);
+    expect(text).not.toContain("Rua das Flores");
   });
 
   it("builds the complete message with the recipient", () => {

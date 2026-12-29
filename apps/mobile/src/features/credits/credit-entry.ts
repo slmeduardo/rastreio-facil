@@ -18,6 +18,8 @@ export const CREDIT_ENTRY_LABELS: Record<CreditEntry["kind"], string> = {
   applied_to_load: "Usado em carga",
   released_from_load: "Devolvido de carga",
   account_deleted_forfeit: "Conta excluída",
+  refunded: "Devolvido por Pix",
+  reserve_credit: "Crédito do fundo de reserva",
 };
 
 function loadTitle(load: NonNullable<CreditEntry["load"]>): string {

@@ -656,7 +656,7 @@ describe("cancelling (rules 5.5 and 4.3)", () => {
       endToEndId: randomUUID().replaceAll("-", ""),
       amountCents: RULES.LOAD_PRICE_CENTS,
       reason: "med",
-      origin: "support",
+      origin: "webhook",
     });
 
     for (const id of [unpaid, tracked, returned]) {

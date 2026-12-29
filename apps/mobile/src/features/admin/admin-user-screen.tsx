@@ -4,6 +4,7 @@ import {
   type AdminUserDevice,
   type AdminWallet,
   formatCents,
+  RULES,
   type ShipperCredits,
 } from "@rastreio/shared";
 import { useCanGoBack, useLocalSearchParams, useRouter } from "expo-router";
@@ -16,6 +17,7 @@ import { Card } from "@/components/card";
 import { FormAlert } from "@/components/form-alert";
 import { Loading } from "@/components/loading";
 import { SubmitButton } from "@/components/submit-button";
+import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { ListRow } from "@/components/ui/list-row";
@@ -34,6 +36,7 @@ import {
 import { useAdmin } from "./admin-session";
 import { AdminSectionHeading, AdminShell } from "./admin-shell";
 import { FraudFlagsList } from "./fraud-flags-list";
+import { MoneyRequestConfirmation } from "./money-request-confirmation";
 import { ReasonDialog } from "./reason-dialog";
 import { useAdminQuery } from "./use-admin-query";
 
@@ -46,6 +49,19 @@ const REVEAL_FIELD_LABEL: Record<AdminRevealField, string> = {
 const BAN_MESSAGE = "A pessoa sai na hora e não entra mais. Não dá para desfazer pelo painel.";
 const RELEASE_CPF_MESSAGE =
   "Apaga o CPF e a chave Pix desta conta para outra pessoa poder cadastrar o CPF. Não funciona se a conta já teve saque pago ou em andamento.";
+const RESERVE_PAYOUT_MESSAGE =
+  "O valor sai do fundo de reserva e entra na conta depois da aprovação de outro superadmin.";
+
+/** Reads an amount in reais ("30,00" or "30.00") as integer cents; null when it is not valid. */
+function parseReaisToCents(text: string): number | null {
+  const normalized = text.trim().replace(",", ".");
+  if (!/^\d+([.]\d{1,2})?$/.test(normalized)) {
+    return null;
+  }
+  const [whole = "0", fraction = ""] = normalized.split(".");
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(cents) ? cents : null;
+}
 
 /** `/admin/users/[id]`: masked account, loads, money, fraud flags and the panel actions. */
 export function AdminUserScreen() {
@@ -137,6 +153,10 @@ function LoadedUser({
   const [releaseCpfOpen, setReleaseCpfOpen] = useState(false);
   const [unbanTarget, setUnbanTarget] = useState<AdminUserDevice | null>(null);
   const [feedback, setFeedback] = useState<{ title: string; message: string } | null>(null);
+  const [reserveOpen, setReserveOpen] = useState(false);
+  const [amountReais, setAmountReais] = useState("");
+  const [amountError, setAmountError] = useState<string | undefined>(undefined);
+  const [moneyRequested, setMoneyRequested] = useState<"reserve_payout" | null>(null);
 
   if (session === null) {
     return null;
@@ -206,6 +226,21 @@ function LoadedUser({
           variant="secondary"
           onPress={() => setResetOpen(true)}
         />
+        {superadmin ? (
+          moneyRequested === "reserve_payout" ? (
+            <MoneyRequestConfirmation />
+          ) : (
+            <Button
+              label="Pagar do fundo de reserva"
+              variant="secondary"
+              onPress={() => {
+                setAmountReais("");
+                setAmountError(undefined);
+                setReserveOpen(true);
+              }}
+            />
+          )
+        ) : null}
         {/* A banned account cannot be banned again (409): hide the action once it is done. */}
         {superadmin && user.bannedAt === null ? (
           <Button label="Bloquear conta" variant="danger" onPress={() => setBanOpen(true)} />
@@ -242,6 +277,59 @@ function LoadedUser({
         <AdminSectionHeading title="Alertas de fraude" />
         <FraudFlagsList flags={data.fraudFlags} />
       </View>
+      {reserveOpen ? (
+        <ReasonDialog
+          title="Pagar do fundo de reserva"
+          message={RESERVE_PAYOUT_MESSAGE}
+          confirmLabel="Pagar do fundo de reserva"
+          busyLabel="Enviando…"
+          onCancel={() => setReserveOpen(false)}
+          validate={() => {
+            const cents = parseReaisToCents(amountReais);
+            if (cents === null) {
+              setAmountError("Digite um valor em reais, como 30,00.");
+              return false;
+            }
+            if (cents < 1) {
+              setAmountError("O valor mínimo é R$ 0,01.");
+              return false;
+            }
+            if (cents > RULES.RESERVE_PAYOUT_MAX_CENTS) {
+              setAmountError(`O valor máximo é ${formatCents(RULES.RESERVE_PAYOUT_MAX_CENTS)}.`);
+              return false;
+            }
+            setAmountError(undefined);
+            return true;
+          }}
+          onSubmit={(reason) =>
+            adminApi.createMoneyRequest(api, session.token, {
+              kind: "reserve_payout",
+              reason,
+              userId: id,
+              // `validate` runs before submit and only lets valid amounts through.
+              amountCents: parseReaisToCents(amountReais) ?? 0,
+            })
+          }
+          onDone={() => {
+            setReserveOpen(false);
+            setMoneyRequested("reserve_payout");
+          }}
+        >
+          <TextField
+            label="Valor (R$)"
+            description={`De ${formatCents(1)} a ${formatCents(RULES.RESERVE_PAYOUT_MAX_CENTS)}.`}
+            value={amountReais}
+            onChangeText={(text) => {
+              setAmountReais(text);
+              setAmountError(undefined);
+            }}
+            error={amountError}
+            keyboardType="decimal-pad"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        </ReasonDialog>
+      ) : null}
       {revealTarget === null ? null : (
         <ReasonDialog
           title={`Revelar ${REVEAL_FIELD_LABEL[revealTarget]}`}

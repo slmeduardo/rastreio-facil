@@ -34,8 +34,15 @@ export function loadTimeline(input: {
   codes: readonly TimelineCode[];
   addressEdits?: readonly TimelineAddressEdit[];
   receiptTakenAt?: Date | null;
+  outcomeCorrectedAt?: Date | null;
 }): LoadTimelineEvent[] {
-  const { load, codes, addressEdits = [], receiptTakenAt = null } = input;
+  const {
+    load,
+    codes,
+    addressEdits = [],
+    receiptTakenAt = null,
+    outcomeCorrectedAt = null,
+  } = input;
   const events: { event: LoadTimelineEvent; at: number }[] = [];
   const add = (kind: LoadTimelineEvent["kind"], at: Date | null) => {
     if (at === null) return;
@@ -68,6 +75,7 @@ export function loadTimeline(input: {
   add("shipper_closed", load.shipperClosedAt);
   add("receipt_sent", receiptTakenAt);
   add("closed", load.closedAt);
+  add("outcome_corrected", outcomeCorrectedAt);
 
   return events
     .sort(

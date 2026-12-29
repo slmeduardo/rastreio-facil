@@ -17,6 +17,11 @@ export interface NotificationExtra {
    * absent when the load has no reward entry yet (not completed).
    */
   rewardAvailableAt?: Date | string | null | undefined;
+  /**
+   * Support's message for `reward_forfeited` (Part 28); never logged by the API, except the dev
+   * console mailer (MAIL_TRANSPORT=console, local dev only), which prints the whole e-mail by design.
+   */
+  driverMessage?: string | null | undefined;
 }
 
 /** Same fallback as the account deletion email: production requires `SUPPORT_EMAIL`. */
@@ -111,6 +116,10 @@ export function notificationSubject(kind: NotificationKind): string {
       return `Seus ${reward} já podem ser sacados`;
     case "reward_held":
       return "Prêmio em análise";
+    case "reward_released":
+      return "Prêmio liberado";
+    case "reward_forfeited":
+      return "Prêmio retido";
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -205,6 +214,24 @@ export function notificationText(
         "",
         `Acompanhe no Rastreio Fácil: ${link}`,
       ].join("\n");
+    }
+    case "reward_released":
+      return [
+        `${label}: o prêmio de ${reward} foi liberado e já está disponível para saque.`,
+        "",
+        `Acesse o Rastreio Fácil: ${link}`,
+      ].join("\n");
+    case "reward_forfeited": {
+      const message = extra.driverMessage?.trim() ?? "";
+      const lines = [`${label}: o prêmio de ${reward} foi retido pelo suporte.`];
+      if (message.length > 0) lines.push("", message);
+      lines.push(
+        "",
+        `Acompanhe no Rastreio Fácil: ${link}`,
+        "",
+        "Se discordar, responda este e-mail.",
+      );
+      return lines.join("\n");
     }
     default: {
       const _exhaustive: never = kind;

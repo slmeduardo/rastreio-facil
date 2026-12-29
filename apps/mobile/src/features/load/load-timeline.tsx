@@ -13,6 +13,7 @@ export const TIMELINE_LABELS: Record<Exclude<LoadTimelineEvent["kind"], "closed"
   tracking_started: "Rastreio iniciado",
   shipper_closed: "Encerrada por você",
   receipt_sent: "Canhoto enviado",
+  outcome_corrected: "Entrega confirmada pelo suporte",
 };
 
 export function formatDateTime(iso: string): string {

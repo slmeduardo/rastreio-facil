@@ -36,6 +36,16 @@ const COMPLETED_NO_AVAILABLE_AT: DriverLoadResult = {
   dropoffAddress: ADDRESS,
 };
 
+const CORRECTED_BY_SUPPORT: DriverLoadResult = {
+  loadId: LOAD_ID,
+  outcome: "unproven_delivery",
+  availableAt: AVAILABLE_AT,
+  correctedBySupport: true,
+  rewardCents: 700,
+  endedAt: ENDED_AT,
+  dropoffAddress: ADDRESS,
+};
+
 const INTERRUPTED: DriverLoadResult = {
   loadId: LOAD_ID,
   outcome: "interrupted",
@@ -109,6 +119,19 @@ describe("AC-05.9 — Resultado", () => {
     expect(screen.getByRole("header", { name: "Carga concluída" })).toBeOnTheScreen();
     expect(screen.getByText(/R\$\s7,00/)).toBeOnTheScreen();
     expect(screen.queryByText(/libera/)).toBeNull();
+    expectFooter();
+  });
+
+  it("AC-28.6 corrected by support shows the confirmation with the reward and its release date", async () => {
+    await render(<LoadResult result={CORRECTED_BY_SUPPORT} />);
+
+    expect(
+      screen.getByRole("header", { name: "Entrega confirmada pelo suporte" }),
+    ).toBeOnTheScreen();
+    expect(screen.getByText(/R\$\s7,00/)).toBeOnTheScreen();
+    expect(screen.getByText("seu prêmio")).toBeOnTheScreen();
+    expect(screen.getByText("libera 19/12")).toBeOnTheScreen();
+    expect(screen.queryByRole("header", { name: "Entrega não comprovada" })).toBeNull();
     expectFooter();
   });
 

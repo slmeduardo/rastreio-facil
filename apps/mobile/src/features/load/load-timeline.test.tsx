@@ -51,6 +51,7 @@ describe("AC-04.9 — Linha do tempo", () => {
     expect(TIMELINE_LABELS.tracking_started).toBe("Rastreio iniciado");
     expect(TIMELINE_LABELS.shipper_closed).toBe("Encerrada por você");
     expect(TIMELINE_LABELS.receipt_sent).toBe("Canhoto enviado");
+    expect(TIMELINE_LABELS.outcome_corrected).toBe("Entrega confirmada pelo suporte");
   });
 
   it("AC-04.9 formatDateTime formata dia, mês, hora e minuto em pt-BR", () => {
@@ -126,6 +127,16 @@ describe("AC-04.9 — Linha do tempo", () => {
     await render(<LoadTimeline load={load} />);
 
     expect(renderedText()).toContain("Cancelada");
+  });
+
+  it("AC-28.6 mostra o evento de correção como Entrega confirmada pelo suporte", async () => {
+    const load = makeLoad({
+      timeline: [{ kind: "outcome_corrected", at: "2026-12-07T18:10:00.000Z" }],
+    });
+
+    await render(<LoadTimeline load={load} />);
+
+    expect(renderedText()).toContain("Entrega confirmada pelo suporte");
   });
 
   it("AC-04.9 timeline vazia não mostra o cabeçalho nem eventos", async () => {

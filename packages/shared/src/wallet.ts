@@ -90,7 +90,15 @@ export const WITHDRAWAL_STATUSES = ["processing", "paid", "failed"] as const;
 
 export const walletEntrySchema = z.object({
   id: z.uuid(),
-  kind: z.enum(["reward", "withdrawal", "withdrawal_reversal", "account_deleted_forfeit"]),
+  kind: z.enum([
+    "reward",
+    "withdrawal",
+    "withdrawal_reversal",
+    "account_deleted_forfeit",
+    "reward_forfeit",
+    "reserve_credit",
+    "reward_correction",
+  ]),
   amountCents: z.int(),
   createdAt: z.iso.datetime(),
   /** Effective date: when the amount becomes withdrawable. */

@@ -4,6 +4,7 @@ import {
   type AdminUserDetailResponse,
   type AdminVerifyResponse,
   formatCents,
+  type MoneyRequest,
 } from "@rastreio/shared";
 import { ExpoRoot } from "expo-router/build/ExpoRoot";
 import { getMockContext } from "expo-router/build/testing-library/mock-config";
@@ -12,6 +13,7 @@ import * as adminApi from "@/api/admin-api";
 import { AppRoot } from "@/navigation/app-root";
 import { click, mount } from "@/test/render-dom";
 import { createTestStore } from "@/test/render-with-auth";
+import { formatDateTime } from "./admin-format";
 import { ADMIN_SESSION_KEY } from "./admin-session-format";
 
 // Project `web` (jsdom): renders the real admin routes with react-native-web and reads the DOM.
@@ -33,6 +35,13 @@ jest.mock("@/api/admin-api", () => ({
   fraudFlags: jest.fn(),
   cashReconciliations: jest.fn(),
   actions: jest.fn(),
+  me: jest.fn(),
+  moneyRequests: jest.fn(),
+  createMoneyRequest: jest.fn(),
+  approveMoneyRequest: jest.fn(),
+  rejectMoneyRequest: jest.fn(),
+  cancelMoneyRequest: jest.fn(),
+  executeMoneyRequest: jest.fn(),
 }));
 
 // expo-constants reads app.config.ts (which needs EXPO_PUBLIC_API_URL) when transformed; the
@@ -53,6 +62,8 @@ const CHALLENGE_ID = "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d";
 const USER_ID = "2b3c4d5e-6f7a-4b8c-9d0e-2f3a4b5c6d7e";
 const LOAD_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
 const ADMIN_EMAIL = "suporte@example.com";
+const ADMIN_ID = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+const OTHER_ADMIN_ID = "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
 const CREATED_AT = "2026-12-18T12:00:00.000Z";
 const PAID_AT = "2026-12-18T12:05:00.000Z";
 const EXPIRES_AT = "2026-12-18T12:30:00.000Z";
@@ -89,6 +100,7 @@ function userDetail(devices: AdminUserDetailResponse["devices"] = []): AdminUser
 function loadDetail(
   pix: AdminLoadDetailResponse["pix"],
   loadOverrides: Partial<AdminLoadDetailResponse["load"]> = {},
+  moneyOverrides: Partial<AdminLoadDetailResponse["moneyActions"]> = {},
 ): AdminLoadDetailResponse {
   return {
     load: {
@@ -125,7 +137,45 @@ function loadDetail(
     addressEdits: [],
     receipt: null,
     fraudFlags: [],
+    moneyActions: {
+      rewardHoldOpen: false,
+      refundablePayments: [],
+      refundableCreditCents: 0,
+      canCorrectOutcome: false,
+      ...moneyOverrides,
+    },
   };
+}
+
+function moneyRequest(overrides: Partial<MoneyRequest> = {}): MoneyRequest {
+  return {
+    id: "req-1",
+    kind: "pix_refund",
+    status: "pending",
+    amountCents: 1600,
+    target: { paymentEndToEndId: "E2EDUPLICADO" },
+    reason: "Pagamento repetido",
+    driverMessage: null,
+    requestedBy: { id: OTHER_ADMIN_ID, emailMasked: "ou***@ex***.com" },
+    decidedBy: null,
+    createdAt: CREATED_AT,
+    notBefore: null,
+    decidedAt: null,
+    failureCode: null,
+    ...overrides,
+  };
+}
+
+function queryButtonByText(root: ParentNode, label: string): HTMLElement | undefined {
+  return Array.from(root.querySelectorAll<HTMLElement>('[role="button"]')).find(
+    (element) => (element.textContent ?? "").trim() === label,
+  );
+}
+
+function linkByText(root: ParentNode, label: string): HTMLAnchorElement | undefined {
+  return Array.from(root.querySelectorAll<HTMLAnchorElement>("a")).find(
+    (element) => (element.textContent ?? "").trim() === label,
+  );
 }
 
 async function openAdmin(initialUrl: string): Promise<void> {
@@ -913,5 +963,631 @@ describe("AC-25.3 — Seção Pix no detalhe da carga", () => {
     expect(pixText).toContain(
       "Há MED nesta cobrança: confira no provedor qual pagamento voltou antes de devolver.",
     );
+  });
+});
+
+describe("AC-28.8 — Pedidos de dinheiro e ações no painel", () => {
+  beforeEach(() => {
+    jest.useRealTimers();
+    window.sessionStorage.clear();
+    window.localStorage.clear();
+    jest.resetAllMocks();
+    jest.mocked(adminApi.logout).mockResolvedValue({ ok: true, data: undefined });
+    jest.mocked(adminApi.me).mockResolvedValue({
+      ok: true,
+      data: { id: ADMIN_ID, email: ADMIN_EMAIL, role: "superadmin" },
+    });
+    jest.mocked(adminApi.fraudFlags).mockResolvedValue({ ok: true, data: { flags: [] } });
+    jest
+      .mocked(adminApi.cashReconciliations)
+      .mockResolvedValue({ ok: true, data: { reconciliations: [] } });
+    jest.mocked(adminApi.actions).mockResolvedValue({ ok: true, data: { actions: [] } });
+    jest.mocked(adminApi.getUser).mockResolvedValue({ ok: true, data: userDetail() });
+  });
+
+  it("AC-28.8 página lista os pedidos com tipo, valor, alvo, autor, motivo, data e estado", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    const requests: MoneyRequest[] = [
+      moneyRequest({
+        id: "req-1",
+        kind: "reward_hold_decision",
+        status: "pending",
+        amountCents: 0,
+        target: { loadId: LOAD_ID },
+        reason: "Análise aberta",
+      }),
+      moneyRequest({
+        id: "req-2",
+        kind: "pix_refund",
+        status: "executed",
+        amountCents: 1600,
+        target: { paymentEndToEndId: "E2EDUPLICADO" },
+        reason: "Pix repetido",
+      }),
+      moneyRequest({
+        id: "req-3",
+        kind: "credit_refund",
+        status: "rejected",
+        amountCents: 1500,
+        target: { loadId: LOAD_ID },
+        reason: "Crédito da carga",
+      }),
+      moneyRequest({
+        id: "req-4",
+        kind: "reserve_payout",
+        status: "cancelled",
+        amountCents: 3000,
+        target: { userId: USER_ID },
+        reason: "Ajuda de custo",
+      }),
+      moneyRequest({
+        id: "req-5",
+        kind: "outcome_correction",
+        status: "failed",
+        amountCents: 700,
+        target: { loadId: LOAD_ID },
+        reason: "Entrega provada",
+      }),
+      moneyRequest({
+        id: "req-6",
+        kind: "pix_refund",
+        status: "expired",
+        amountCents: 1600,
+        target: { paymentEndToEndId: "E2EVENCIDO" },
+        reason: "Pedido antigo",
+      }),
+    ];
+    jest.mocked(adminApi.moneyRequests).mockResolvedValue({
+      ok: true,
+      data: { requests, superadminCount: 2 },
+    });
+    await openAdmin("/admin/money-requests");
+    await waitFor(
+      () => (text().includes("Decidir análise do prêmio") ? true : null),
+      "the money requests page",
+    );
+
+    const page = text();
+    expect(page).toContain("Pedidos de dinheiro");
+    for (const label of [
+      "Decidir análise do prêmio",
+      "Devolver Pix",
+      "Devolver crédito por Pix",
+      "Pagar do fundo de reserva",
+      "Corrigir: entrega comprovada",
+    ]) {
+      expect(page).toContain(label);
+    }
+    for (const label of [
+      "Aguardando aprovação",
+      "Executado",
+      "Recusado",
+      "Cancelado",
+      "Falhou no provedor",
+      "Venceu",
+    ]) {
+      expect(page).toContain(label);
+    }
+    expect(page).toContain(formatCents(1600));
+    expect(page).toContain(formatCents(1500));
+    expect(page).toContain(formatCents(3000));
+    expect(page).toContain(formatCents(700));
+    expect(page).toContain("ou***@ex***.com");
+    expect(page).toContain("Análise aberta");
+    expect(page).toContain("Pix repetido");
+    expect(page).toContain(formatDateTime(CREATED_AT));
+    expect(page).toContain("***CADO");
+    expect(page).not.toContain("E2EDUPLICADO");
+    expect(page).toContain("***CIDO");
+    expect(page).not.toContain("E2EVENCIDO");
+
+    const hrefs = Array.from(document.querySelectorAll("a")).map(
+      (link) => link.getAttribute("href") ?? "",
+    );
+    expect(hrefs).toContain(`/admin/loads/${LOAD_ID}`);
+    expect(hrefs).toContain(`/admin/users/${USER_ID}`);
+  });
+
+  it("AC-28.8 autor não vê Aprovar nem Recusar e Executar só aparece depois do notBefore", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    const asAuthor = {
+      requestedBy: { id: ADMIN_ID, emailMasked: "su***@ex***.com" },
+      notBefore: "2020-12-18T12:00:00.000Z",
+    };
+    jest.mocked(adminApi.moneyRequests).mockResolvedValue({
+      ok: true,
+      data: { requests: [moneyRequest(asAuthor)], superadminCount: 2 },
+    });
+    await openAdmin("/admin/money-requests");
+    await waitFor(() => (text().includes("Devolver Pix") ? true : null), "the request");
+
+    expect(queryButtonByText(document, "Aprovar")).toBeUndefined();
+    expect(queryButtonByText(document, "Recusar")).toBeUndefined();
+    expect(queryButtonByText(document, "Cancelar")).not.toBeUndefined();
+    expect(queryButtonByText(document, "Executar")).not.toBeUndefined();
+  });
+
+  it("AC-28.8 autor não vê Executar antes do notBefore e vê o aviso de superadmin único", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    const notBefore = "2099-12-18T12:00:00.000Z";
+    jest.mocked(adminApi.moneyRequests).mockResolvedValue({
+      ok: true,
+      data: {
+        requests: [
+          moneyRequest({
+            requestedBy: { id: ADMIN_ID, emailMasked: "su***@ex***.com" },
+            notBefore,
+          }),
+        ],
+        superadminCount: 1,
+      },
+    });
+    await openAdmin("/admin/money-requests");
+    await waitFor(() => (text().includes("Devolver Pix") ? true : null), "the request");
+
+    expect(queryButtonByText(document, "Executar")).toBeUndefined();
+    expect(queryButtonByText(document, "Cancelar")).not.toBeUndefined();
+    expect(text()).toContain(
+      `Só há um superadmin: o pedido pode ser executado por quem pediu depois de ${formatDateTime(notBefore)}.`,
+    );
+  });
+
+  it("AC-28.8 outro superadmin vê Aprovar e Recusar, mas não Executar; Aprovar aceita motivo vazio e recarrega", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    const target = moneyRequest({
+      requestedBy: { id: OTHER_ADMIN_ID, emailMasked: "ou***@ex***.com" },
+    });
+    const executed = { ...target, status: "executed" as const };
+    jest
+      .mocked(adminApi.moneyRequests)
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { requests: [target], superadminCount: 2 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { requests: [executed], superadminCount: 2 },
+      });
+    jest.mocked(adminApi.approveMoneyRequest).mockResolvedValue({ ok: true, data: executed });
+    await openAdmin("/admin/money-requests");
+    await waitFor(() => (text().includes("Devolver Pix") ? true : null), "the request");
+
+    expect(queryButtonByText(document, "Aprovar")).not.toBeUndefined();
+    expect(queryButtonByText(document, "Recusar")).not.toBeUndefined();
+    expect(queryButtonByText(document, "Executar")).toBeUndefined();
+
+    await click(buttonByText(document, "Aprovar"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the approve dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No approve dialog");
+    }
+    expect(dialog.getAttribute("aria-label")).toBe("Aprovar pedido");
+    await click(buttonByText(dialog, "Aprovar"));
+    await waitFor(
+      () => (text().includes("Executado") ? true : null),
+      "the refreshed executed state",
+    );
+    expect(adminApi.approveMoneyRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      ADMIN_TOKEN,
+      "req-1",
+      {},
+    );
+    expect(adminApi.moneyRequests).toHaveBeenCalledTimes(2);
+  });
+
+  it("AC-28.8 Recusar exige motivo e mostra o texto do erro 409", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.moneyRequests).mockResolvedValue({
+      ok: true,
+      data: { requests: [moneyRequest()], superadminCount: 2 },
+    });
+    await openAdmin("/admin/money-requests");
+    await waitFor(() => (text().includes("Devolver Pix") ? true : null), "the request");
+
+    await click(buttonByText(document, "Recusar"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the reject dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No reject dialog");
+    }
+    await click(buttonByText(dialog, "Recusar"));
+    await waitFor(() => (text().includes("Digite o motivo.") ? true : null), "the reason error");
+    expect(adminApi.rejectMoneyRequest).not.toHaveBeenCalled();
+
+    jest.mocked(adminApi.rejectMoneyRequest).mockResolvedValue({
+      ok: false,
+      error: {
+        kind: "api",
+        status: 409,
+        error: { code: "money_request_not_pending" },
+        retryAfterSeconds: null,
+      },
+    });
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Caso já resolvido");
+    await click(buttonByText(dialog, "Recusar"));
+    await waitFor(
+      () => (text().includes("Este pedido já foi decidido.") ? true : null),
+      "the 409 error text",
+    );
+  });
+
+  const PIX_WITH_REFUNDS: NonNullable<AdminLoadDetailResponse["pix"]> = {
+    charge: {
+      status: "paid",
+      provider: "fake",
+      providerChargeId: "fake-charge-1",
+      baseCents: 1500,
+      feeCents: 0,
+      totalCents: 1500,
+      expiresAt: EXPIRES_AT,
+      paidAt: PAID_AT,
+      createdAt: CREATED_AT,
+    },
+    payments: [
+      {
+        endToEndId: "E2EAPPLIED",
+        amountCents: 1500,
+        disposition: "applied",
+        paidAt: PAID_AT,
+        createdAt: CREATED_AT,
+      },
+      {
+        endToEndId: "E2EDUPLICADO",
+        amountCents: 1500,
+        disposition: "duplicate",
+        paidAt: PAID_AT,
+        createdAt: CREATED_AT,
+      },
+      {
+        endToEndId: "E2EDEVOLVIDO",
+        amountCents: 1500,
+        disposition: "late",
+        paidAt: PAID_AT,
+        createdAt: CREATED_AT,
+        refunded: true,
+      },
+    ],
+    reversals: [],
+    returned: false,
+    unreturnedExtraCents: 1500,
+    medAmbiguous: false,
+  };
+
+  const LOAD_MONEY_ACTIONS: AdminLoadDetailResponse["moneyActions"] = {
+    rewardHoldOpen: true,
+    refundablePayments: [{ endToEndId: "E2EDUPLICADO", amountCents: 1500 }],
+    refundableCreditCents: 1500,
+    canCorrectOutcome: true,
+  };
+
+  it("AC-28.8 detalhe da carga mostra os botões e Devolvido só para superadmin", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(PIX_WITH_REFUNDS, {}, LOAD_MONEY_ACTIONS),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Decidir análise") ? true : null), "the money actions");
+
+    expect(buttonByText(document, "Decidir análise")).not.toBeNull();
+    expect(buttonByText(document, "Devolver este Pix")).not.toBeNull();
+    expect(buttonByText(document, "Devolver crédito por Pix")).not.toBeNull();
+    expect(buttonByText(document, "Corrigir: entrega comprovada")).not.toBeNull();
+    expect(text()).toContain("Devolvido");
+    expect(text()).toContain(`Crédito a devolver por Pix: ${formatCents(1500)}`);
+  });
+
+  it("AC-28.8 detalhe da carga não mostra os botões para support", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(PIX_WITH_REFUNDS, {}, LOAD_MONEY_ACTIONS),
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Aplicado à carga") ? true : null), "the Pix section");
+
+    expect(queryButtonByText(document, "Decidir análise")).toBeUndefined();
+    expect(queryButtonByText(document, "Devolver este Pix")).toBeUndefined();
+    expect(queryButtonByText(document, "Devolver crédito por Pix")).toBeUndefined();
+    expect(queryButtonByText(document, "Corrigir: entrega comprovada")).toBeUndefined();
+  });
+
+  it("AC-28.8 diálogo de análise exige a mensagem ao motorista no Reter e cria o pedido", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, {}, { rewardHoldOpen: true }),
+    });
+    jest
+      .mocked(adminApi.createMoneyRequest)
+      .mockResolvedValue({ ok: true, data: moneyRequest({ kind: "reward_hold_decision" }) });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Decidir análise") ? true : null), "the action");
+
+    await click(buttonByText(document, "Decidir análise"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the reward hold dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No reward hold dialog");
+    }
+    const reter = document.querySelector<HTMLElement>('[role="radio"][aria-label="Reter"]');
+    if (reter === null) {
+      throw new Error("No Reter choice");
+    }
+    await click(reter);
+    await waitFor(
+      () => (document.querySelector('[aria-label="Mensagem ao motorista"]') === null ? null : true),
+      "the driver message field",
+    );
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Prêmio retido por falta de prova");
+    await click(buttonByText(dialog, "Pedir decisão"));
+    await waitFor(
+      () => (text().includes("Escreva a mensagem ao motorista.") ? true : null),
+      "the driver message error",
+    );
+    expect(adminApi.createMoneyRequest).not.toHaveBeenCalled();
+
+    await typeInto(fieldByLabel("Mensagem ao motorista"), "O canhoto não chegou a tempo.");
+    await click(buttonByText(dialog, "Pedir decisão"));
+    await waitFor(
+      () => (jest.mocked(adminApi.createMoneyRequest).mock.calls.length > 0 ? true : null),
+      "the money request",
+    );
+    expect(adminApi.createMoneyRequest).toHaveBeenCalledWith(expect.anything(), ADMIN_TOKEN, {
+      kind: "reward_hold_decision",
+      reason: "Prêmio retido por falta de prova",
+      loadId: LOAD_ID,
+      decision: "forfeit",
+      driverMessage: "O canhoto não chegou a tempo.",
+    });
+    await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
+    const link = linkByText(document, "Pedidos de dinheiro");
+    expect(link?.getAttribute("href")).toBe("/admin/money-requests");
+    const section = sectionByHeading("Ações de dinheiro");
+    expect(section.textContent).toContain("Pedido enviado");
+    expect(section.textContent).toContain("O pedido aguarda aprovação.");
+    expect(queryButtonByText(section, "Decidir análise")).toBeUndefined();
+  });
+
+  it("AC-28.8 Corrigir entrega comprovada mostra a confirmação na seção e esconde o botão", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, {}, { canCorrectOutcome: true }),
+    });
+    jest
+      .mocked(adminApi.createMoneyRequest)
+      .mockResolvedValue({ ok: true, data: moneyRequest({ kind: "outcome_correction" }) });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Corrigir: entrega comprovada") ? true : null),
+      "the action",
+    );
+
+    await click(buttonByText(document, "Corrigir: entrega comprovada"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the outcome correction dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No outcome correction dialog");
+    }
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Canhoto confirma a entrega");
+    await click(buttonByText(dialog, "Pedir correção"));
+    await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
+
+    const section = sectionByHeading("Ações de dinheiro");
+    expect(section.textContent).toContain("Pedido enviado");
+    expect(queryButtonByText(section, "Corrigir: entrega comprovada")).toBeUndefined();
+  });
+
+  it("AC-28.8 Devolver este Pix bem-sucedido mostra a confirmação sob o pagamento e esconde o botão", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(
+        PIX_WITH_REFUNDS,
+        {},
+        { refundablePayments: [{ endToEndId: "E2EDUPLICADO", amountCents: 1500 }] },
+      ),
+    });
+    jest
+      .mocked(adminApi.createMoneyRequest)
+      .mockResolvedValue({ ok: true, data: moneyRequest({ kind: "pix_refund" }) });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Devolver este Pix") ? true : null), "the refund button");
+
+    await click(buttonByText(document, "Devolver este Pix"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the refund dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No refund dialog");
+    }
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Pix pago duas vezes");
+    await click(buttonByText(dialog, "Pedir devolução"));
+    await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
+
+    const section = sectionByHeading("Pix");
+    const pixText = section.textContent ?? "";
+    expect(queryButtonByText(section, "Devolver este Pix")).toBeUndefined();
+    expect(pixText).toContain("Pedido enviado");
+    expect(pixText.indexOf("Pagamento repetido")).toBeLessThan(pixText.indexOf("Pedido enviado"));
+    expect(pixText.indexOf("Pedido enviado")).toBeLessThan(pixText.indexOf("Devolvido"));
+  });
+
+  it("AC-28.8 Devolver crédito por Pix mostra a confirmação no bloco e esconde o botão", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(PIX_WITH_REFUNDS, {}, { refundableCreditCents: 1500 }),
+    });
+    jest
+      .mocked(adminApi.createMoneyRequest)
+      .mockResolvedValue({ ok: true, data: moneyRequest({ kind: "credit_refund" }) });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Devolver crédito por Pix") ? true : null),
+      "the credit refund button",
+    );
+
+    await click(buttonByText(document, "Devolver crédito por Pix"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the credit refund dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No credit refund dialog");
+    }
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Crédito não usado");
+    await click(buttonByText(dialog, "Pedir devolução"));
+    await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
+
+    const section = sectionByHeading("Pix");
+    const pixText = section.textContent ?? "";
+    expect(queryButtonByText(section, "Devolver crédito por Pix")).toBeUndefined();
+    expect(pixText).toContain(`Crédito a devolver por Pix: ${formatCents(1500)}`);
+    expect(pixText).toContain("Pedido enviado");
+    expect(pixText.indexOf(`Crédito a devolver por Pix: ${formatCents(1500)}`)).toBeLessThan(
+      pixText.indexOf("Pedido enviado"),
+    );
+  });
+
+  it("AC-28.8 Devolver este Pix cria o pedido e mostra o erro 409 de duplicado", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(
+        PIX_WITH_REFUNDS,
+        {},
+        { refundablePayments: [{ endToEndId: "E2EDUPLICADO", amountCents: 1500 }] },
+      ),
+    });
+    jest.mocked(adminApi.createMoneyRequest).mockResolvedValue({
+      ok: false,
+      error: {
+        kind: "api",
+        status: 409,
+        error: { code: "money_request_duplicate" },
+        retryAfterSeconds: null,
+      },
+    });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Devolver este Pix") ? true : null), "the refund button");
+
+    await click(buttonByText(document, "Devolver este Pix"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the refund dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No refund dialog");
+    }
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Pix pago duas vezes");
+    await click(buttonByText(dialog, "Pedir devolução"));
+    await waitFor(
+      () => (text().includes("Já existe um pedido aguardando para este caso.") ? true : null),
+      "the duplicate error text",
+    );
+    expect(adminApi.createMoneyRequest).toHaveBeenCalledWith(expect.anything(), ADMIN_TOKEN, {
+      kind: "pix_refund",
+      reason: "Pix pago duas vezes",
+      paymentEndToEndId: "E2EDUPLICADO",
+    });
+  });
+
+  it("AC-28.8 detalhe da conta mostra Pagar do fundo de reserva e valida o valor", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest
+      .mocked(adminApi.createMoneyRequest)
+      .mockResolvedValue({ ok: true, data: moneyRequest({ kind: "reserve_payout" }) });
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(
+      () => (text().includes("Pagar do fundo de reserva") ? true : null),
+      "the reserve payout button",
+    );
+
+    await click(buttonByText(document, "Pagar do fundo de reserva"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the reserve payout dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No reserve payout dialog");
+    }
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Ajuda de custo");
+    await typeInto(fieldByLabel("Valor (R$)"), "100,01");
+    await click(buttonByText(dialog, "Pagar do fundo de reserva"));
+    await waitFor(
+      () => (text().includes(`O valor máximo é ${formatCents(10000)}.`) ? true : null),
+      "the maximum amount error",
+    );
+    expect(adminApi.createMoneyRequest).not.toHaveBeenCalled();
+
+    await typeInto(fieldByLabel("Valor (R$)"), "30,00");
+    await click(buttonByText(dialog, "Pagar do fundo de reserva"));
+    await waitFor(
+      () => (jest.mocked(adminApi.createMoneyRequest).mock.calls.length > 0 ? true : null),
+      "the payout request",
+    );
+    expect(adminApi.createMoneyRequest).toHaveBeenCalledWith(expect.anything(), ADMIN_TOKEN, {
+      kind: "reserve_payout",
+      reason: "Ajuda de custo",
+      userId: USER_ID,
+      amountCents: 3000,
+    });
+    await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
+    expect(linkByText(document, "Pedidos de dinheiro")?.getAttribute("href")).toBe(
+      "/admin/money-requests",
+    );
+    expect(queryButtonByText(document, "Pagar do fundo de reserva")).toBeUndefined();
+    const page = text();
+    expect(page.indexOf("Maria Teste")).toBeLessThan(page.indexOf("Pedido enviado"));
+    expect(page.indexOf("Pedido enviado")).toBeLessThan(page.indexOf("Aparelhos"));
+  });
+
+  it("AC-28.8 support não vê Pagar do fundo de reserva", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+    jest.mocked(adminApi.me).mockResolvedValue({
+      ok: true,
+      data: { id: ADMIN_ID, email: ADMIN_EMAIL, role: "support" },
+    });
+    await openAdmin(`/admin/users/${USER_ID}`);
+    await waitFor(() => (text().includes("ed***@gm***.com") ? true : null), "the user detail");
+
+    expect(queryButtonByText(document, "Pagar do fundo de reserva")).toBeUndefined();
+  });
+
+  it("AC-28.8 link Pedidos de dinheiro aparece no início só para superadmin", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    await openAdmin("/admin");
+    await waitFor(() => (text().includes("Buscar conta") ? true : null), "the admin home");
+    expect(linkByText(document, "Pedidos de dinheiro")?.getAttribute("href")).toBe(
+      "/admin/money-requests",
+    );
+  });
+
+  it("AC-28.8 support não vê o link Pedidos de dinheiro no início", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("support")));
+    await openAdmin("/admin");
+    await waitFor(() => (text().includes("Buscar conta") ? true : null), "the admin home");
+    expect(text()).not.toContain("Pedidos de dinheiro");
   });
 });

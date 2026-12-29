@@ -3,6 +3,7 @@ import { emailSchema, opaqueTokenSchema, PASSWORD_MAX_LENGTH, userRoleSchema } f
 import { shipperCreditsSchema } from "./credits.ts";
 import { appPlatformSchema } from "./device.ts";
 import { loadPlaceSchema, loadTimelineEventSchema } from "./load.ts";
+import { RULES } from "./rules.ts";
 import { PIX_KEY_TYPES, WITHDRAWAL_STATUSES, walletEntrySchema } from "./wallet.ts";
 
 /** Support panel roles (part 12; same list as ADMIN_ROLES in apps/api/src/db/schema.ts). */
@@ -41,6 +42,14 @@ export const adminVerifyResponseSchema = z.strictObject({
   admin: adminSchema,
 });
 export type AdminVerifyResponse = z.infer<typeof adminVerifyResponseSchema>;
+
+/** `GET /admin/me`: the signed-in admin, with the id that tells who requested each money request. */
+export const adminMeSchema = z.strictObject({
+  id: z.uuid(),
+  email: emailSchema,
+  role: adminRoleSchema,
+});
+export type AdminMe = z.infer<typeof adminMeSchema>;
 
 /** One append-only audit row (`admin_actions`); `at` is an ISO timestamp. */
 export const adminActionSchema = z.strictObject({
@@ -281,6 +290,8 @@ export const adminPixPaymentSchema = z.strictObject({
   disposition: z.enum(["applied", "late", "duplicate", "amount_mismatch"]),
   paidAt: z.string().nullable(),
   createdAt: z.string(),
+  /** Present and true when support already refunded this unapplied payment (Part 28). */
+  refunded: z.boolean().optional(),
 });
 export type AdminPixPayment = z.infer<typeof adminPixPaymentSchema>;
 
@@ -303,6 +314,24 @@ export const adminPixSchema = z.strictObject({
   medAmbiguous: z.boolean(),
 });
 export type AdminPix = z.infer<typeof adminPixSchema>;
+
+/** Money actions the support panel may offer on a load (Part 28), always as requests. */
+export const adminLoadMoneyActionsSchema = z.strictObject({
+  /** A reward hold is open, with no decision yet, and the reward is still in its safety period. */
+  rewardHoldOpen: z.boolean(),
+  /** Unapplied payments still refundable by Pix, with the id and amount for `pix_refund`. */
+  refundablePayments: z.array(
+    z.strictObject({
+      endToEndId: z.string(),
+      amountCents: z.int().positive(),
+    }),
+  ),
+  /** Credit of this cancelled or expired-code load still refundable by Pix (Part 28). */
+  refundableCreditCents: z.int().nonnegative(),
+  /** Closed as `unproven_delivery` within the correction window and not corrected yet. */
+  canCorrectOutcome: z.boolean(),
+});
+export type AdminLoadMoneyActions = z.infer<typeof adminLoadMoneyActionsSchema>;
 
 export const adminLoadDetailResponseSchema = z.strictObject({
   load: z.strictObject({
@@ -330,6 +359,7 @@ export const adminLoadDetailResponseSchema = z.strictObject({
   addressEdits: z.array(adminAddressEditSchema),
   receipt: adminReceiptMetadataSchema.nullable(),
   fraudFlags: z.array(adminFraudFlagSchema),
+  moneyActions: adminLoadMoneyActionsSchema,
 });
 export type AdminLoadDetailResponse = z.infer<typeof adminLoadDetailResponseSchema>;
 
@@ -423,3 +453,122 @@ export const adminCashReconciliationsResponseSchema = z.strictObject({
 export type AdminCashReconciliationsResponse = z.infer<
   typeof adminCashReconciliationsResponseSchema
 >;
+
+/** Kind of a money request (Part 28) requested by a superadmin and executed after a second approval. */
+export const MONEY_REQUEST_KINDS = [
+  "reward_hold_decision",
+  "pix_refund",
+  "credit_refund",
+  "reserve_payout",
+  "outcome_correction",
+] as const;
+export const moneyRequestKindSchema = z.enum(MONEY_REQUEST_KINDS);
+export type MoneyRequestKind = z.infer<typeof moneyRequestKindSchema>;
+
+export const MONEY_REQUEST_STATUSES = [
+  "pending",
+  "executed",
+  "rejected",
+  "cancelled",
+  "failed",
+  "expired",
+] as const;
+export const moneyRequestStatusSchema = z.enum(MONEY_REQUEST_STATUSES);
+export type MoneyRequestStatus = z.infer<typeof moneyRequestStatusSchema>;
+
+/** Reason required to request, reject or cancel a money request (Part 28): 1 to 500 chars. */
+const moneyRequestReasonSchema = z.string().trim().min(1).max(500);
+
+/** Body of `POST /admin/money-requests/:id/reject` and `/cancel` (Part 28): `{ reason }`. */
+export const reasonRequiredSchema = z.strictObject({ reason: moneyRequestReasonSchema });
+export type ReasonRequiredRequest = z.infer<typeof reasonRequiredSchema>;
+
+const rewardHoldDecisionMoneyRequestSchema = z
+  .strictObject({
+    kind: z.literal("reward_hold_decision"),
+    reason: moneyRequestReasonSchema,
+    loadId: z.uuid(),
+    decision: z.enum(["release", "forfeit"]),
+    driverMessage: z
+      .string()
+      .trim()
+      .min(1)
+      .max(RULES.MONEY_REQUEST_DRIVER_MESSAGE_MAX_LENGTH)
+      .optional(),
+  })
+  .refine((body) => body.decision !== "forfeit" || body.driverMessage !== undefined, {
+    path: ["driverMessage"],
+    message: "driverMessage is required for forfeit",
+  });
+
+/** `POST /admin/money-requests`: the request plus the payload of each kind (Part 28). */
+export const createMoneyRequestSchema = z.discriminatedUnion("kind", [
+  rewardHoldDecisionMoneyRequestSchema,
+  z.strictObject({
+    kind: z.literal("pix_refund"),
+    reason: moneyRequestReasonSchema,
+    paymentEndToEndId: z.string().regex(/^[A-Za-z0-9]{1,64}$/),
+  }),
+  z.strictObject({
+    kind: z.literal("credit_refund"),
+    reason: moneyRequestReasonSchema,
+    loadId: z.uuid(),
+  }),
+  z.strictObject({
+    kind: z.literal("reserve_payout"),
+    reason: moneyRequestReasonSchema,
+    userId: z.uuid(),
+    amountCents: z.int().min(1).max(RULES.RESERVE_PAYOUT_MAX_CENTS),
+  }),
+  z.strictObject({
+    kind: z.literal("outcome_correction"),
+    reason: moneyRequestReasonSchema,
+    loadId: z.uuid(),
+  }),
+]);
+export type CreateMoneyRequest = z.infer<typeof createMoneyRequestSchema>;
+
+/** Body of `POST /admin/money-requests/:id/approve` (Part 28): the reason is optional. */
+export const decideMoneyRequestSchema = z.strictObject({
+  reason: moneyRequestReasonSchema.optional(),
+});
+export type DecideMoneyRequest = z.infer<typeof decideMoneyRequestSchema>;
+
+/** Admin who requested or decided a money request, with the e-mail masked (Part 28). */
+export const moneyRequestActorSchema = z.strictObject({
+  id: z.uuid(),
+  emailMasked: z.string(),
+});
+export type MoneyRequestActor = z.infer<typeof moneyRequestActorSchema>;
+
+/** What a money request acts on: a load, a user or a Pix end-to-end id, depending on the kind. */
+export const moneyRequestTargetSchema = z.strictObject({
+  loadId: z.uuid().optional(),
+  userId: z.uuid().optional(),
+  paymentEndToEndId: z.string().optional(),
+});
+export type MoneyRequestTarget = z.infer<typeof moneyRequestTargetSchema>;
+
+export const moneyRequestSchema = z.strictObject({
+  id: z.uuid(),
+  kind: moneyRequestKindSchema,
+  status: moneyRequestStatusSchema,
+  amountCents: z.int().nonnegative(),
+  target: moneyRequestTargetSchema,
+  reason: z.string(),
+  driverMessage: z.string().nullable(),
+  requestedBy: moneyRequestActorSchema,
+  decidedBy: moneyRequestActorSchema.nullable(),
+  createdAt: z.string(),
+  notBefore: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  failureCode: z.string().nullable(),
+});
+export type MoneyRequest = z.infer<typeof moneyRequestSchema>;
+
+/** `GET /admin/money-requests`: pending first and the 100 newest, plus the active superadmin count. */
+export const moneyRequestListResponseSchema = z.strictObject({
+  requests: z.array(moneyRequestSchema),
+  superadminCount: z.int().nonnegative(),
+});
+export type MoneyRequestListResponse = z.infer<typeof moneyRequestListResponseSchema>;
