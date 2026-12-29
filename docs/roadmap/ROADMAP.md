@@ -5,7 +5,9 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-Nada em execução: a próxima parte sai de "Depois".
+| Parte                 | Entrega                                                                                                                                                                             | Regras              |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| 27 Regras de dinheiro | Saque sem taxa, teto do fundo, prêmio em análise com prazo (GPS falso e MED), Pix devolvido antes do vínculo cancela, excluir a conta paga o saldo. [Spec](parts/27-money-rules.md) | 4.4, 4.5, 8, 11, 15 |
 
 ## Próximo
 
@@ -14,6 +16,9 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 | Parte                   | Entrega                                                                                                                                                                                                                                                                                                                     | Regras       |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | 07 Rastreio em aparelho | **Guardada: só executar quando o dono pedir.** Viagem de até 7 dias com o app minimizado, com ou sem internet: 1 ponto a cada 5 min (10 parado), envio quando houver rede, aviso "O rastreio parou", guia de bateria, início automático a 500 m e "Entregou? Envie o canhoto". [Spec aprovada](parts/07-device-tracking.md) | 6.1 a 6.4, 7 |
+
+| 28 Ações de dinheiro no painel | Devolver Pix, crédito manual, usar o fundo, liberar ou reter prêmio e corrigir desfecho, sempre com dois aprovadores e registro imutável | 8, 11, 15 |
+| 29 LGPD | Conta banida exporta ou exclui pelos canais da LGPD; foto do canhoto sem EXIF | 12, 13 |
 
 ## Depois
 
