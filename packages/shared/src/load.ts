@@ -207,6 +207,8 @@ export const driverLoadResultSchema = z.object({
   availableAt: z.string().optional(),
   /** Only on completed: the receipt photo or the shipper's confirmation. */
   closedBy: z.enum(["receipt", "shipper"]).optional(),
+  /** Present only when support corrected an unproven delivery to completed (Part 28). */
+  correctedBySupport: z.literal(true).optional(),
   /** Zero unless completed. */
   rewardCents: z.int().nonnegative(),
   dropoffAddress: z.string(),

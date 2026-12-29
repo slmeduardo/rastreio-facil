@@ -47,6 +47,16 @@ export const RULES = {
   REWARD_HOLD_HOURS: 168,
   /** How long a reward under review waits without a decision before releasing (Part 27). */
   REWARD_REVIEW_HOURS: 168,
+  /** Max amount of one reserve payout request (Part 28): R$ 100,00. */
+  RESERVE_PAYOUT_MAX_CENTS: 10000,
+  /** Wait before the author executes a money request when only one superadmin is active (Part 28). */
+  MONEY_REQUEST_SINGLE_ADMIN_WAIT_HOURS: 24,
+  /** Days without a decision after which a money request expires (Part 28). */
+  MONEY_REQUEST_EXPIRY_DAYS: 7,
+  /** Max days after the load ended to correct an unproven delivery (Part 28). */
+  OUTCOME_CORRECTION_MAX_DAYS: 90,
+  /** Max length of the driver-facing message of a reward hold decision (Part 28). */
+  MONEY_REQUEST_DRIVER_MESSAGE_MAX_LENGTH: 300,
   /** Smallest withdrawal (section 4.5; decision 0049): R$ 7,00. */
   MIN_WITHDRAWAL_CENTS: 700,
   /** Withdrawal Pix fee paid by the platform; the driver gets the full amount (section 4.5; Part 27). */

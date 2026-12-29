@@ -52,6 +52,12 @@ export const API_ERROR_CODES = [
   "cpf_has_withdrawals",
   "closing_amount_mismatch",
   "wallet_balance",
+  "money_request_not_pending",
+  "money_request_self_approval",
+  "money_request_too_early",
+  "money_request_invalid_target",
+  "money_request_duplicate",
+  "provider_unavailable",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

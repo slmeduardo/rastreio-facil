@@ -13,6 +13,7 @@ describe("RULES", () => {
       RULES.PLATFORM_SHARE_CENTS,
       RULES.RESERVE_FUND_CENTS_PER_LOAD,
       RULES.RESERVE_FUND_CAP_CENTS,
+      RULES.RESERVE_PAYOUT_MAX_CENTS,
       RULES.WITHDRAWAL_FEE_CENTS,
     ]) {
       expect(Number.isInteger(cents)).toBe(true);
@@ -28,6 +29,14 @@ describe("RULES", () => {
     expect(RULES.WITHDRAWAL_FEE_CENTS).toBe(0);
     expect(RULES.RESERVE_FUND_CAP_CENTS).toBe(200000);
     expect(RULES.REWARD_REVIEW_HOURS).toBe(168);
+  });
+
+  it("keeps the money request rules from part 28", () => {
+    expect(RULES.RESERVE_PAYOUT_MAX_CENTS).toBe(10000);
+    expect(RULES.MONEY_REQUEST_SINGLE_ADMIN_WAIT_HOURS).toBe(24);
+    expect(RULES.MONEY_REQUEST_EXPIRY_DAYS).toBe(7);
+    expect(RULES.OUTCOME_CORRECTION_MAX_DAYS).toBe(90);
+    expect(RULES.MONEY_REQUEST_DRIVER_MESSAGE_MAX_LENGTH).toBe(300);
   });
 
   it("keeps the fraud thresholds from part 09 (section 11)", () => {

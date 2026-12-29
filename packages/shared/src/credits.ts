@@ -7,6 +7,8 @@ export const SHIPPER_CREDIT_ENTRY_KINDS = [
   "applied_to_load",
   "released_from_load",
   "account_deleted_forfeit",
+  "refunded",
+  "reserve_credit",
 ] as const;
 
 /** Most recent entries returned by `GET /credits`. */
