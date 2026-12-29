@@ -29,9 +29,9 @@ import { refundOnCapacity } from "./refund-on-capacity.js";
 import { ThrottleService } from "./throttle.service.js";
 import type { ThrottleSubject } from "./throttle-key.js";
 
-/** What keeps an account from being deleted: an active load or withdrawal, or money not given up. */
+/** What keeps an account from being deleted: an active load or withdrawal, a wallet balance, or credit not given up. */
 export type AccountDeletionBlocker =
-  | Extract<ApiError, { code: "active_load" | "balance_not_acknowledged" }>
+  | Extract<ApiError, { code: "active_load" | "balance_not_acknowledged" | "wallet_balance" }>
   | { code: "withdrawal_pending" };
 
 /**
@@ -115,15 +115,19 @@ export async function eraseAccountLocked(
 }
 
 /**
- * The first thing that keeps the account from being deleted, or null. Today only an active load
- * (decision 7): as shipper, any of `ACTIVE_LOAD_STATUSES_BY_ROLE.shipper`; as driver, `linked` or
- * `tracking`. Runs inside the deletion's transaction, after the `users` row is locked. The money
- * plans (0025, 0030) append their blockers here (decision 8).
+ * The first thing that keeps the account from being deleted, or null: an active load (decision 7:
+ * as shipper, any of `ACTIVE_LOAD_STATUSES_BY_ROLE.shipper`; as driver, `linked` or `tracking`), a
+ * withdrawal in flight, or a driver wallet balance (part 27). Runs inside the deletion's
+ * transaction, after the `users` row is locked. The money plans (0025, 0030) append their blockers
+ * here (decision 8), except the credit acknowledgement, which is checked by the HTTP path only.
  */
 export async function findDeletionBlocker(
   executor: DbExecutor,
   user: Pick<AuthUser, "id">,
-  wallet: Pick<DriverWalletService, "hasProcessingWithdrawal">,
+  wallet: Pick<
+    DriverWalletService,
+    "hasProcessingWithdrawal" | "total" | "available" | "releasesAt"
+  >,
 ): Promise<AccountDeletionBlocker | null> {
   const [load] = await executor
     .select({ status: loads.status })
@@ -143,8 +147,22 @@ export async function findDeletionBlocker(
     .orderBy(asc(loads.createdAt))
     .limit(1);
   if (!load) {
-    const pending = await wallet.hasProcessingWithdrawal(executor, user.id);
-    return pending ? { code: "withdrawal_pending" } : null;
+    if (await wallet.hasProcessingWithdrawal(executor, user.id)) {
+      return { code: "withdrawal_pending" };
+    }
+    const total = await wallet.total(executor, user.id);
+    if (total > 0) {
+      const availableCents = await wallet.available(executor, user.id);
+      const pendingCents = Math.max(total - availableCents, 0);
+      const releasesAt = pendingCents > 0 ? await wallet.releasesAt(executor, user.id) : null;
+      return {
+        code: "wallet_balance",
+        availableCents,
+        pendingCents,
+        releasesAt,
+      };
+    }
+    return null;
   }
   if (!isBlockingStatus(load.status)) throw new Error("unexpected load status");
   return { code: "active_load", loadStatus: load.status };
@@ -224,9 +242,9 @@ export class AccountDeletionService {
       const blocker = await this.findBlocker(tx, user);
       // Nothing was written yet: ending the transaction only releases the lock.
       if (blocker) return { kind: "blocked", blocker };
-      // An account has one role, so only one of the two is ever above zero.
-      const balanceCents =
-        (await this.credit.balance(tx, user.id)) + (await this.wallet.total(tx, user.id));
+      // The wallet balance is never given up (part 27): it blocks in findBlocker above. Only the
+      // shipper credit still needs the acknowledgement.
+      const balanceCents = await this.credit.balance(tx, user.id);
       if (balanceCents > 0 && !acknowledgeBalanceLoss) {
         return { kind: "blocked", blocker: { code: "balance_not_acknowledged", balanceCents } };
       }

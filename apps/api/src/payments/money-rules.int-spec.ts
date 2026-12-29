@@ -1,20 +1,29 @@
 import { randomUUID } from "node:crypto";
-import { RULES } from "@rastreio/shared";
+import { Logger } from "@nestjs/common";
+import {
+  CURRENT_TRACKING_CONSENT_VERSION,
+  type Load,
+  type LoadQuote,
+  RULES,
+} from "@rastreio/shared";
 import { and, eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   fraudFlags,
+  loadCodes,
   loads,
   notificationOutbox,
   pixChargeReversals,
   pixCharges,
   reserveFundEntries,
   rewardHolds,
+  shipperCreditEntries,
   withdrawals,
 } from "../db/schema.js";
-import { createUserWithSession } from "../test/auth-fixtures.js";
+import type { PixWebhookRequest } from "../payments/pix-provider.js";
+import { createUserWithSession, inject } from "../test/auth-fixtures.js";
 import { insertLoad } from "../test/load-fixtures.js";
-import { createTestApp, type TestApp } from "../test/test-app.js";
+import { createTestApp, getFakePixProvider, type TestApp } from "../test/test-app.js";
 
 let testApp: TestApp;
 
@@ -289,5 +298,131 @@ describe("reward holds (AC-27.3 and AC-27.4)", () => {
         .insert(rewardHolds)
         .values({ loadId, driverId: otherDriver.user.id, reason: "pix_returned" }),
     ).rejects.toMatchObject(constraint("reward_holds_guard"));
+  });
+});
+
+describe("Pix returned by MED (AC-27.4, API)", () => {
+  const call = (token: string, method: "GET" | "POST", url: string, payload?: object) =>
+    inject(testApp.app, {
+      method,
+      url,
+      headers: { authorization: `Bearer ${token}` },
+      payload,
+    });
+
+  function deliverNotice(notice: PixWebhookRequest) {
+    return inject(testApp.app, {
+      method: "POST",
+      url: "/webhooks/pix",
+      headers: { ...notice.headers, "content-type": "application/json" },
+      payload: notice.rawBody,
+    });
+  }
+
+  async function paidLoadWithCharge() {
+    const shipper = await newUser("shipper");
+    const quoteRes = await call(shipper.token, "GET", "/loads/quote");
+    expect(quoteRes.statusCode).toBe(200);
+    const quote = quoteRes.json<LoadQuote>();
+    const created = await call(shipper.token, "POST", "/loads", {
+      requestId: randomUUID(),
+      pickup: { address: "Rua A, 1", lat: -23.55, lng: -46.63 },
+      dropoff: { address: "Rua B, 2", lat: -22.9, lng: -43.2 },
+      expectedPixTotalCents: quote.pixTotalCents,
+    });
+    expect(created.statusCode).toBe(201);
+    const load = created.json<Load>();
+    const [charge] = await testApp.db
+      .select()
+      .from(pixCharges)
+      .where(eq(pixCharges.loadId, load.id));
+    if (!charge?.providerChargeId) throw new Error("load has no issued charge");
+    const fake = getFakePixProvider(testApp.app);
+    const paidNotice = fake.pay(charge.providerChargeId);
+    if (!paidNotice) throw new Error("fake provider lost the charge");
+    expect((await deliverNotice(paidNotice)).statusCode).toBe(204);
+    const paidRes = await call(shipper.token, "GET", `/loads/${load.id}`);
+    expect(paidRes.statusCode).toBe(200);
+    return { shipper, load: paidRes.json<Load>(), charge };
+  }
+
+  it("AC-27.4 closes a paid load without a driver, without credit, and revokes its code", async () => {
+    const { shipper, load, charge } = await paidLoadWithCharge();
+    const fake = getFakePixProvider(testApp.app);
+    const warn = vi.spyOn(Logger.prototype, "warn");
+    try {
+      const notice = fake.reverse(charge.providerChargeId ?? "", {
+        amountCents: RULES.LOAD_PRICE_CENTS,
+        reason: "med",
+      });
+      if (!notice) throw new Error("unknown charge");
+      expect((await deliverNotice(notice)).statusCode).toBe(204);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`Pix returned before link, cancelled: load=${load.id}`),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+
+    const [after] = await testApp.db.select().from(loads).where(eq(loads.id, load.id));
+    expect(after).toMatchObject({
+      status: "closed",
+      outcome: "cancelled",
+      driverId: null,
+    });
+    expect(after?.closedAt).toBeInstanceOf(Date);
+    expect(
+      await testApp.db
+        .select({ status: loadCodes.status })
+        .from(loadCodes)
+        .where(eq(loadCodes.loadId, load.id)),
+    ).toEqual([{ status: "revoked" }]);
+    expect(
+      await testApp.db
+        .select()
+        .from(shipperCreditEntries)
+        .where(eq(shipperCreditEntries.loadId, load.id)),
+    ).toEqual([]);
+    expect(
+      await testApp.db.select().from(rewardHolds).where(eq(rewardHolds.loadId, load.id)),
+    ).toEqual([]);
+    const pending = await testApp.db
+      .select({ id: pixChargeReversals.id })
+      .from(pixChargeReversals)
+      .where(eq(pixChargeReversals.chargeId, charge.id));
+    expect(pending).toHaveLength(1);
+    expect((await call(shipper.token, "GET", `/loads/${load.id}`)).statusCode).toBe(200);
+  });
+
+  it("AC-27.4 holds the reward of a tracking load and keeps the load running", async () => {
+    const { load, charge } = await paidLoadWithCharge();
+    const driver = await newUser("driver");
+    expect((await call(driver.token, "POST", "/driver/load", { code: load.code })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (
+        await call(driver.token, "POST", `/driver/loads/${load.id}/tracking`, {
+          consentVersion: CURRENT_TRACKING_CONSENT_VERSION,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const fake = getFakePixProvider(testApp.app);
+    const notice = fake.reverse(charge.providerChargeId ?? "", {
+      amountCents: RULES.LOAD_PRICE_CENTS,
+      reason: "med",
+    });
+    if (!notice) throw new Error("unknown charge");
+    expect((await deliverNotice(notice)).statusCode).toBe(204);
+
+    const [after] = await testApp.db.select().from(loads).where(eq(loads.id, load.id));
+    expect(after).toMatchObject({ status: "tracking", driverId: driver.user.id, outcome: null });
+    expect(
+      await testApp.db
+        .select()
+        .from(rewardHolds)
+        .where(and(eq(rewardHolds.loadId, load.id), eq(rewardHolds.driverId, driver.user.id))),
+    ).toMatchObject([{ reason: "pix_returned" }]);
   });
 });

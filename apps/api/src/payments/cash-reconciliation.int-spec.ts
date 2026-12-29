@@ -242,7 +242,7 @@ describe("daily cash reconciliation (AC-09.2)", () => {
         requestId: randomUUID(),
         provider: "fake",
         amountCents: RULES.DRIVER_REWARD_CENTS,
-        feeCents: 100,
+        feeCents: 0,
       })
       .returning({ id: withdrawals.id });
     expect(paidWithdrawal).toBeDefined();
@@ -263,7 +263,7 @@ describe("daily cash reconciliation (AC-09.2)", () => {
       requestId: randomUUID(),
       provider: "fake",
       amountCents: RULES.DRIVER_REWARD_CENTS,
-      feeCents: 100,
+      feeCents: 0,
     });
 
     const row = await service.run();
@@ -416,7 +416,7 @@ describe("cash shortfall pauses withdrawals (AC-09.3)", () => {
     const fake = getFakePixProvider(testApp.app);
     const { id: driverId, token } = await readyDriver();
     const requestId = randomUUID();
-    const withdrawal = { requestId, amountCents: 700, feeCents: 100 };
+    const withdrawal = { requestId, amountCents: 700, feeCents: 0 };
     const withdraw = () => call(token, "POST", "/driver/wallet/withdrawals", withdrawal);
     const mine = eq(withdrawals.driverId, driverId);
 

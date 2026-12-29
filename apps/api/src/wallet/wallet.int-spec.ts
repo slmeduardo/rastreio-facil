@@ -1,8 +1,15 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { isValidCpf, type Wallet } from "@rastreio/shared";
+import { isValidCpf, RULES, type Wallet } from "@rastreio/shared";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { driverPayoutProfiles, driverWalletEntries, users, withdrawals } from "../db/schema.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  driverPayoutProfiles,
+  driverWalletEntries,
+  fraudFlags,
+  rewardHolds,
+  users,
+  withdrawals,
+} from "../db/schema.js";
 import { FakePayoutProvider } from "../payments/fake-payout-provider.js";
 import { PayoutProvider } from "../payments/payout-provider.js";
 import {
@@ -51,7 +58,13 @@ const setKey = (token: string, body: object) =>
 const withdrawal = (amountCents = 700, requestId: string = randomUUID()) => ({
   requestId,
   amountCents,
-  feeCents: 100,
+  feeCents: RULES.WITHDRAWAL_FEE_CENTS,
+});
+const closingWithdrawal = (amountCents: number, requestId: string = randomUUID()) => ({
+  requestId,
+  amountCents,
+  feeCents: RULES.WITHDRAWAL_FEE_CENTS,
+  purpose: "account_closing",
 });
 const withdraw = (token: string, body: object = withdrawal()) =>
   call(token, "POST", "/driver/wallet/withdrawals", body);
@@ -96,6 +109,29 @@ async function readyDriver() {
   return driver;
 }
 
+/** A verified driver with a Pix key and exactly `cents` available (the rest of the R$ 7 paid out). */
+async function driverWithAvailableCents(cents: number) {
+  const driver = await readyDriver();
+  const paidOut = RULES.DRIVER_REWARD_CENTS - cents;
+  if (paidOut === 0) return driver;
+  const [paid] = await testApp.db
+    .insert(withdrawals)
+    .values({
+      driverId: driver.id,
+      requestId: randomUUID(),
+      provider: "fake",
+      amountCents: paidOut,
+      feeCents: RULES.WITHDRAWAL_FEE_CENTS,
+    })
+    .returning({ id: withdrawals.id });
+  if (!paid) throw new Error("insert returned no row");
+  await testApp.db
+    .update(withdrawals)
+    .set({ status: "paid", settledAt: sql`now()` })
+    .where(eq(withdrawals.id, paid.id));
+  return driver;
+}
+
 const constraint = (name: string) => ({ cause: { constraint_name: name } });
 
 describe("pix key (step-up and personal data)", () => {
@@ -137,6 +173,34 @@ describe("pix key (step-up and personal data)", () => {
 });
 
 describe("withdrawals (money integrity)", () => {
+  it("AC-27.1 quotes and pays no fee, so the driver gets the full amount", async () => {
+    const driver = await readyDriver();
+    expect((await wallet(driver.token)).feeCents).toBe(RULES.WITHDRAWAL_FEE_CENTS);
+    const send = vi.spyOn(provider(), "send");
+    try {
+      const res = await withdraw(driver.token, withdrawal(RULES.DRIVER_REWARD_CENTS));
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json<Wallet>().feeCents).toBe(RULES.WITHDRAWAL_FEE_CENTS);
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ amountCents: RULES.DRIVER_REWARD_CENTS }),
+      );
+    } finally {
+      send.mockRestore();
+    }
+    const rows = await testApp.db
+      .select()
+      .from(withdrawals)
+      .where(eq(withdrawals.driverId, driver.id));
+    expect(rows).toMatchObject([
+      {
+        status: "paid",
+        amountCents: RULES.DRIVER_REWARD_CENTS,
+        feeCents: RULES.WITHDRAWAL_FEE_CENTS,
+      },
+    ]);
+  });
+
   it("holds the reward, pays once per requestId and refuses to overdraw", async () => {
     const driver = await driverWithReward();
     await setKey(driver.token, { cpf: syntheticCpf() });
@@ -154,7 +218,7 @@ describe("withdrawals (money integrity)", () => {
       .select()
       .from(withdrawals)
       .where(eq(withdrawals.driverId, driver.id));
-    expect(rows).toMatchObject([{ status: "paid", amountCents: 700, feeCents: 100 }]);
+    expect(rows).toMatchObject([{ status: "paid", amountCents: 700, feeCents: 0 }]);
     expect(await wallet(driver.token)).toMatchObject({ availableCents: 0, pendingCents: 0 });
     expectApiError(await withdraw(driver.token), 409, "insufficient_balance");
   });
@@ -170,7 +234,7 @@ describe("withdrawals (money integrity)", () => {
       .select()
       .from(withdrawals)
       .where(eq(withdrawals.driverId, driver.id));
-    expect(rows).toMatchObject([{ status: "paid", amountCents: 700, feeCents: 100 }]);
+    expect(rows).toMatchObject([{ status: "paid", amountCents: 700, feeCents: 0 }]);
   });
 
   it("AC-05.10 refuses a withdrawal of 699 cents with 400", async () => {
@@ -187,6 +251,64 @@ describe("withdrawals (money integrity)", () => {
     expect(rows).toEqual([]);
   });
 
+  it("AC-27.3 shows heldUntil and the effective date and refuses a withdrawal above available", async () => {
+    const shipper = await createUserWithSession(testApp.app, { role: "shipper" });
+    const driver = await createUserWithSession(testApp.app, { role: "driver" });
+    await testApp.db
+      .update(users)
+      .set({ emailVerifiedAt: sql`now()` })
+      .where(eq(users.id, driver.user.id));
+    const heldLoadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    expect((await setKey(driver.token, { cpf: syntheticCpf() })).statusCode).toBe(200);
+    await passPeriods(driver.user.id);
+    await testApp.db.insert(fraudFlags).values({
+      kind: "mocked_location",
+      dedupeKey: `mocked_location:${heldLoadId}`,
+      loadId: heldLoadId,
+      userId: driver.user.id,
+    });
+    const [hold] = await testApp.db
+      .select()
+      .from(rewardHolds)
+      .where(eq(rewardHolds.loadId, heldLoadId));
+    if (!hold) throw new Error("the flagged reward must be held");
+
+    const current = await wallet(driver.token);
+    expect(current).toMatchObject({
+      availableCents: RULES.DRIVER_REWARD_CENTS,
+      pendingCents: RULES.DRIVER_REWARD_CENTS,
+    });
+    const held = current.history.find((entry) => entry.heldUntil !== null);
+    const free = current.history.find(
+      (entry) => entry.kind === "reward" && entry.heldUntil === null,
+    );
+    const heldUntil = new Date(
+      hold.createdAt.getTime() + RULES.REWARD_REVIEW_HOURS * 3_600_000,
+    ).toISOString();
+    expect(held).toMatchObject({ heldUntil, availableAt: heldUntil });
+    expect(free?.heldUntil).toBeNull();
+    expect(Date.parse(free?.availableAt ?? "")).toBeLessThan(Date.now());
+    expect(
+      current.history.every((entry) => entry.kind === "reward" || entry.heldUntil === null),
+    ).toBe(true);
+
+    expectApiError(
+      await withdraw(driver.token, withdrawal(RULES.DRIVER_REWARD_CENTS * 2)),
+      409,
+      "insufficient_balance",
+    );
+    expect((await wallet(driver.token)).availableCents).toBe(RULES.DRIVER_REWARD_CENTS);
+  });
+
   it("lets only one of two concurrent withdrawals through", async () => {
     const driver = await readyDriver();
     const answers = await Promise.all([withdraw(driver.token), withdraw(driver.token)]);
@@ -195,7 +317,7 @@ describe("withdrawals (money integrity)", () => {
 
   it("is enforced by the database itself", async () => {
     const driver = await readyDriver();
-    const values = { driverId: driver.id, provider: "fake" as const, feeCents: 100 };
+    const values = { driverId: driver.id, provider: "fake" as const, feeCents: 0 };
     const insert = (amountCents: number) =>
       testApp.db.insert(withdrawals).values({ ...values, requestId: randomUUID(), amountCents });
 
@@ -254,6 +376,60 @@ describe("withdrawals (money integrity)", () => {
   });
 });
 
+describe("account closing withdrawal (AC-27.6)", () => {
+  it("AC-27.6 accepts the whole R$ 3 below the minimum and refuses R$ 2", async () => {
+    const driver = await driverWithAvailableCents(300);
+    expect(await wallet(driver.token)).toMatchObject({
+      availableCents: 300,
+      pendingCents: 0,
+    });
+
+    expectApiError(
+      await withdraw(driver.token, closingWithdrawal(200)),
+      409,
+      "closing_amount_mismatch",
+    );
+    expect((await wallet(driver.token)).availableCents).toBe(300);
+
+    const accepted = await withdraw(driver.token, closingWithdrawal(300));
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json<Wallet>()).toMatchObject({ availableCents: 0, pendingCents: 0 });
+    const rows = await testApp.db
+      .select()
+      .from(withdrawals)
+      .where(eq(withdrawals.driverId, driver.id));
+    expect(rows).toContainEqual(
+      expect.objectContaining({ status: "paid", amountCents: 300, feeCents: 0 }),
+    );
+  });
+
+  it("AC-27.6 refuses a closing withdrawal while there is pending money", async () => {
+    const driver = await readyDriver();
+    const shipper = await createUserWithSession(testApp.app, { role: "shipper" });
+    await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.id,
+      status: "closed",
+    });
+    expect(await wallet(driver.token)).toMatchObject({
+      availableCents: RULES.DRIVER_REWARD_CENTS,
+      pendingCents: RULES.DRIVER_REWARD_CENTS,
+    });
+
+    expectApiError(
+      await withdraw(driver.token, closingWithdrawal(RULES.DRIVER_REWARD_CENTS)),
+      409,
+      "closing_amount_mismatch",
+    );
+    expectApiError(
+      await withdraw(driver.token, closingWithdrawal(RULES.DRIVER_REWARD_CENTS * 2)),
+      409,
+      "closing_amount_mismatch",
+    );
+    expect((await wallet(driver.token)).availableCents).toBe(RULES.DRIVER_REWARD_CENTS);
+  });
+});
+
 describe("account deletion with a wallet", () => {
   const remove = (token: string, acknowledgeBalanceLoss?: boolean) =>
     call(token, "POST", "/auth/account/delete", {
@@ -266,16 +442,26 @@ describe("account deletion with a wallet", () => {
       .from(driverPayoutProfiles)
       .where(eq(driverPayoutProfiles.driverId, driverId));
 
-  it("requires accepting the loss and erases CPF and key", async () => {
+  it("refuses deletion with a wallet balance even with acknowledgeBalanceLoss", async () => {
     const driver = await readyDriver();
-    expectApiError(await remove(driver.token), 409, "balance_not_acknowledged");
-    expect((await remove(driver.token, true)).statusCode).toBe(204);
-    expect(await profiles(driver.id)).toEqual([]);
+    const body = expectApiError(await remove(driver.token, true), 409, "wallet_balance");
+    expect(body).toEqual({
+      code: "wallet_balance",
+      availableCents: RULES.DRIVER_REWARD_CENTS,
+      pendingCents: 0,
+      releasesAt: null,
+    });
+    expect(await profiles(driver.id)).toMatchObject([{ pixKey: "motorista@example.com" }]);
     const [sum] = await testApp.db
       .select({ cents: sql<number>`sum(${driverWalletEntries.amountCents})::int` })
       .from(driverWalletEntries)
       .where(eq(driverWalletEntries.driverId, driver.id));
-    expect(sum?.cents).toBe(0);
+    expect(sum?.cents).toBe(RULES.DRIVER_REWARD_CENTS);
+    const forfeits = await testApp.db
+      .select()
+      .from(driverWalletEntries)
+      .where(eq(driverWalletEntries.driverId, driver.id));
+    expect(forfeits.some((entry) => entry.kind === "account_deleted_forfeit")).toBe(false);
   });
 
   it("keeps only the CPF after money was paid to it", async () => {

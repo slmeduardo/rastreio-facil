@@ -128,12 +128,22 @@ export class DriverLoadsService {
     let availableAt: string | undefined;
     if (completed) {
       const [reward] = await this.database.db
-        .select({ availableAt: driverWalletEntries.availableAt })
+        .select({
+          availableAt: sql<
+            Date | string
+          >`wallet_entry_available_at(${driverWalletEntries.loadId}, ${driverWalletEntries.availableAt})`,
+        })
         .from(driverWalletEntries)
         .where(
           and(eq(driverWalletEntries.loadId, last.id), eq(driverWalletEntries.kind, "reward")),
         );
-      availableAt = reward?.availableAt.toISOString();
+      availableAt =
+        reward === undefined
+          ? undefined
+          : (reward.availableAt instanceof Date
+              ? reward.availableAt
+              : new Date(reward.availableAt)
+            ).toISOString();
     }
     return {
       endedAt: last.closedAt,

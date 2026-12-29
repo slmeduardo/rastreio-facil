@@ -32,6 +32,7 @@ import {
   driverPayoutProfiles,
   driverWalletEntries,
   loads,
+  rewardHolds,
   users,
   withdrawals,
 } from "../db/schema.js";
@@ -45,6 +46,7 @@ const HISTORY_LIMIT = 50;
 
 type PixKeyInput = z.output<typeof setPixKeyRequestSchema>;
 type ConflictCode =
+  | "closing_amount_mismatch"
   | "cpf_banned"
   | "cpf_in_use"
   | "cpf_locked"
@@ -54,6 +56,9 @@ type ConflictCode =
   | "withdrawal_pending"
   | "insufficient_balance"
   | "quote_changed";
+
+const iso = (value: Date | string): string =>
+  (value instanceof Date ? value : new Date(value)).toISOString();
 
 function conflict(code: ConflictCode): ConflictException {
   const body: ApiError = { code };
@@ -113,11 +118,23 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
       .select({ cents: loads.driverRewardCents })
       .from(loads)
       .where(and(eq(loads.driverId, driverId), inArray(loads.status, ["linked", "tracking"])));
+    const reviewEnd = sql`make_interval(hours => ${RULES.REWARD_REVIEW_HOURS})`;
     const history = await db
       .select({
         entry: driverWalletEntries,
         status: withdrawals.status,
         feeCents: withdrawals.feeCents,
+        effectiveAvailableAt: sql<
+          Date | string
+        >`wallet_entry_available_at(${driverWalletEntries.loadId}, ${driverWalletEntries.availableAt})`,
+        heldUntil: sql<Date | string | null>`case
+          when ${driverWalletEntries.kind} = 'reward' then (
+            select max(${rewardHolds.createdAt}) + ${reviewEnd}
+            from ${rewardHolds}
+            where ${rewardHolds.loadId} = ${driverWalletEntries.loadId}
+            having max(${rewardHolds.createdAt}) + ${reviewEnd} > now()
+          )
+        end`,
       })
       .from(driverWalletEntries)
       .leftJoin(withdrawals, eq(withdrawals.id, driverWalletEntries.withdrawalId))
@@ -139,12 +156,13 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
           : null,
       blockedUntil: user?.blockedUntil ? new Date(user.blockedUntil).toISOString() : null,
       feeCents: this.provider.payoutFeeCents(available),
-      history: history.map(({ entry, status, feeCents }) => ({
+      history: history.map(({ entry, status, feeCents, effectiveAvailableAt, heldUntil }) => ({
         id: entry.id,
         kind: entry.kind,
         amountCents: entry.amountCents,
         createdAt: entry.createdAt.toISOString(),
-        availableAt: entry.availableAt.toISOString(),
+        availableAt: iso(effectiveAvailableAt),
+        heldUntil: heldUntil === null ? null : iso(heldUntil),
         withdrawal: status !== null && feeCents !== null ? { status, feeCents } : null,
       })),
     };
@@ -261,7 +279,13 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
       if (await this.ledger.hasProcessingWithdrawal(tx, driverId)) {
         throw conflict("withdrawal_pending");
       }
-      if ((await this.ledger.available(tx, driverId)) < request.amountCents) {
+      const available = await this.ledger.available(tx, driverId);
+      if (request.purpose === "account_closing") {
+        const total = await this.ledger.total(tx, driverId);
+        if (request.amountCents !== total || request.amountCents !== available) {
+          throw conflict("closing_amount_mismatch");
+        }
+      } else if (available < request.amountCents) {
         throw conflict("insufficient_balance");
       }
       const [row] = await tx

@@ -5,6 +5,7 @@ import {
   authResponseSchema,
   CODE_ALPHABET,
   CURRENT_TERMS_VERSION,
+  isValidCpf,
   RULES,
   type UserRole,
   VERIFY_EMAIL_PATH,
@@ -26,10 +27,12 @@ import {
   bannedInstallations,
   deliveryReceipts,
   driverPayoutProfiles,
+  driverWalletEntries,
   emailTokens,
   fraudFlags,
   loadCodes,
   loads,
+  rewardHolds,
   sessions,
   termsAcceptances,
   userDevices,
@@ -216,6 +219,16 @@ function randomLoadCode(): string {
   ).join("");
 }
 
+/** A random valid CPF: payout profiles never share a CPF across tests. */
+function validCpf(): string {
+  const base = String(randomInt(100_000_000, 999_999_999));
+  for (let tail = 0; tail < 100; tail++) {
+    const cpf = base + String(tail).padStart(2, "0");
+    if (isValidCpf(cpf)) return cpf;
+  }
+  throw new Error("no check digits");
+}
+
 /** The rows that point to `userId` through each FK of the inventory, keyed like the inventory. */
 async function rowsByForeignKey(userId: string): Promise<Record<string, unknown[]>> {
   const result: Record<string, unknown[]> = {};
@@ -285,14 +298,15 @@ async function fullAccount() {
       coveragePercent: 100,
     })
     .where(eq(loads.id, delivered));
+  const cpf = validCpf();
   await db
     .insert(driverPayoutProfiles)
-    .values({ driverId: userId, cpf: "52998224725", pixKeyType: "random", pixKey: randomUUID() });
+    .values({ driverId: userId, cpf, pixKeyType: "random", pixKey: randomUUID() });
   // Test-only: as superuser with triggers off, ends the safety period of the rewards.
   await db.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
     await tx.execute(
-      sql`update driver_wallet_entries set available_at = now() where driver_id = ${userId}`,
+      sql`update driver_wallet_entries set available_at = now() - interval '1 minute' where driver_id = ${userId}`,
     );
   });
   // Fraud records (part 09): a banned CPF hash and one flag of each user column, kept after deletion.
@@ -327,18 +341,25 @@ async function fullAccount() {
       details: { loads: 5 },
     },
   ]);
-  // A failed withdrawal: nothing was paid, so the deletion erases the CPF too.
-  await db.insert(withdrawals).values({
-    driverId: userId,
-    requestId: randomUUID(),
-    provider: "fake",
-    amountCents: RULES.DRIVER_REWARD_CENTS,
-    feeCents: 0,
-  });
+  // A paid withdrawal of both rewards: the wallet balance is zero, so deletion succeeds and keeps
+  // only the CPF (the wallet is never forfeited through the HTTP path, part 27).
+  const [paidWithdrawal] = await db
+    .insert(withdrawals)
+    .values({
+      driverId: userId,
+      requestId: randomUUID(),
+      provider: "fake",
+      amountCents: RULES.DRIVER_REWARD_CENTS * 2,
+      feeCents: 0,
+    })
+    .returning({ id: withdrawals.id });
+  if (!paidWithdrawal) throw new Error("insert returned no row");
   await db
     .update(withdrawals)
-    .set({ status: "failed", settledAt: sql`now()` })
-    .where(eq(withdrawals.driverId, userId));
+    .set({ status: "paid", settledAt: sql`now()` })
+    .where(eq(withdrawals.id, paidWithdrawal.id));
+  // A reward hold (part 27): kept pointing to the pseudonym after deletion, like the other records.
+  await db.insert(rewardHolds).values({ loadId, driverId: userId, reason: "pix_returned" });
   const cancelled = await insertLoad(db, { shipperId: userId, status: "closed" });
   await insertCreditEntry(db, {
     shipperId: userId,
@@ -350,7 +371,7 @@ async function fullAccount() {
   for (const scope of EMAIL_SCOPES) {
     await seedThrottle(db, scope, { email: base.email, ip }, 1);
   }
-  return { ...base, otherSession, passwordResetToken, emailVerificationToken, ip };
+  return { ...base, cpf, otherSession, passwordResetToken, emailVerificationToken, ip };
 }
 
 function spyLogs(): MockInstance[] {
@@ -426,15 +447,23 @@ describe("POST /auth/account/delete: success", () => {
     expect(after?.deletedAt).toBeInstanceOf(Date);
     const fksAfter = await rowsByForeignKey(acc.user.id);
     for (const [fk, { onDelete }] of Object.entries(ACCOUNT_DELETION_INVENTORY.userForeignKeys)) {
-      // The money is given up: one more entry, and the balance row goes to zero.
+      // The shipper credit is given up: one more entry, and the balance row goes to zero. The
+      // driver wallet was emptied by a paid withdrawal, so no forfeit entry is written; the CPF
+      // stays after a paid withdrawal, without the key.
       if (fk === "shipper_credit_balances.shipper_id") {
         expect(fksAfter[fk], fk).toMatchObject([{ balance_cents: 0 }]);
-      } else if (
-        fk === "shipper_credit_entries.shipper_id" ||
-        fk === "driver_wallet_entries.driver_id"
-      ) {
+      } else if (fk === "shipper_credit_entries.shipper_id") {
         expect(fksAfter[fk], fk).toHaveLength((fksBefore[fk]?.length ?? 0) + 1);
         expect(fksAfter[fk], fk).toEqual(expect.arrayContaining(fksBefore[fk] ?? []));
+      } else if (fk === "driver_wallet_entries.driver_id") {
+        expect(fksAfter[fk], fk).toEqual(fksBefore[fk]);
+      } else if (fk === "driver_payout_profiles.driver_id") {
+        expect(fksAfter[fk], fk).toHaveLength(1);
+        expect(fksAfter[fk]?.[0]).toMatchObject({
+          cpf: acc.cpf,
+          pix_key: null,
+          pix_key_type: null,
+        });
       } else {
         expect(fksAfter[fk], fk).toEqual(onDelete === "deleted" ? [] : fksBefore[fk]);
       }
@@ -633,6 +662,30 @@ describe("active loads (rules 5.3 and 8)", () => {
       driverId: needsDriver ? driverId : undefined,
       status,
     });
+    if (role === "driver" && status === "closed") {
+      // A completed load credits the wallet; pay it out so only the closed load is under test.
+      await testApp.db.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`update driver_wallet_entries set available_at = now() - interval '1 minute' where driver_id = ${driverId}`,
+        );
+      });
+      const [paid] = await testApp.db
+        .insert(withdrawals)
+        .values({
+          driverId,
+          requestId: randomUUID(),
+          provider: "fake",
+          amountCents: RULES.DRIVER_REWARD_CENTS,
+          feeCents: 0,
+        })
+        .returning({ id: withdrawals.id });
+      if (!paid) throw new Error("insert returned no row");
+      await testApp.db
+        .update(withdrawals)
+        .set({ status: "paid", settledAt: sql`now()` })
+        .where(eq(withdrawals.id, paid.id));
+    }
     return { ...acc, loadId };
   }
 
@@ -848,6 +901,133 @@ describe("failures", () => {
     expect(spies[2]).toHaveBeenCalledOnce();
     expect(loggedText(spies)).not.toContain(email);
     expect(mailsTo(testApp.app, email)).toHaveLength(1);
+  });
+});
+
+describe("wallet balance blocks deletion (AC-27.6 and AC-27.7)", () => {
+  async function driverWithAvailableCents(cents: number) {
+    const shipper = await account("shipper");
+    const driver = await account("driver");
+    await testApp.db
+      .update(users)
+      .set({ emailVerifiedAt: sql`now()` })
+      .where(eq(users.id, driver.user.id));
+    await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update driver_wallet_entries set available_at = now() - interval '1 minute' where driver_id = ${driver.user.id}`,
+      );
+    });
+    const key = await inject(testApp.app, {
+      method: "POST",
+      url: "/driver/wallet/pix-key",
+      headers: { authorization: `Bearer ${driver.token}` },
+      payload: {
+        password: FIXTURE_PASSWORD,
+        cpf: validCpf(),
+        pixKeyType: "email",
+        pixKey: "motorista@example.com",
+      },
+    });
+    expect(key.statusCode).toBe(200);
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update driver_payout_profiles set pix_key_changed_at = now() - interval '25 hours' where driver_id = ${driver.user.id}`,
+      );
+    });
+    const paidOut = RULES.DRIVER_REWARD_CENTS - cents;
+    if (paidOut > 0) {
+      const [paid] = await testApp.db
+        .insert(withdrawals)
+        .values({
+          driverId: driver.user.id,
+          requestId: randomUUID(),
+          provider: "fake",
+          amountCents: paidOut,
+          feeCents: 0,
+        })
+        .returning({ id: withdrawals.id });
+      if (!paid) throw new Error("insert returned no row");
+      await testApp.db
+        .update(withdrawals)
+        .set({ status: "paid", settledAt: sql`now()` })
+        .where(eq(withdrawals.id, paid.id));
+    }
+    return { ...driver, id: driver.user.id };
+  }
+
+  it("AC-27.6 blocks with wallet_balance, then deletes after the closing withdrawal with no forfeit", async () => {
+    const driver = await driverWithAvailableCents(300);
+
+    const refused = await deleteAccount(driver.token);
+    expect(expectApiError(refused, 409, "wallet_balance")).toEqual({
+      code: "wallet_balance",
+      availableCents: 300,
+      pendingCents: 0,
+      releasesAt: null,
+    });
+    expect((await me(driver.token)).statusCode).toBe(200);
+
+    const closing = await inject(testApp.app, {
+      method: "POST",
+      url: "/driver/wallet/withdrawals",
+      headers: { authorization: `Bearer ${driver.token}` },
+      payload: {
+        requestId: randomUUID(),
+        amountCents: 300,
+        feeCents: 0,
+        purpose: "account_closing",
+      },
+    });
+    expect(closing.statusCode).toBe(200);
+
+    expect((await deleteAccount(driver.token)).statusCode).toBe(204);
+    const entries = await testApp.db
+      .select()
+      .from(driverWalletEntries)
+      .where(eq(driverWalletEntries.driverId, driver.user.id));
+    expect(entries.some((entry) => entry.kind === "account_deleted_forfeit")).toBe(false);
+    expect(entries.reduce((sum, entry) => sum + entry.amountCents, 0)).toBe(0);
+  });
+
+  it("AC-27.7 reports pendingCents and releasesAt for a reward still in the safety period", async () => {
+    const shipper = await account("shipper");
+    const driver = await account("driver");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    // A reward from a load completed two days ago: available five days from now.
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update loads set closed_at = now() - interval '2 days' where id = ${loadId}`,
+      );
+      await tx.execute(
+        sql`update driver_wallet_entries set available_at = now() + interval '5 days' where load_id = ${loadId}`,
+      );
+    });
+    const [reward] = await testApp.db
+      .select({ availableAt: driverWalletEntries.availableAt })
+      .from(driverWalletEntries)
+      .where(eq(driverWalletEntries.loadId, loadId));
+    if (!reward) throw new Error("reward entry missing");
+
+    const refused = await deleteAccount(driver.token);
+
+    expect(expectApiError(refused, 409, "wallet_balance")).toEqual({
+      code: "wallet_balance",
+      availableCents: 0,
+      pendingCents: RULES.DRIVER_REWARD_CENTS,
+      releasesAt: reward.availableAt.toISOString(),
+    });
   });
 });
 

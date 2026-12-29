@@ -14,6 +14,7 @@ import {
   loadCodes,
   loads,
   notificationOutbox,
+  rewardHolds,
   users,
 } from "../db/schema.js";
 import { Mailer } from "../mail/mailer.js";
@@ -171,7 +172,9 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 function newOutbox(mailer: Mailer): NotificationOutboxService {
-  const config = { get: () => DEFAULT_APP_URL } as unknown as ConfigService<Env, true>;
+  const config = {
+    get: (key: string) => (key === "SUPPORT_EMAIL" ? "suporte@example.com" : DEFAULT_APP_URL),
+  } as unknown as ConfigService<Env, true>;
   return new NotificationOutboxService(testApp.app.get(DatabaseService), mailer, config);
 }
 
@@ -869,5 +872,62 @@ describe("notifications: retention", () => {
     expect(remaining.has(byPrefix.get("old-failed") ?? "")).toBe(false);
     expect(remaining.has(byPrefix.get("recent-sent") ?? "")).toBe(true);
     expect(remaining.has(byPrefix.get("old-pending") ?? "")).toBe(true);
+  });
+});
+describe("notifications: reward held (AC-27.5)", () => {
+  it("AC-27.5 sends one reward_held mail even with notifications off and no address", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    await testApp.db.update(loads).set({ name: "NF 4821" }).where(eq(loads.id, loadId));
+    await testApp.db
+      .update(users)
+      .set({ notifyByEmail: false })
+      .where(eq(users.id, driver.user.id));
+    const [hold] = await testApp.db
+      .insert(rewardHolds)
+      .values({ loadId, driverId: driver.user.id, reason: "mocked_location" })
+      .returning();
+    if (!hold) throw new Error("insert returned no row");
+    const [row] = await testApp.db
+      .select()
+      .from(notificationOutbox)
+      .where(
+        and(eq(notificationOutbox.loadId, loadId), eq(notificationOutbox.kind, "reward_held")),
+      );
+    if (!row) throw new Error("reward_held row missing");
+
+    await service().drain();
+    await service().drain();
+
+    expect(await outboxRow(row.id)).toMatchObject({
+      status: "sent",
+      attempts: 0,
+      sentAt: expect.any(Date),
+    });
+    const messages = mailsTo(testApp.app, driver.email).filter(
+      (message) => message.subject === notificationSubject("reward_held"),
+    );
+    expect(messages).toHaveLength(1);
+    const expectedDate = new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+    }).format(new Date(row.createdAt.getTime() + RULES.REWARD_REVIEW_HOURS * 3_600_000));
+    const text = messages[0]?.text ?? "";
+    expect(text).toContain("Carga “NF 4821”");
+    expect(text).toContain(expectedDate);
+    expect(text).toContain("O prêmio é liberado nessa data se não houver decisão.");
+    expect(text).toContain(
+      "Se discordar, responda este e-mail ou escreva para suporte@example.com.",
+    );
+    expect(text).not.toContain("Rua A");
+    expect(text).not.toContain("Rua B");
+    expect(text).not.toContain("-23.55");
+    expect(text).not.toContain("-46.63");
   });
 });

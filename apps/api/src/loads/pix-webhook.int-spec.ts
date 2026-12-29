@@ -243,8 +243,13 @@ describe("POST /webhooks/pix", () => {
       .from(pixChargeReversals)
       .where(eq(pixChargeReversals.chargeId, charge.id));
     expect(rows).toMatchObject([{ amountCents: 100, reason: "med", origin: "webhook" }]);
-    expect(await statusOf(load.id)).toEqual({ load: "paid", charge: "paid" });
-    expect(warn).toHaveBeenCalledTimes(1);
+    // A MED on a paid load with no driver closes it as cancelled; the charge stays paid (part 27).
+    expect(await statusOf(load.id)).toEqual({ load: "closed", charge: "paid" });
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("reversal_med"));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(`Pix returned before link, cancelled: load=${load.id}`),
+    );
     warn.mockRestore();
 
     for (const table of [pixPayments, pixChargeReversals]) {

@@ -296,7 +296,11 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
     });
   }
 
-  /** Records new reversals; when the load's Pix went back, revokes its active code in the same transaction. */
+  /**
+   * Records new reversals; when the load's Pix went back, revokes its active code and, if the load
+   * was paid and had no driver yet, closes it as cancelled without any credit (part 27), all in the
+   * same transaction.
+   */
   private async recordReversals(
     tx: DbExecutor,
     charge: { id: string; loadId: string },
@@ -315,6 +319,14 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
         .update(loadCodes)
         .set({ status: "revoked" })
         .where(and(eq(loadCodes.loadId, charge.loadId), eq(loadCodes.status, "active")));
+      const closed = await tx
+        .update(loads)
+        .set({ status: "closed", outcome: "cancelled", closedAt: sql`now()` })
+        .where(and(eq(loads.id, charge.loadId), eq(loads.status, "paid"), isNull(loads.driverId)))
+        .returning({ id: loads.id });
+      if (closed.length > 0) {
+        lines.push(`Pix returned before link, cancelled: load=${charge.loadId}`);
+      }
     }
     return lines;
   }

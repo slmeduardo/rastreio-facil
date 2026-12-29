@@ -71,6 +71,7 @@ export class NotificationOutboxService
 {
   private readonly logger = new Logger(NotificationOutboxService.name);
   private readonly appUrl: string;
+  private readonly supportEmail: string | undefined;
   private readonly outboxTask: PeriodicTask;
   private readonly rewardsTask: PeriodicTask;
   private readonly retentionTask: PeriodicTask;
@@ -85,6 +86,7 @@ export class NotificationOutboxService
     config: ConfigService<Env, true>,
   ) {
     this.appUrl = config.get("APP_URL", { infer: true });
+    this.supportEmail = config.get("SUPPORT_EMAIL", { infer: true });
     this.outboxTask = new PeriodicTask(
       () => this.drain(),
       NOTIFICATION_DRAIN_EVERY_MS,
@@ -137,6 +139,7 @@ export class NotificationOutboxService
           userId: notificationOutbox.userId,
           kind: notificationOutbox.kind,
           attempts: notificationOutbox.attempts,
+          createdAt: notificationOutbox.createdAt,
           email: users.email,
           deletedAt: users.deletedAt,
           bannedAt: users.bannedAt,
@@ -164,10 +167,12 @@ export class NotificationOutboxService
         return "empty";
       }
 
+      // `reward_held` is sent even with the preference off, like security mail (part 27).
+      const followsPreference = row.kind !== "reward_held";
       if (
         row.deletedAt !== null ||
         row.bannedAt !== null ||
-        !row.notifyByEmail ||
+        (followsPreference && !row.notifyByEmail) ||
         row.loadId === null ||
         row.pickupAddress === null ||
         row.dropoffAddress === null ||
@@ -189,6 +194,7 @@ export class NotificationOutboxService
           dropoffAddress: row.dropoffAddress,
         },
         this.appUrl,
+        { supportEmail: this.supportEmail, createdAt: row.createdAt },
       );
       try {
         await sendWithTimeout(() => this.mailer.send(message), this.sendTimeoutMs);
@@ -238,8 +244,9 @@ export class NotificationOutboxService
       join ${users} u on u."id" = w."driver_id"
       where w."kind" = 'reward'
         and w."load_id" is not null
-        and w."available_at" <= now()
-        and w."available_at" >= now() - make_interval(days => ${NOTIFICATION_REWARD_SCAN_DAYS})
+        and wallet_entry_available_at(w."load_id", w."available_at") <= now()
+        and wallet_entry_available_at(w."load_id", w."available_at")
+          >= now() - make_interval(days => ${NOTIFICATION_REWARD_SCAN_DAYS})
         and u."deleted_at" is null
       on conflict ("dedupe_key") do nothing
     `);

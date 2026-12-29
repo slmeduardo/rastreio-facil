@@ -442,7 +442,7 @@ describe("AC-26.1 — completed by receipt", () => {
     expect(withdrawn.json<Wallet>()).toMatchObject({ availableCents: 0, pendingCents: 0 });
     expect(
       await testApp.db.select().from(withdrawals).where(eq(withdrawals.driverId, driver.id)),
-    ).toMatchObject([{ status: "paid", amountCents: 700, feeCents: 100 }]);
+    ).toMatchObject([{ status: "paid", amountCents: 700, feeCents: 0 }]);
 
     const credits = await call(shipper.token, "GET", "/credits");
     expect(credits.statusCode).toBe(200);
