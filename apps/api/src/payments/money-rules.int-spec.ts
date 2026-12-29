@@ -1,0 +1,293 @@
+import { randomUUID } from "node:crypto";
+import { RULES } from "@rastreio/shared";
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  fraudFlags,
+  loads,
+  notificationOutbox,
+  pixChargeReversals,
+  pixCharges,
+  reserveFundEntries,
+  rewardHolds,
+  withdrawals,
+} from "../db/schema.js";
+import { createUserWithSession } from "../test/auth-fixtures.js";
+import { insertLoad } from "../test/load-fixtures.js";
+import { createTestApp, type TestApp } from "../test/test-app.js";
+
+let testApp: TestApp;
+
+beforeAll(async () => {
+  testApp = await createTestApp();
+});
+
+afterAll(async () => {
+  await testApp.app.close();
+});
+
+const constraint = (name: string) => ({ cause: { constraint_name: name } });
+const newUser = (role: "shipper" | "driver") => createUserWithSession(testApp.app, { role });
+
+const reserveOf = (loadId: string) =>
+  testApp.db.select().from(reserveFundEntries).where(eq(reserveFundEntries.loadId, loadId));
+
+async function reserveSum(): Promise<number> {
+  const [row] = await testApp.db
+    .select({ total: sql<string>`coalesce(sum(${reserveFundEntries.amountCents}), 0)::text` })
+    .from(reserveFundEntries);
+  return Number(row?.total ?? 0);
+}
+
+const holdsOf = (loadId: string) =>
+  testApp.db.select().from(rewardHolds).where(eq(rewardHolds.loadId, loadId));
+
+/** Test-only: seeds the reserve ledger to an exact total, with triggers off. */
+async function seedReserveFundTo(totalCents: number, loadId: string): Promise<void> {
+  const delta = totalCents - (await reserveSum());
+  await testApp.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(
+      sql`update reserve_fund_entries set amount_cents = amount_cents + ${delta} where load_id = ${loadId}`,
+    );
+  });
+}
+
+describe("reserve fund cap (AC-27.2)", () => {
+  it("AC-27.2 writes 50 and then nothing when the cap is reached, and refuses a wrong amount", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const seedLoadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    await seedReserveFundTo(RULES.RESERVE_FUND_CAP_CENTS - 50, seedLoadId);
+    expect(await reserveSum()).toBe(199_950);
+
+    let firstLoadId = "";
+    let secondLoadId = "";
+    try {
+      firstLoadId = await insertLoad(testApp.db, {
+        shipperId: shipper.user.id,
+        driverId: driver.user.id,
+        status: "closed",
+      });
+      expect(await reserveOf(firstLoadId)).toMatchObject([{ amountCents: 50 }]);
+      expect(await reserveSum()).toBe(200_000);
+
+      secondLoadId = await insertLoad(testApp.db, {
+        shipperId: shipper.user.id,
+        driverId: driver.user.id,
+        status: "closed",
+      });
+      expect(await reserveOf(secondLoadId)).toEqual([]);
+      expect(await reserveSum()).toBe(RULES.RESERVE_FUND_CAP_CENTS);
+
+      // A direct write of the old fixed amount is refused: with the cap reached the expected amount
+      // is 0.
+      await expect(
+        testApp.db
+          .insert(reserveFundEntries)
+          .values({ loadId: secondLoadId, amountCents: RULES.RESERVE_FUND_CENTS_PER_LOAD }),
+      ).rejects.toMatchObject(constraint("reserve_fund_entries_guard"));
+      expect(await reserveOf(secondLoadId)).toEqual([]);
+    } finally {
+      // Leave the cap free for the other files that share the test database.
+      await testApp.db.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        for (const loadId of [seedLoadId, firstLoadId, secondLoadId]) {
+          if (!loadId) continue;
+          await tx.execute(sql`delete from reserve_fund_entries where load_id = ${loadId}`);
+        }
+      });
+    }
+  });
+});
+
+describe("reward holds (AC-27.3 and AC-27.4)", () => {
+  it("AC-27.3 holds the reward on mocked_location, excludes it and releases it after 7 days", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const heldLoadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    const freeLoadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    // Both loads were completed 8 days ago and their rewards are already past the safety period.
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update loads set closed_at = now() - interval '8 days' where id in (${heldLoadId}, ${freeLoadId})`,
+      );
+      await tx.execute(
+        sql`update driver_wallet_entries set available_at = now() - interval '1 day' where driver_id = ${driver.user.id}`,
+      );
+    });
+
+    await testApp.db.insert(fraudFlags).values({
+      kind: "mocked_location",
+      dedupeKey: `mocked_location:${heldLoadId}`,
+      loadId: heldLoadId,
+      userId: driver.user.id,
+    });
+
+    const holds = await holdsOf(heldLoadId);
+    expect(holds).toHaveLength(1);
+    expect(holds[0]).toMatchObject({ driverId: driver.user.id, reason: "mocked_location" });
+
+    const outbox = await testApp.db
+      .select()
+      .from(notificationOutbox)
+      .where(
+        and(eq(notificationOutbox.loadId, heldLoadId), eq(notificationOutbox.kind, "reward_held")),
+      );
+    expect(outbox).toMatchObject([
+      {
+        userId: driver.user.id,
+        loadId: heldLoadId,
+        dedupeKey: `reward_held:${heldLoadId}:mocked_location`,
+      },
+    ]);
+
+    // A second hold for the same load and reason is a no-op.
+    const duplicate = await testApp.db
+      .insert(rewardHolds)
+      .values({ loadId: heldLoadId, driverId: driver.user.id, reason: "mocked_location" })
+      .onConflictDoNothing()
+      .returning({ id: rewardHolds.id });
+    expect(duplicate).toEqual([]);
+    expect(await holdsOf(heldLoadId)).toHaveLength(1);
+
+    // The effective date is the later of the entry date and 7 days after the hold.
+    const [dates] = await testApp.db
+      .select({
+        effective: sql<string>`wallet_entry_available_at(${heldLoadId}, now() - interval '1 day')::text`,
+        heldUntil: sql<string>`(select max("created_at") + interval '168 hours' from "reward_holds" where "load_id" = ${heldLoadId})::text`,
+      })
+      .from(loads)
+      .where(eq(loads.id, heldLoadId));
+    expect(dates?.effective).toBe(dates?.heldUntil);
+
+    // Only the load without a hold is available.
+    const [available] = await testApp.db
+      .select({ cents: sql<number>`driver_available_cents(${driver.user.id})::int` })
+      .from(loads)
+      .where(eq(loads.id, heldLoadId));
+    expect(available?.cents).toBe(RULES.DRIVER_REWARD_CENTS);
+
+    await expect(
+      testApp.db.insert(withdrawals).values({
+        driverId: driver.user.id,
+        requestId: randomUUID(),
+        provider: "fake",
+        amountCents: RULES.DRIVER_REWARD_CENTS * 2,
+        feeCents: RULES.WITHDRAWAL_FEE_CENTS,
+      }),
+    ).rejects.toMatchObject(constraint("driver_wallet_no_overdraw"));
+
+    // Past the review period without a decision the same withdrawal goes through.
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update reward_holds set created_at = now() - interval '8 days' where load_id = ${heldLoadId}`,
+      );
+    });
+    const [released] = await testApp.db
+      .select({ cents: sql<number>`driver_available_cents(${driver.user.id})::int` })
+      .from(loads)
+      .where(eq(loads.id, heldLoadId));
+    expect(released?.cents).toBe(RULES.DRIVER_REWARD_CENTS * 2);
+    await testApp.db.insert(withdrawals).values({
+      driverId: driver.user.id,
+      requestId: randomUUID(),
+      provider: "fake",
+      amountCents: RULES.DRIVER_REWARD_CENTS * 2,
+      feeCents: RULES.WITHDRAWAL_FEE_CENTS,
+    });
+  });
+
+  it("AC-27.4 holds the reward on a MED of a tracking load only", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const trackingLoadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "tracking",
+    });
+    const paidLoadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const chargeOf = async (loadId: string): Promise<string> => {
+      const [charge] = await testApp.db
+        .select({ id: pixCharges.id })
+        .from(pixCharges)
+        .where(eq(pixCharges.loadId, loadId));
+      if (!charge) throw new Error("no charge");
+      return charge.id;
+    };
+    const trackingChargeId = await chargeOf(trackingLoadId);
+    const paidChargeId = await chargeOf(paidLoadId);
+    const reverse = (chargeId: string, reason: "med" | "refund") =>
+      testApp.db.insert(pixChargeReversals).values({
+        chargeId,
+        endToEndId: randomUUID().replaceAll("-", ""),
+        amountCents: RULES.LOAD_PRICE_CENTS,
+        reason,
+        origin: "webhook",
+      });
+
+    // A non-MED refund does not hold the reward.
+    await reverse(trackingChargeId, "refund");
+    expect(await holdsOf(trackingLoadId)).toEqual([]);
+
+    // A MED on a tracking load holds it once, even with a second MED.
+    await reverse(trackingChargeId, "med");
+    expect(await holdsOf(trackingLoadId)).toMatchObject([
+      { driverId: driver.user.id, reason: "pix_returned" },
+    ]);
+    await reverse(trackingChargeId, "med");
+    expect(await holdsOf(trackingLoadId)).toHaveLength(1);
+
+    // A MED on a paid load without a driver holds nothing.
+    await reverse(paidChargeId, "med");
+    expect(await holdsOf(paidLoadId)).toEqual([]);
+  });
+
+  it("refuses UPDATE, DELETE and a hold for a load with another driver", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const otherDriver = await newUser("driver");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    const [hold] = await testApp.db
+      .insert(rewardHolds)
+      .values({ loadId, driverId: driver.user.id, reason: "mocked_location" })
+      .returning();
+    if (!hold) throw new Error("insert returned no row");
+
+    await expect(
+      testApp.db
+        .update(rewardHolds)
+        .set({ createdAt: sql`now() - interval '1 day'` })
+        .where(eq(rewardHolds.id, hold.id)),
+    ).rejects.toMatchObject(constraint("reward_holds_append_only"));
+    await expect(
+      testApp.db.delete(rewardHolds).where(eq(rewardHolds.id, hold.id)),
+    ).rejects.toMatchObject(constraint("reward_holds_append_only"));
+    await expect(
+      testApp.db
+        .insert(rewardHolds)
+        .values({ loadId, driverId: otherDriver.user.id, reason: "pix_returned" }),
+    ).rejects.toMatchObject(constraint("reward_holds_guard"));
+  });
+});

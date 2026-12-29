@@ -1255,6 +1255,33 @@ export const driverWalletEntries = pgTable(
   ],
 );
 
+export const REWARD_HOLD_REASONS = ["mocked_location", "pix_returned"] as const;
+
+/**
+ * Analysis that holds a driver's reward (part 27): append-only, written by the database only. A
+ * reward of a load with a hold is released 7 days after the latest hold
+ * (`wallet_entry_available_at`); without a decision it is released on its own on that date.
+ */
+export const rewardHolds = pgTable(
+  "reward_holds",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    loadId: uuid()
+      .notNull()
+      .references(() => loads.id),
+    driverId: uuid()
+      .notNull()
+      .references(() => users.id),
+    reason: text({ enum: REWARD_HOLD_REASONS }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("reward_holds_reason_valid", sql`${t.reason} in ${REWARD_HOLD_REASONS}`.inlineParams()),
+    uniqueIndex("reward_holds_load_reason_unique").on(t.loadId, t.reason),
+    index("reward_holds_driver_idx").on(t.driverId),
+  ],
+);
+
 /**
  * Reserve fund of the platform (ADR 0038): R$ 0,80 per completed load, append-only. The database
  * writes the entry when a load becomes `closed` + `completed` (`drizzle/0034`); only support uses
@@ -1340,6 +1367,7 @@ export const NOTIFICATION_KINDS = [
   "address_edited",
   "driver_released",
   "reward_available",
+  "reward_held",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
