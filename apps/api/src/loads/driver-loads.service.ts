@@ -17,7 +17,14 @@ import {
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ThrottleService } from "../auth/throttle.service.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
-import { driverWalletEntries, loadAddressEdits, loadCodes, loads, users } from "../db/schema.js";
+import {
+  driverWalletEntries,
+  loadAddressEdits,
+  loadCodes,
+  loadOutcomeCorrections,
+  loads,
+  users,
+} from "../db/schema.js";
 import { PixRecordsService } from "../payments/pix-records.service.js";
 import { trackingEndsAt } from "./tracking-limits.js";
 
@@ -120,6 +127,42 @@ export class DriverLoadsService {
     last: typeof loads.$inferSelect,
   ): Promise<{ endedAt: Date; result: DriverLoadResult } | null> {
     if (!last.closedAt || !last.outcome || last.outcome === "code_expired") return null;
+    if (last.outcome === "unproven_delivery") {
+      const [correction] = await this.database.db
+        .select({
+          amountCents: driverWalletEntries.amountCents,
+          availableAt: sql<
+            Date | string
+          >`wallet_entry_available_at(${driverWalletEntries.loadId}, ${driverWalletEntries.availableAt})`,
+        })
+        .from(loadOutcomeCorrections)
+        .innerJoin(
+          driverWalletEntries,
+          and(
+            eq(driverWalletEntries.loadId, loadOutcomeCorrections.loadId),
+            eq(driverWalletEntries.kind, "reward_correction"),
+          ),
+        )
+        .where(eq(loadOutcomeCorrections.loadId, last.id))
+        .limit(1);
+      if (correction) {
+        return {
+          endedAt: last.closedAt,
+          result: {
+            loadId: last.id,
+            outcome: "unproven_delivery",
+            endedAt: last.closedAt.toISOString(),
+            availableAt: (correction.availableAt instanceof Date
+              ? correction.availableAt
+              : new Date(correction.availableAt)
+            ).toISOString(),
+            correctedBySupport: true,
+            rewardCents: correction.amountCents,
+            dropoffAddress: last.dropoffAddress,
+          },
+        };
+      }
+    }
     const outcome =
       last.outcome === "unproven_delivery" && last.interruptedAt !== null
         ? "interrupted"

@@ -282,6 +282,8 @@ export const adminPixPaymentSchema = z.strictObject({
   disposition: z.enum(["applied", "late", "duplicate", "amount_mismatch"]),
   paidAt: z.string().nullable(),
   createdAt: z.string(),
+  /** Present and true when support already refunded this unapplied payment (Part 28). */
+  refunded: z.boolean().optional(),
 });
 export type AdminPixPayment = z.infer<typeof adminPixPaymentSchema>;
 
@@ -304,6 +306,24 @@ export const adminPixSchema = z.strictObject({
   medAmbiguous: z.boolean(),
 });
 export type AdminPix = z.infer<typeof adminPixSchema>;
+
+/** Money actions the support panel may offer on a load (Part 28), always as requests. */
+export const adminLoadMoneyActionsSchema = z.strictObject({
+  /** A reward hold is open, with no decision yet, and the reward is still in its safety period. */
+  rewardHoldOpen: z.boolean(),
+  /** Unapplied payments still refundable by Pix, with the id and amount for `pix_refund`. */
+  refundablePayments: z.array(
+    z.strictObject({
+      endToEndId: z.string(),
+      amountCents: z.int().positive(),
+    }),
+  ),
+  /** Credit of this cancelled or expired-code load still refundable by Pix (Part 28). */
+  refundableCreditCents: z.int().nonnegative(),
+  /** Closed as `unproven_delivery` within the correction window and not corrected yet. */
+  canCorrectOutcome: z.boolean(),
+});
+export type AdminLoadMoneyActions = z.infer<typeof adminLoadMoneyActionsSchema>;
 
 export const adminLoadDetailResponseSchema = z.strictObject({
   load: z.strictObject({
@@ -331,6 +351,7 @@ export const adminLoadDetailResponseSchema = z.strictObject({
   addressEdits: z.array(adminAddressEditSchema),
   receipt: adminReceiptMetadataSchema.nullable(),
   fraudFlags: z.array(adminFraudFlagSchema),
+  moneyActions: adminLoadMoneyActionsSchema,
 });
 export type AdminLoadDetailResponse = z.infer<typeof adminLoadDetailResponseSchema>;
 

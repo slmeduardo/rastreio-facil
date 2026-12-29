@@ -17,6 +17,7 @@ import {
   type AdminUserSearchResponse,
   distanceMeters,
   emailSchema,
+  RULES,
 } from "@rastreio/shared";
 import {
   and,
@@ -43,11 +44,14 @@ import {
   fraudFlags,
   loadAddressEdits,
   loadCodes,
+  loadOutcomeCorrections,
   loads,
   pixChargeReversals,
   pixCharges,
   pixPayments,
   routeSummaries,
+  shipperCreditBalances,
+  shipperCreditEntries,
   trackingPoints,
   users,
   withdrawals,
@@ -335,62 +339,76 @@ export class AdminPanelService {
       .limit(1);
     if (!row) throw notFound();
 
-    const [shipperAccount, driverAccount, codes, editRows, receipt, points, summary, flagRows] =
-      await Promise.all([
-        db
-          .select({ id: users.id, email: users.email })
-          .from(users)
-          .where(eq(users.id, row.shipperId))
-          .then((accounts) => accounts[0]),
-        row.driverId === null
-          ? Promise.resolve(undefined)
-          : db
-              .select({ id: users.id, email: users.email })
-              .from(users)
-              .where(eq(users.id, row.driverId))
-              .then((accounts) => accounts[0]),
-        db
-          .select({
-            createdAt: loadCodes.createdAt,
-            usedAt: loadCodes.usedAt,
-            revokedAt: loadCodes.revokedAt,
-          })
-          .from(loadCodes)
-          .where(eq(loadCodes.loadId, loadId))
-          .orderBy(asc(loadCodes.createdAt), asc(loadCodes.id)),
-        db
-          .select()
-          .from(loadAddressEdits)
-          .where(eq(loadAddressEdits.loadId, loadId))
-          .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id)),
-        db
-          .select()
-          .from(deliveryReceipts)
-          .where(eq(deliveryReceipts.loadId, loadId))
-          .then((rows) => rows[0]),
-        db
-          .select({
-            recordedAt: trackingPoints.recordedAt,
-            lat: trackingPoints.lat,
-            lng: trackingPoints.lng,
-            accuracyMeters: trackingPoints.accuracyMeters,
-            isMocked: trackingPoints.isMocked,
-          })
-          .from(trackingPoints)
-          .where(eq(trackingPoints.loadId, loadId))
-          .orderBy(asc(trackingPoints.recordedAt)),
-        db
-          .select()
-          .from(routeSummaries)
-          .where(eq(routeSummaries.loadId, loadId))
-          .then((rows) => rows[0]),
-        db
-          .select()
-          .from(fraudFlags)
-          .where(eq(fraudFlags.loadId, loadId))
-          .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
-          .limit(LIST_LIMIT),
-      ]);
+    const [
+      shipperAccount,
+      driverAccount,
+      codes,
+      editRows,
+      receipt,
+      points,
+      summary,
+      flagRows,
+      correction,
+    ] = await Promise.all([
+      db
+        .select({ id: users.id, email: users.email })
+        .from(users)
+        .where(eq(users.id, row.shipperId))
+        .then((accounts) => accounts[0]),
+      row.driverId === null
+        ? Promise.resolve(undefined)
+        : db
+            .select({ id: users.id, email: users.email })
+            .from(users)
+            .where(eq(users.id, row.driverId))
+            .then((accounts) => accounts[0]),
+      db
+        .select({
+          createdAt: loadCodes.createdAt,
+          usedAt: loadCodes.usedAt,
+          revokedAt: loadCodes.revokedAt,
+        })
+        .from(loadCodes)
+        .where(eq(loadCodes.loadId, loadId))
+        .orderBy(asc(loadCodes.createdAt), asc(loadCodes.id)),
+      db
+        .select()
+        .from(loadAddressEdits)
+        .where(eq(loadAddressEdits.loadId, loadId))
+        .orderBy(asc(loadAddressEdits.createdAt), asc(loadAddressEdits.id)),
+      db
+        .select()
+        .from(deliveryReceipts)
+        .where(eq(deliveryReceipts.loadId, loadId))
+        .then((rows) => rows[0]),
+      db
+        .select({
+          recordedAt: trackingPoints.recordedAt,
+          lat: trackingPoints.lat,
+          lng: trackingPoints.lng,
+          accuracyMeters: trackingPoints.accuracyMeters,
+          isMocked: trackingPoints.isMocked,
+        })
+        .from(trackingPoints)
+        .where(eq(trackingPoints.loadId, loadId))
+        .orderBy(asc(trackingPoints.recordedAt)),
+      db
+        .select()
+        .from(routeSummaries)
+        .where(eq(routeSummaries.loadId, loadId))
+        .then((rows) => rows[0]),
+      db
+        .select()
+        .from(fraudFlags)
+        .where(eq(fraudFlags.loadId, loadId))
+        .orderBy(desc(fraudFlags.createdAt), desc(fraudFlags.id))
+        .limit(LIST_LIMIT),
+      db
+        .select({ createdAt: loadOutcomeCorrections.createdAt })
+        .from(loadOutcomeCorrections)
+        .where(eq(loadOutcomeCorrections.loadId, loadId))
+        .then((rows) => rows[0]),
+    ]);
 
     if (!shipperAccount) throw new Error("shipper account missing");
     const timeline = loadTimeline({
@@ -404,7 +422,9 @@ export class AdminPanelService {
       codes,
       addressEdits: editRows.map(({ createdAt }) => ({ createdAt })),
       receiptTakenAt: receipt?.takenAt ?? null,
+      outcomeCorrectedAt: correction?.createdAt ?? null,
     });
+    const moneyActions = await this.loadMoneyActions(row, loadId, correction !== undefined);
 
     let coveragePointCount = 0;
     let coverageMockedCount = 0;
@@ -487,11 +507,19 @@ export class AdminPanelService {
           amountCents: pixChargeReversals.amountCents,
           reason: pixChargeReversals.reason,
           origin: pixChargeReversals.origin,
+          paymentEndToEndId: pixChargeReversals.paymentEndToEndId,
           createdAt: pixChargeReversals.createdAt,
         })
         .from(pixChargeReversals)
         .where(eq(pixChargeReversals.chargeId, charge.id))
         .orderBy(asc(pixChargeReversals.createdAt), asc(pixChargeReversals.id));
+      const supportRefunded = new Set(
+        reversalRows
+          .filter(
+            (reversal) => reversal.origin === "support" && reversal.paymentEndToEndId !== null,
+          )
+          .map((reversal) => reversal.paymentEndToEndId),
+      );
 
       const extraCents = paymentRows
         .filter((payment) => payment.disposition !== "applied")
@@ -520,6 +548,7 @@ export class AdminPanelService {
           disposition: payment.disposition,
           paidAt: payment.paidAt?.toISOString() ?? null,
           createdAt: payment.createdAt.toISOString(),
+          ...(supportRefunded.has(payment.endToEndId) && { refunded: true }),
         })),
         reversals: reversalRows.map((reversal) => ({
           endToEndId: reversal.endToEndId,
@@ -584,6 +613,7 @@ export class AdminPanelService {
           }
         : null,
       fraudFlags: await this.withMaskedEmails(flagRows),
+      moneyActions,
     };
 
     await this.actions.record(db, {
@@ -972,6 +1002,161 @@ export class AdminPanelService {
         shortfallCents: row.shortfallCents,
         ok: row.ok,
       })),
+    };
+  }
+
+  /**
+   * What the panel may offer to request on a load (Part 28): an open reward review, refundable
+   * unapplied payments, the refundable credit and the outcome correction. It mirrors the database
+   * target checks without moving money; the request itself is validated again by the database.
+   */
+  private async loadMoneyActions(
+    load: {
+      shipperId: string;
+      status: typeof loads.$inferSelect.status;
+      outcome: typeof loads.$inferSelect.outcome;
+      driverId: string | null;
+      closedAt: Date | null;
+      now: number;
+    },
+    loadId: string,
+    alreadyCorrected: boolean,
+  ): Promise<AdminLoadDetailResponse["moneyActions"]> {
+    const db = this.database.db;
+    const [charge, holdRow] = await Promise.all([
+      db
+        .select({ id: pixCharges.id })
+        .from(pixCharges)
+        .where(eq(pixCharges.loadId, loadId))
+        .limit(1)
+        .then((rows) => rows[0]),
+      db
+        .select({
+          open: sql<boolean>`exists (select 1 from reward_holds h where h.load_id = ${loadId})
+            and not exists (select 1 from reward_hold_decisions d where d.load_id = ${loadId})
+            and exists (
+              select 1 from driver_wallet_entries e
+              where e.load_id = ${loadId}
+                and e.kind in ('reward', 'reward_correction')
+                and wallet_entry_available_at(e.load_id, e.available_at) > now()
+            )`,
+        })
+        .from(loads)
+        .where(eq(loads.id, loadId))
+        .then((rows) => rows[0]),
+    ]);
+    const rewardHoldOpen =
+      load.status === "closed" && load.outcome === "completed" && holdRow?.open === true;
+
+    let refundablePayments: AdminLoadDetailResponse["moneyActions"]["refundablePayments"] = [];
+    let refundableCreditCents = 0;
+    if (charge) {
+      const [paymentRows, reversalRows, creditRows, balanceRow] = await Promise.all([
+        db
+          .select({
+            id: pixPayments.id,
+            endToEndId: pixPayments.endToEndId,
+            amountCents: pixPayments.amountCents,
+            disposition: pixPayments.disposition,
+            createdAt: pixPayments.createdAt,
+          })
+          .from(pixPayments)
+          .where(eq(pixPayments.chargeId, charge.id))
+          .orderBy(
+            asc(pixPayments.createdAt),
+            sql`case when ${pixPayments.disposition} = 'applied' then 0 else 1 end`,
+            asc(pixPayments.id),
+          ),
+        db
+          .select({
+            amountCents: pixChargeReversals.amountCents,
+            reason: pixChargeReversals.reason,
+            origin: pixChargeReversals.origin,
+            paymentEndToEndId: pixChargeReversals.paymentEndToEndId,
+          })
+          .from(pixChargeReversals)
+          .where(eq(pixChargeReversals.chargeId, charge.id)),
+        db
+          .select({
+            credit: sql<number>`coalesce(sum(${shipperCreditEntries.amountCents}) filter (
+              where ${shipperCreditEntries.kind} in ('cancelled', 'code_expired')
+            ), 0)::int`,
+            refunded: sql<boolean>`coalesce(bool_or(${shipperCreditEntries.kind} = 'refunded'), false)`,
+          })
+          .from(shipperCreditEntries)
+          .where(eq(shipperCreditEntries.loadId, loadId))
+          .then((rows) => rows[0]),
+        db
+          .select({ balanceCents: shipperCreditBalances.balanceCents })
+          .from(shipperCreditBalances)
+          .where(eq(shipperCreditBalances.shipperId, load.shipperId))
+          .then((rows) => rows[0]),
+      ]);
+
+      const hasApplied = paymentRows.some((payment) => payment.disposition === "applied");
+      const extraCents = paymentRows
+        .filter((payment) => payment.disposition !== "applied")
+        .reduce((sum, payment) => sum + payment.amountCents, 0);
+      const resolvedCents = reversalRows
+        .filter((reversal) => !hasApplied || reversal.reason !== "med")
+        .reduce((sum, reversal) => sum + reversal.amountCents, 0);
+      let remainingExtraCents = Math.max(0, extraCents - resolvedCents);
+      const refundedPayments = new Set(
+        reversalRows
+          .filter(
+            (reversal) => reversal.origin === "support" && reversal.paymentEndToEndId !== null,
+          )
+          .map((reversal) => reversal.paymentEndToEndId),
+      );
+      refundablePayments = [];
+      for (const payment of paymentRows) {
+        if (payment.disposition === "applied" || refundedPayments.has(payment.endToEndId)) {
+          continue;
+        }
+        if (payment.amountCents > remainingExtraCents) continue;
+        refundablePayments.push({
+          endToEndId: payment.endToEndId,
+          amountCents: payment.amountCents,
+        });
+        remainingExtraCents -= payment.amountCents;
+      }
+
+      const applied = paymentRows.find((payment) => payment.disposition === "applied");
+      const credit = creditRows?.credit ?? 0;
+      const balance = balanceRow?.balanceCents ?? 0;
+      if (
+        load.status === "closed" &&
+        (load.outcome === "cancelled" || load.outcome === "code_expired") &&
+        applied &&
+        credit > 0 &&
+        balance > 0 &&
+        creditRows?.refunded !== true
+      ) {
+        const reversed = reversalRows
+          .filter(
+            (reversal) =>
+              reversal.paymentEndToEndId === null ||
+              reversal.paymentEndToEndId === applied.endToEndId,
+          )
+          .reduce((sum, reversal) => sum + reversal.amountCents, 0);
+        if (reversed < applied.amountCents) refundableCreditCents = Math.min(credit, balance);
+      }
+    }
+
+    const maxAgeMs = RULES.OUTCOME_CORRECTION_MAX_DAYS * 24 * 60 * 60_000;
+    const canCorrectOutcome =
+      load.status === "closed" &&
+      load.outcome === "unproven_delivery" &&
+      load.driverId !== null &&
+      load.closedAt !== null &&
+      load.closedAt.getTime() >= load.now - maxAgeMs &&
+      !alreadyCorrected;
+
+    return {
+      rewardHoldOpen,
+      refundablePayments,
+      refundableCreditCents,
+      canCorrectOutcome,
     };
   }
 

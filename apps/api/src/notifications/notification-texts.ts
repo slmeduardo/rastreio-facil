@@ -17,6 +17,8 @@ export interface NotificationExtra {
    * absent when the load has no reward entry yet (not completed).
    */
   rewardAvailableAt?: Date | string | null | undefined;
+  /** Support's message for `reward_forfeited` (Part 28); never logged. */
+  driverMessage?: string | null | undefined;
 }
 
 /** Same fallback as the account deletion email: production requires `SUPPORT_EMAIL`. */
@@ -212,17 +214,22 @@ export function notificationText(
     }
     case "reward_released":
       return [
-        `${label}: o prêmio de ${reward} foi liberado para saque.`,
+        `${label}: o prêmio de ${reward} foi liberado e já está disponível para saque.`,
         "",
         `Acesse o Rastreio Fácil: ${link}`,
       ].join("\n");
-    case "reward_forfeited":
-      return [
-        `${label}: o prêmio foi retido pelo suporte.`,
-        "Se discordar, responda este e-mail.",
+    case "reward_forfeited": {
+      const message = extra.driverMessage?.trim() ?? "";
+      const lines = [`${label}: o prêmio de ${reward} foi retido pelo suporte.`];
+      if (message.length > 0) lines.push("", message);
+      lines.push(
         "",
         `Acompanhe no Rastreio Fácil: ${link}`,
-      ].join("\n");
+        "",
+        "Se discordar, responda este e-mail.",
+      );
+      return lines.join("\n");
+    }
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;

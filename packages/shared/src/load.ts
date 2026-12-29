@@ -57,6 +57,7 @@ export const LOAD_TIMELINE_EVENT_KINDS = [
   "shipper_closed",
   "receipt_sent",
   "closed",
+  "outcome_corrected",
 ] as const;
 
 export const loadTimelineEventSchema = z.object({

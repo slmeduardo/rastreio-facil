@@ -1349,6 +1349,7 @@ describe("support panel Pix records (AC-25.1, AC-25.2)", () => {
         disposition: "duplicate",
         paidAt: new Date(base.getTime() + 120_000).toISOString(),
         createdAt: new Date(base.getTime() + 120_000).toISOString(),
+        refunded: true,
       },
     ]);
     expect(pix.reversals).toEqual([
