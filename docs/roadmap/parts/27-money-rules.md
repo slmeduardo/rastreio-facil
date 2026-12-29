@@ -1,6 +1,6 @@
 # 27 — Regras de dinheiro com menos risco de processo
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/money-rules`
 - **Regras:** 4.4, 4.5, 8, 11, 14 e 15 de [business-rules.md](../../product/business-rules.md)
 
@@ -182,4 +182,24 @@ Cada etapa termina com `pnpm check` verde e um commit; as que mexem no banco tam
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+- **Schema do saque:** `amountCents` passou a aceitar qualquer valor positivo, e o mínimo de R$ 7 virou um `refine`
+  que só vale para `purpose: "regular"`; sem isso o saque de encerramento abaixo do mínimo era recusado antes de
+  chegar à API.
+- **Análise só segura dinheiro ainda não liberado** (revisão de segurança): a análise só nasce quando a carga ainda
+  não tem prêmio (vinculada ou em rastreio) ou quando o prêmio ainda está na carência. Um prêmio já liberado (talvez
+  já sacado) não ganha análise, senão a análise travaria os outros prêmios da carteira sem regra escrita; o alerta ou
+  a devolução continuam registrados para o suporte.
+- **Ordem dos locks:** todo caminho que grava uma devolução de Pix trava a carga antes da cobrança, como o
+  vínculo, o cancelamento e a expiração, para a MED e o vínculo simultâneos não darem deadlock.
+- **Data mostrada:** `heldUntil` e o e-mail `reward_held` mostram a data real de liberação; antes da conclusão, o
+  e-mail diz que o prêmio, se a carga for concluída, fica em análise e libera 7 dias depois, sem data.
+- **Saque de encerramento sem excluir a conta** (risco aceito): ele também serve para sacar uma sobra abaixo de
+  R$ 7 sem excluir a conta. Como o saque não tem taxa para o motorista e o provedor recomendado não cobra o envio, o
+  custo é desprezível e não vale travar.
+- **Texto do crédito do embarcador:** o app não tem o e-mail de suporte (só a API tem `SUPPORT_EMAIL`, e os termos
+  ainda dizem `[A CONFIRMAR]`). A tela diz "Para receber de volta por Pix, fale com o suporte antes de excluir (o
+  contato está nos Termos de uso). Se excluir sem pedir a devolução, você perde esse valor."
+- **"Sacar tudo"** leva à carteira com o saque de encerramento aberto (`/wallet?closing=…`), porque `account` não
+  importa `wallet`; depois do saque, o app volta para "Excluir conta".
+- **Conta ou CPF bloqueado com saldo** não consegue sacar e, por isso, não exclui a conta pelo app: fica para o
+  suporte, na parte 29 (LGPD de conta banida).

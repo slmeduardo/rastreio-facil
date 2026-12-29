@@ -23,6 +23,7 @@ evento não duplica o aviso.
 | `address_edited`   | `load_address_edits` inserida com motorista vinculado | motorista  | `address_edited:<load>:<driver>:<created_at>`   |
 | `driver_released`  | `load_codes` revogado com `revoked_by = 'shipper'`    | motorista  | `driver_released:<load>:<driver>`               |
 | `reward_available` | varredura horária de `driver_wallet_entries`          | motorista  | `reward_available:<load>:<driver>`              |
+| `reward_held`      | `reward_holds` inserida (parte 27)                    | motorista  | `reward_held:<load>:<reason>`                   |
 
 O gatilho grava sempre, mesmo para conta excluída ou bloqueada; o envio é quem pula. As colunas do
 evento (`id`, `user_id`, `kind`, `load_id`, `dedupe_key`, `created_at`) são imutáveis; `status` só vai
@@ -45,14 +46,16 @@ O `schema.int-spec.ts` cobre essas travas.
   Sucesso marca `sent` com `sent_at`; erro grava `attempts + 1` e
   `next_attempt_at = now() + 2^attempts minutos` (2, 4, 8, 16 min); na 5ª falha marca `failed` e loga
   `logger.error` só com `describeError` (nunca destinatário, assunto, texto ou mensagem do erro).
-  Conta excluída, bloqueada ou com `notify_by_email = false` não recebe: a linha vira `failed` com
+  Conta excluída ou bloqueada não recebe; com `notify_by_email = false` também não, exceto `reward_held`, que
+  sai mesmo com os avisos desligados, como e-mail de segurança (parte 27). Nesses casos a linha vira `failed` com
   `attempts` inalterado (0 quando pulada antes de qualquer tentativa), distinguindo-a de falha de
   entrega. Uma linha `address_edited` cujo `driver_id` atual da carga já não é o destinatário (o
   motorista foi liberado antes do envio) é pulada do mesmo jeito. Dois workers em paralelo não enviam
   a mesma linha, e envio e marcação ficam na mesma transação; a garantia é **ao menos uma vez** apenas
   se o processo morrer entre o transporte aceitar a mensagem e o commit.
 - **Prêmio liberado (1 h):** insere `reward_available` para entradas `reward` da carteira com
-  `available_at <= now()` e `>= now() - 8 dias`, de motoristas não excluídos, com `ON CONFLICT DO
+  data efetiva (`wallet_entry_available_at`, que respeita o prêmio em análise da parte 27) `<= now()` e
+  `>= now() - 8 dias`, de motoristas não excluídos, com `ON CONFLICT DO
   NOTHING` pela chave única (uma vez por carga e motorista).
 - **Limpeza (24 h):** apaga linhas `sent` e `failed` com mais de 30 dias (`created_at`).
 

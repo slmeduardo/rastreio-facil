@@ -80,7 +80,10 @@ Idempotente por `pix_webhook_events` (apagados após 30 dias `[A CONFIRMAR]`). U
 `paidAt` depois do prazo mais a carência numa cobrança ainda `pending` expira a cobrança e fica como
 `late`. Quando a devolução registrada tira o Pix da própria carga (`wasReturned`: qualquer MED, ou
 estornos acima dos pagamentos a mais, `duplicate`, `late` ou de valor errado), revoga na mesma
-transação o código ativo; devolver só uma duplicata não mexe no código. O aviso ao suporte continua.
+transação o código ativo; devolver só uma duplicata não mexe no código. Se a carga está `paid` sem motorista,
+ela fecha na mesma transação como `closed` + `cancelled`, **sem crédito** (parte 27; log
+`Pix returned before link, cancelled: load=<id>`). Com motorista, a MED abre uma análise do prêmio (abaixo). O
+aviso ao suporte continua.
 
 ## Registros do dinheiro
 
@@ -108,8 +111,24 @@ novo; `wallet_password_email`, 5 em 60 min) e `POST /driver/wallet/withdrawals` 
 servidor), o saque debita e a falha devolve; o banco recusa saque acima do disponível e muda o
 desfecho do saque uma única vez. Porta `PayoutProvider`: a simulada segue `PIX_PROVIDER=fake`;
 resultado desconhecido fica `processing` e é reenviado com o mesmo id. CPF e chave só saem
-mascarados e nunca vão para log. Mínimo R$ 7 ([0049](../decisions/0049-withdrawal-minimum-seven.md)), taxa simulada R$ 1 e bloqueio de 24 h
-após trocar senha ou chave `[A CONFIRMAR]`.
+mascarados e nunca vão para log. Mínimo R$ 7 ([0049](../decisions/0049-withdrawal-minimum-seven.md)), sem taxa para o motorista
+(`RULES.WITHDRAWAL_FEE_CENTS = 0`, parte 27: o custo do provedor é da plataforma) e bloqueio de 24 h após trocar
+senha ou chave `[A CONFIRMAR]`.
+
+**Saque de encerramento** (parte 27, [0058](../decisions/0058-account-closing-payout.md)): `purpose: "account_closing"`
+aceita valor abaixo do mínimo, mas só igual ao saldo total e ao disponível (nada a receber nem em análise); senão
+`409 closing_amount_mismatch`. É o caminho para excluir a conta com saldo, que responde `409 wallet_balance`.
+
+## Prêmio em análise
+
+**Prêmio em análise** (parte 27, [0059](../decisions/0059-reward-review.md)): `reward_holds` (só de inclusão, uma
+por carga e motivo, `created_at` do banco) nasce por gatilho na mesma transação de um alerta `mocked_location`
+(carga concluída) ou de uma MED em carga `linked`, `tracking` ou concluída, só enquanto a carga não tem prêmio ou
+o prêmio ainda está na carência (um prêmio já liberado não é segurado). O prêmio da carga fica disponível em
+`greatest(available_at, última análise + 168 h)`: `wallet_entry_available_at()` dá a data efetiva e
+`driver_available_cents()` o disponível; a trava do saque, a carteira, o último resultado do motorista, o painel e o
+aviso `reward_available` usam só essas funções. Cada análise enfileira o e-mail `reward_held`. Sem decisão, o prêmio
+libera sozinho; decidir antes é a parte 28. A carteira mostra `heldUntil` enquanto a análise vale.
 
 **Contas bloqueadas e CPF bloqueado** (parte 09; ver [auth.md](auth.md#bloqueio-de-conta-e-cpf)):
 `POST /driver/wallet/pix-key` e `POST /driver/wallet/withdrawals` respondem `403 account_banned` para a conta
@@ -124,7 +143,9 @@ O saque continua recusando `503 withdrawals_paused` enquanto a última conferên
 **Fundo de reserva** (regra 15, item 5; [0038](../decisions/0038-reserve-fund.md)): `reserve_fund_entries`
 (só de inclusão) ganha R$ 0,80 por carga concluída, por gatilho em `loads` na mesma transação do
 canhoto ou do encerramento pelo embarcador; o banco recusa mudança, exclusão, `TRUNCATE` e lançamento
-para carga que não está concluída. Só o suporte usa o fundo.
+para carga que não está concluída. Teto de R$ 2.000 (`RULES.RESERVE_FUND_CAP_CENTS`, parte 27): sob um lock
+consultivo, o gatilho grava `least(80, teto − soma)` e nada quando a soma já chegou ao teto. Só o suporte usa o
+fundo, com dois aprovadores (parte 28).
 
 ## Conferência de caixa
 

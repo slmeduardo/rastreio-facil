@@ -13,7 +13,6 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 
 | Nº                                     | Decisão                                           | Data       |
 | -------------------------------------- | ------------------------------------------------- | ---------- |
-| [0038](0038-reserve-fund.md)           | Fundo de reserva sobre a margem                   | 2026-11-18 |
 | [0043](0043-support-admin-approval.md) | Acesso do suporte ao painel                       | 2026-11-18 |
 | [0044](0044-real-providers.md)         | Provedores reais de Pix, endereço, e-mail e fotos | 2026-12-04 |
 
@@ -54,9 +53,9 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0035](0035-one-branch-per-part.md)              | Fechar a pilha de PRs e usar uma branch por parte           | 2026-12-17 |
 | [0036](0036-unproven-delivery-outcome.md)        | Destino dos R$ 15 sem canhoto nem confirmação               | 2026-11-18 |
 | [0037](0037-shipper-closes-without-receipt.md)   | Embarcador encerra a carga sem canhoto                      | 2026-11-18 |
+| [0038](0038-reserve-fund.md)                     | Fundo de reserva sobre a margem, com teto de R$ 2.000       | 2026-11-18 |
 | [0039](0039-linked-load-deadline.md)             | Prazo da carga vinculada sem rastreio                       | 2026-11-18 |
 | [0040](0040-one-cpf-per-account.md)              | CPF único no primeiro saque                                 | 2026-11-18 |
-| [0042](0042-deleted-account-balance.md)          | Exclusão de conta com saldo                                 | 2026-11-18 |
 | [0045](0045-opus-plans-opencode-writes.md)       | Opus planeja e revisa, OpenCode escreve o código            | 2026-12-17 |
 | [0046](0046-tracking-cadence.md)                 | Um ponto a cada 5 min em movimento e 10 min parado          | 2026-12-17 |
 | [0047](0047-moving-time-from-distance.md)        | Limitar o tempo em movimento pela distância                 | 2026-12-17 |
@@ -70,6 +69,8 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0055](0055-password-minimum-ten.md)             | Senha de pelo menos 10 caracteres                           | 2026-12-18 |
 | [0056](0056-editable-name.md)                    | O nome da conta pode ser trocado                            | 2026-12-18 |
 | [0057](0057-maplibre-native-openfreemap.md)      | MapLibre no app com blocos do OpenFreeMap                   | 2026-12-18 |
+| [0058](0058-account-closing-payout.md)           | Excluir a conta paga o saldo do motorista                   | 2026-12-29 |
+| [0059](0059-reward-review.md)                    | Prêmio em análise com prazo e liberação automática          | 2026-12-29 |
 
 ## Rejeitadas
 
@@ -85,3 +86,4 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0021](0021-leaflet-openstreetmap.md)       | Mapa do embarcador com Leaflet e OpenStreetMap             | 2026-12-07 |
 | [0022](0022-offline-first-closing.md)       | Encerrar agora, decidir o dinheiro depois da sincronização | 2026-12-07 |
 | [0023](0023-withdrawal-minimum-and-hold.md) | Saque mínimo de R$ 14 e carência de 7 dias                 | 2026-12-10 |
+| [0042](0042-deleted-account-balance.md)     | Exclusão de conta com saldo                                | 2026-11-18 |

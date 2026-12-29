@@ -31,7 +31,7 @@ Embarcador e motorista **não ficam vinculados**. O vínculo existe só dentro d
 1. **Simplicidade:** nada de CNPJ, aprovação ou contrato para começar.
 2. **Cada carga tem R$ 15 e somente R$ 15.** Esse dinheiro termina em **um único destino**.
 3. **Nunca se gera dinheiro.** Motorista e embarcador **nunca** recebem ambos na mesma carga.
-4. **A plataforma não paga taxa nem prêmio do próprio caixa.** As taxas de pagamento são repassadas a quem usa o serviço.
+4. **A plataforma não paga prêmio do próprio caixa.** A taxa do Pix de entrada é repassada ao embarcador; a taxa do Pix de saque é da plataforma ([parte 27](../roadmap/parts/27-money-rules.md)).
 5. **Transparência:** o usuário vê o valor total, as taxas e o que pode ganhar ou perder **antes** de agir.
 6. **Privacidade:** a localização só é coletada durante a carga e só o embarcador daquela carga (e a equipe de suporte, quando precisa resolver um problema) a vê.
 
@@ -46,7 +46,7 @@ Embarcador e motorista **não ficam vinculados**. O vínculo existe só dentro d
 - Recuperação de senha por e-mail.
 - **Verificação de e-mail:** o login é livre; a verificação só é exigida para **sacar dinheiro**.
 - **CPF:** pedido **só no primeiro saque**, junto com a chave Pix. **Um CPF por conta** (impede várias contas para a mesma pessoa).
-- **Excluir conta:** permitido no próprio app/site. Dados pessoais são apagados ou anonimizados; registros financeiros obrigatórios são mantidos. Quem tem saldo ou crédito **é avisado e precisa aceitar a perda** antes de excluir. O texto final depende da revisão jurídica.
+- **Excluir conta:** permitido no próprio app/site. Dados pessoais são apagados ou anonimizados; registros financeiros obrigatórios são mantidos. O motorista com saldo **saca tudo antes de excluir**, sem valor mínimo ([0058](../decisions/0058-account-closing-payout.md)); com saldo a receber ou em análise, a exclusão espera a data em que ele fica disponível. O embarcador com crédito pode pedir a devolução por Pix ao suporte antes de excluir; senão, **é avisado e precisa aceitar a perda**. O texto final depende da revisão jurídica.
 - **Banimento:** a equipe pode banir uma conta, um aparelho ou um CPF, com motivo registrado.
 
 ---
@@ -61,7 +61,7 @@ Embarcador e motorista **não ficam vinculados**. O vínculo existe só dentro d
 | Prêmio do motorista    | **R$ 7,00** (sai dos R$ 15)                                         |
 | Fica com a plataforma  | **R$ 8,00** (quando a carga é concluída)                            |
 | Taxa do Pix de entrada | paga pelo **embarcador**, somada no pagamento, **não reembolsável** |
-| Taxa do Pix de saque   | paga pelo **motorista**, descontada do que ele saca                 |
+| Taxa do Pix de saque   | paga pela **plataforma**; o motorista recebe o valor inteiro        |
 
 As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes** de o usuário confirmar.
 
@@ -70,7 +70,7 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - Pagamento por **Pix** (QR code ou "copia e cola"), válido por **30 minutos**. Se não pagar, a carga expira sem nenhuma cobrança.
 - Pode pagar com **crédito** que já tenha. Se o crédito não cobrir tudo, completa com Pix; a taxa incide **só sobre a parte paga em Pix**.
 - Pagamento que chega **depois** de o Pix expirar, ou pagamento em duplicidade: **o suporte resolve caso a caso**. Não vira crédito sozinho, e a tela não promete isso.
-- Pix devolvido pelo banco (MED ou estorno acima do pago): a tela da carga paga mostra "Pix devolvido" e manda falar com o suporte, sem prometer crédito nem oferecer cancelamento; o destino da carga é decisão do dono `[A CONFIRMAR]`.
+- Pix devolvido pelo banco (MED ou estorno acima do pago) antes de um motorista usar o código: a carga é **cancelada sem crédito** e a tela mostra "Cancelada: o Pix foi devolvido pelo banco." Depois do vínculo, a carga segue e o prêmio do motorista fica **em análise** por até 7 dias (seção 11).
 
 ### 4.3 Crédito do embarcador
 
@@ -84,14 +84,14 @@ As taxas são repassadas **ao custo**, sem lucro em cima, e informadas **antes**
 - O R$ 7 **pertence à carga**, não ao motorista.
 - **Colar o código não gera dinheiro.** O app mostra apenas: "R$ 7 **se você concluir** esta carga".
 - O prêmio é pago quando a carga **chega**: foto do canhoto aceita ou confirmação do embarcador (regra 8). Só recebe **o motorista que concluiu**, com qualquer cobertura.
-- Depois de pago, o valor fica **disponível para saque** após um período de segurança de **7 dias** a partir da conclusão, para cobrir contestações de Pix.
+- Depois de pago, o valor fica **disponível para saque** após um período de segurança de **7 dias** a partir da conclusão, para cobrir contestações de Pix. Um prêmio **em análise** (seção 11) fica disponível 7 dias depois do início da análise, se isso for mais tarde.
 
 ### 4.5 Saque do motorista
 
 - Por **Pix**, para a chave informada (o CPF da chave deve ser do dono da conta).
 - Exige **e-mail verificado** e **CPF** (regra 3).
-- **Valor mínimo de saque:** **R$ 7**, para que uma carga concluída já possa ser sacada.
-- A tela mostra: _Saque − taxa do Pix = Você recebe_, antes de confirmar.
+- **Valor mínimo de saque:** **R$ 7**, para que uma carga concluída já possa ser sacada. Exceção: o **saque de encerramento**, para excluir a conta, leva o saldo inteiro mesmo abaixo do mínimo.
+- **Sem taxa para o motorista:** a tela mostra o valor do saque e "Sem taxa" antes de confirmar.
 - Se o envio falhar, o valor **volta integral** para o saldo.
 - O motorista vê na carteira: **Disponível**, **A receber se concluir** (promessa, não saldo) e histórico.
 
@@ -236,7 +236,7 @@ Valem sempre:
 | 5     | Viagem (paradas e pernoites normais)                | —                                    |
 | 6     | Motorista envia o canhoto perto do destino          | Rastreio desliga                     |
 | 7     | A carga é concluída                                 | R$ 7 ao motorista, R$ 8 à plataforma |
-| 8     | Após o período de segurança, o motorista saca       | Pix − taxa                           |
+| 8     | Após o período de segurança, o motorista saca       | Pix integral (taxa da plataforma)    |
 
 ---
 
@@ -257,7 +257,7 @@ Valem sempre:
 | Motorista esqueceu de enviar o canhoto               | Embarcador pode encerrar a carga; senão vale a regra de entrega não comprovada |
 | Motorista 2 também falhou                            | Sem segunda troca; cancelar (crédito) ou expirar (crédito)                     |
 | Embarcador pagou duas vezes / pagou atrasado         | O suporte resolve caso a caso                                                  |
-| Motorista tem R$ 7 e quer sacar                      | Respeita o mínimo, a carência e o CPF; a taxa do Pix é dele                    |
+| Motorista tem R$ 7 e quer sacar                      | Respeita o mínimo, a carência e o CPF; sem taxa para ele                       |
 | O próprio sistema ficou fora do ar                   | Não muda o pagamento                                                           |
 
 ---
@@ -267,7 +267,7 @@ Valem sempre:
 - **Período de segurança** antes do saque (cobre contestação de pagamento Pix).
 - **Limite de tentativas** de código e de login.
 - **Um CPF por conta** no primeiro saque; **bloqueio** por conta, aparelho e CPF.
-- **Localização simulada** é detectada e sinalizada.
+- **Localização simulada** é detectada e sinalizada; o prêmio daquela carga fica **em análise** por até 7 dias, com e-mail ao motorista, e é liberado sozinho se ninguém decidir ([0059](../decisions/0059-reward-review.md)). Os outros alertas só avisam.
 - A plataforma observa padrões suspeitos: muitas trocas, pares embarcador↔motorista repetidos, vários cadastros do mesmo aparelho.
 - **Conferência diária de caixa:** o dinheiro retido no provedor de pagamento deve sempre cobrir os créditos de embarcadores e os R$ 7 reservados das cargas em andamento. Se não cobrir, **novos saques são bloqueados** e a equipe é avisada.
 
@@ -312,7 +312,7 @@ Os termos devem dizer, com clareza, **antes** do pagamento e do cadastro:
 ## 14. Riscos reconhecidos (não são regras, são pontos de atenção)
 
 1. **Reembolso por lei:** o direito de arrependimento (7 dias, compra online, pessoa física) pode contrariar "sem reembolso, só crédito". **Consultar advogado.**
-2. **Pix contestado** depois de o motorista ser pago pode gerar prejuízo de até R$ 7 + taxas. Mitigação: período de segurança maior e fundo de reserva **[A CONFIRMAR]**.
+2. **Pix contestado** depois de o motorista ser pago pode gerar prejuízo de até R$ 7 + taxas. Mitigação: período de segurança de 7 dias, prêmio em análise depois de uma MED ([0059](../decisions/0059-reward-review.md)) e fundo de reserva de R$ 0,80 por carga com teto de R$ 2.000 ([0038](../decisions/0038-reserve-fund.md)).
 3. **Guardar saldo de terceiros** (crédito e prêmios a pagar) pode ter implicações regulatórias. **Consultar advogado.**
 4. **Impostos** (nota fiscal dos R$ 15 e tratamento dos R$ 7 pagos): **consultar contador.**
 5. **Conflito de incentivo:** quando a entrega não é comprovada, a plataforma fica com R$ 15 (mais do que os R$ 8 de quando funciona). Pode gerar reclamação e questionamento jurídico; por isso a regra precisa estar clara nos termos.
@@ -331,9 +331,10 @@ Cada uma tem um registro em [decisions/](../decisions/README.md), com o que falt
 | 2   | "Encerrar carga" pelo embarcador sem canhoto                        | Manter, só durante o rastreio (decidido)               | [0037](../decisions/0037-shipper-closes-without-receipt.md) |
 | 3   | Valor mínimo de saque                                               | R$ 7 (decidido)                                        | [0049](../decisions/0049-withdrawal-minimum-seven.md)       |
 | 4   | Período de segurança antes do saque                                 | 7 dias (decidido)                                      | [0049](../decisions/0049-withdrawal-minimum-seven.md)       |
-| 5   | Fundo de reserva sobre a margem                                     | Sim, pequeno                                           | [0038](../decisions/0038-reserve-fund.md)                   |
+| 5   | Fundo de reserva sobre a margem                                     | R$ 0,80 por carga, teto de R$ 2.000 (decidido)         | [0038](../decisions/0038-reserve-fund.md)                   |
 | 6   | Prazo máximo de carga vinculada sem rastreio                        | 7 dias (decidido)                                      | [0039](../decisions/0039-linked-load-deadline.md)           |
 | 7   | CPF obrigatório, um por conta, no primeiro saque                    | Sim (decidido)                                         | [0040](../decisions/0040-one-cpf-per-account.md)            |
 | 8   | Pagamento duplicado ou atrasado                                     | O suporte resolve (decidido)                           | [0041](../decisions/0041-late-or-duplicate-payment.md)      |
-| 9   | Exclusão de conta com saldo disponível                              | Perde, com aviso e aceite (decidido; falta o advogado) | [0042](../decisions/0042-deleted-account-balance.md)        |
+| 9   | Exclusão de conta com saldo disponível                              | Motorista saca tudo antes, sem mínimo (decidido)       | [0058](../decisions/0058-account-closing-payout.md)         |
 | 10  | Segundo administrador, papel de suporte restrito e restrição por IP | Sim para os três                                       | [0043](../decisions/0043-support-admin-approval.md)         |
+| 11  | Prêmio em análise (GPS falso ou MED depois do vínculo)              | Até 7 dias, com aviso, liberação automática (decidido) | [0059](../decisions/0059-reward-review.md)                  |
