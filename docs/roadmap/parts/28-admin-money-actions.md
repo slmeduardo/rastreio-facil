@@ -176,4 +176,14 @@ Cada etapa termina com `pnpm check` verde e um commit; as que mexem no banco tam
 
 ## Decisões tomadas na execução
 
-Só o que a spec não previa. Vazio até a parte começar.
+Só o que a spec não previa.
+
+- O banco escreve o efeito de cada ação (gatilho na passagem do pedido para `executed`), como já faz com prêmio e
+  saque; o serviço só grava a devolução do Pix, porque precisa do id que o provedor devolve. Um gatilho adiado
+  recusa o commit de uma devolução executada sem a linha em `pix_charge_reversals`.
+- O valor da devolução de crédito é recalculado na execução (menor entre o crédito da carga e o saldo daquele
+  momento), porque o saldo pode ter mudado desde o pedido.
+- Decidir a análise exige carga concluída com prêmio na carência: sem prêmio não há o que liberar ou reter.
+  Depois de uma decisão, a carga não recebe análise nova (o suporte já olhou o caso).
+- Na decisão, a data efetiva do prêmio passa a ser a menor entre a carência normal e a hora da decisão: `release`
+  libera na hora e, no `forfeit`, o prêmio e o `reward_forfeit` contam juntos, então o disponível não fica negativo.
