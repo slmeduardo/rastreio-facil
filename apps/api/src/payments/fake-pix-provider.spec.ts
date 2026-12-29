@@ -113,11 +113,17 @@ describe("FakePixProvider", () => {
   it.each([
     ["unavailable", PixProviderUnavailableError],
     ["rejected", PixProviderRejectedError],
+    ["timeout", Error],
   ] as const)("fails the next refund only (%s)", async (failure, error) => {
     const provider = new FakePixProvider(LOCAL);
     provider.failNextRefund(failure);
 
-    await expect(provider.refundPayment("E123", 1500, "refund-1")).rejects.toThrow(error);
+    const failed = provider.refundPayment("E123", 1500, "refund-1");
+    if (failure === "timeout") {
+      await expect(failed).rejects.toThrow("Pix provider request timed out");
+    } else {
+      await expect(failed).rejects.toThrow(error);
+    }
     await expect(provider.refundPayment("E123", 1500, "refund-1")).resolves.toBeDefined();
   });
 

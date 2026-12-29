@@ -113,7 +113,8 @@ CREATE FUNCTION "validate_money_request_target"(
   p_user_id uuid,
   p_payment_end_to_end_id text,
   p_amount_cents integer,
-  p_decision text
+  p_decision text,
+  p_execution boolean
 ) RETURNS integer LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -147,6 +148,12 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM "reward_hold_decisions" WHERE "load_id" = p_load_id) THEN
       RAISE EXCEPTION 'money_request_invalid_target: reward review already decided'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+    END IF;
+    -- 168 = REWARD_REVIEW_HOURS in @rastreio/shared.
+    IF (SELECT max("created_at") FROM "reward_holds" WHERE "load_id" = p_load_id)
+      + interval '168 hours' <= now() THEN
+      RAISE EXCEPTION 'money_request_invalid_target: reward review expired'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
     END IF;
     SELECT * INTO v_entry FROM "driver_wallet_entries"
@@ -211,6 +218,16 @@ BEGIN
       RAISE EXCEPTION 'money_request_invalid_target: payment exceeds unreturned extra'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
     END IF;
+    IF EXISTS (
+      SELECT 1 FROM "pix_charge_reversals"
+      WHERE "charge_id" = v_charge."id" AND "reason" = 'med'
+    ) AND v_has_applied AND EXISTS (
+      SELECT 1 FROM "pix_payments"
+      WHERE "charge_id" = v_charge."id" AND "disposition" <> 'applied'
+    ) THEN
+      RAISE EXCEPTION 'money_request_invalid_target: ambiguous MED on charge'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+    END IF;
     v_amount := v_payment."amount_cents";
   ELSIF p_kind = 'credit_refund' THEN
     SELECT * INTO v_load FROM "loads" WHERE "id" = p_load_id FOR UPDATE;
@@ -258,20 +275,25 @@ BEGIN
     IF NOT FOUND THEN
       v_balance := 0;
     END IF;
-    v_amount := least(v_credit, v_balance)::integer;
+    v_amount := least(v_credit, v_balance, v_payment."amount_cents" - v_reversed)::integer;
     IF v_amount <= 0 THEN
       RAISE EXCEPTION 'money_request_invalid_target: shipper has no credit balance'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
     END IF;
   ELSIF p_kind = 'reserve_payout' THEN
     SELECT * INTO v_user FROM "users" WHERE "id" = p_user_id FOR SHARE;
-    IF NOT FOUND OR v_user."deleted_at" IS NOT NULL OR v_user."role" NOT IN ('driver', 'shipper') THEN
+    IF NOT FOUND OR v_user."deleted_at" IS NOT NULL OR v_user."banned_at" IS NOT NULL
+      OR v_user."role" NOT IN ('driver', 'shipper')
+      OR EXISTS (SELECT 1 FROM "banned_cpfs" WHERE "source_user_id" = p_user_id) THEN
       RAISE EXCEPTION 'money_request_invalid_target: invalid payout user'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
     END IF;
     IF p_amount_cents IS NULL OR p_amount_cents < 1 OR p_amount_cents > 10000 THEN
       RAISE EXCEPTION 'money_request_invalid_target: payout amount out of range'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+    END IF;
+    IF v_user."role" = 'driver' THEN
+      PERFORM pg_advisory_xact_lock(hashtextextended('driver_wallet:' || p_user_id::text, 0));
     END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended('reserve_fund', 0));
     SELECT coalesce(sum("amount_cents"), 0) INTO v_fund FROM "reserve_fund_entries";
@@ -292,10 +314,51 @@ BEGIN
       RAISE EXCEPTION 'money_request_invalid_target: load already corrected'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
     END IF;
+    SELECT * INTO v_user FROM "users" WHERE "id" = v_load."driver_id" FOR SHARE;
+    IF NOT FOUND OR v_user."deleted_at" IS NOT NULL OR v_user."banned_at" IS NOT NULL
+      OR EXISTS (SELECT 1 FROM "banned_cpfs" WHERE "source_user_id" = v_load."driver_id") THEN
+      RAISE EXCEPTION 'money_request_invalid_target: invalid correction driver'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+    END IF;
+    PERFORM 1 FROM "pix_charges" WHERE "load_id" = p_load_id FOR SHARE;
+    IF EXISTS (
+      SELECT 1 FROM "pix_charge_reversals" r
+      JOIN "pix_charges" c ON c."id" = r."charge_id"
+      WHERE c."load_id" = p_load_id AND r."reason" = 'med'
+    ) THEN
+      RAISE EXCEPTION 'money_request_invalid_target: load Pix was returned by MED'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+    END IF;
+    SELECT coalesce(sum(r."amount_cents") FILTER (WHERE r."reason" <> 'med'), 0) INTO v_reversed
+      FROM "pix_charge_reversals" r
+      JOIN "pix_charges" c ON c."id" = r."charge_id"
+      WHERE c."load_id" = p_load_id;
+    SELECT coalesce(sum(p."amount_cents"), 0) INTO v_extra
+      FROM "pix_payments" p
+      JOIN "pix_charges" c ON c."id" = p."charge_id"
+      WHERE c."load_id" = p_load_id AND p."disposition" <> 'applied';
+    IF v_reversed > v_extra THEN
+      RAISE EXCEPTION 'money_request_invalid_target: load Pix was returned'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+    END IF;
     v_amount := 700;
   ELSE
     RAISE EXCEPTION 'money_request_invalid_target: unknown kind'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+  END IF;
+  IF p_execution THEN
+    IF p_kind = 'credit_refund' THEN
+      IF p_amount_cents IS NULL OR p_amount_cents < 1 OR p_amount_cents > v_amount THEN
+        RAISE EXCEPTION 'money_request_invalid_target: credit amount no longer matches the target'
+          USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+      END IF;
+      RETURN p_amount_cents;
+    END IF;
+    IF p_amount_cents IS DISTINCT FROM v_amount THEN
+      RAISE EXCEPTION 'money_request_invalid_target: amount no longer matches the target'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
+    END IF;
+    RETURN p_amount_cents;
   END IF;
   RETURN v_amount;
 END;
@@ -334,7 +397,7 @@ BEGIN
   END IF;
   v_amount := "validate_money_request_target"(
     NEW."kind", NEW."load_id", NEW."user_id", NEW."payment_end_to_end_id",
-    NEW."amount_cents", NEW."decision"
+    NEW."amount_cents", NEW."decision", false
   );
   NEW."amount_cents" := v_amount;
   RETURN NEW;
@@ -348,7 +411,7 @@ CREATE TRIGGER "money_requests_user_active" BEFORE INSERT ON "money_requests"
   FOR EACH ROW EXECUTE FUNCTION "assert_user_active"('user_id');
 --> statement-breakpoint
 -- A pending request changes once, through the trigger: status, decided_by, decided_at and
--- failure_code (amount only for credit_refund when executed, recomputed from the target).
+-- failure_code; the amount is fixed at request time and never changes.
 -- Message prefixes are mapped to 409 responses by the API (money_request_*).
 CREATE FUNCTION "guard_money_request_update"() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
@@ -375,8 +438,7 @@ BEGIN
     OR NEW."requested_by" IS DISTINCT FROM OLD."requested_by"
     OR NEW."created_at" IS DISTINCT FROM OLD."created_at"
     OR NEW."not_before" IS DISTINCT FROM OLD."not_before"
-    OR (NEW."amount_cents" IS DISTINCT FROM OLD."amount_cents"
-      AND NOT (OLD."kind" = 'credit_refund' AND NEW."status" = 'executed')) THEN
+    OR NEW."amount_cents" IS DISTINCT FROM OLD."amount_cents" THEN
     RAISE EXCEPTION 'money_request_immutable: only the state transition may change a money request'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_immutable';
   END IF;
@@ -417,14 +479,8 @@ BEGIN
   IF NEW."status" = 'executed' THEN
     v_amount := "validate_money_request_target"(
       OLD."kind", OLD."load_id", OLD."user_id", OLD."payment_end_to_end_id",
-      NEW."amount_cents", OLD."decision"
+      NEW."amount_cents", OLD."decision", true
     );
-    IF OLD."kind" = 'credit_refund' THEN
-      NEW."amount_cents" := v_amount;
-    ELSIF NEW."amount_cents" IS DISTINCT FROM v_amount THEN
-      RAISE EXCEPTION 'money_request_invalid_target: amount no longer matches the target'
-        USING ERRCODE = 'check_violation', CONSTRAINT = 'money_request_invalid_target';
-    END IF;
   ELSIF NEW."status" = 'rejected' THEN
     IF NEW."decided_by" = OLD."requested_by" THEN
       RAISE EXCEPTION 'money_request_self_approval: the author cannot reject their own request'
@@ -470,6 +526,10 @@ BEGIN
         WHERE l."id" = NEW."load_id";
     END IF;
   ELSIF NEW."kind" = 'reserve_payout' THEN
+    SELECT "role" INTO v_role FROM "users" WHERE "id" = NEW."user_id";
+    IF v_role = 'driver' THEN
+      PERFORM pg_advisory_xact_lock(hashtextextended('driver_wallet:' || NEW."user_id"::text, 0));
+    END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended('reserve_fund', 0));
     SELECT coalesce(sum("amount_cents"), 0) INTO v_fund FROM "reserve_fund_entries";
     IF v_fund < NEW."amount_cents" THEN
@@ -478,7 +538,6 @@ BEGIN
     END IF;
     INSERT INTO "reserve_fund_entries" ("load_id", "kind", "money_request_id", "amount_cents")
       VALUES (NULL, 'payout', NEW."id", -NEW."amount_cents"::bigint);
-    SELECT "role" INTO v_role FROM "users" WHERE "id" = NEW."user_id";
     IF v_role = 'driver' THEN
       INSERT INTO "driver_wallet_entries" ("driver_id", "kind", "amount_cents", "money_request_id")
         VALUES (NEW."user_id", 'reserve_credit', NEW."amount_cents", NEW."id");
@@ -610,6 +669,7 @@ SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   v_request "money_requests"%ROWTYPE;
   v_payment "pix_payments"%ROWTYPE;
+  v_reversed bigint;
 BEGIN
   IF NEW."origin" <> 'support' THEN
     RETURN NEW;
@@ -642,6 +702,15 @@ BEGIN
         AND c."load_id" = v_request."load_id"
         AND p."disposition" = 'applied';
     IF NOT FOUND OR v_payment."charge_id" <> NEW."charge_id" THEN
+      RAISE EXCEPTION 'Change rejected by %', TG_NAME
+        USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+    END IF;
+    SELECT coalesce(sum("amount_cents"), 0) INTO v_reversed
+      FROM "pix_charge_reversals"
+      WHERE "charge_id" = NEW."charge_id"
+        AND ("payment_end_to_end_id" IS NULL
+          OR "payment_end_to_end_id" = NEW."payment_end_to_end_id");
+    IF NEW."amount_cents" > v_payment."amount_cents" - v_reversed THEN
       RAISE EXCEPTION 'Change rejected by %', TG_NAME
         USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
     END IF;

@@ -55,7 +55,7 @@ export class FakePixProvider extends PixProvider {
   private readonly charges = new Map<string, FakePixCharge>();
   private readonly refunds = new Map<string, FakeRefund>();
   private nextFailure: "unavailable" | "rejected" | undefined;
-  private nextRefundFailure: "unavailable" | "rejected" | undefined;
+  private nextRefundFailure: "unavailable" | "rejected" | "timeout" | undefined;
   /** It signs and verifies itself, so the secret never leaves the process. */
   private readonly webhookSecret = randomBytes(32);
   private readonly database: Database | undefined;
@@ -195,6 +195,7 @@ export class FakePixProvider extends PixProvider {
     this.nextRefundFailure = undefined;
     if (failure === "unavailable") throw new PixProviderUnavailableError();
     if (failure === "rejected") throw new PixProviderRejectedError();
+    if (failure === "timeout") throw new Error("Pix provider request timed out");
 
     const existing = this.refunds.get(refundId);
     if (existing) {
@@ -290,8 +291,8 @@ export class FakePixProvider extends PixProvider {
     this.nextFailure = failure;
   }
 
-  /** Tests only: makes the next `refundPayment` fail. */
-  failNextRefund(failure: "unavailable" | "rejected"): void {
+  /** Tests only: makes the next `refundPayment` fail with a provider error or a timeout. */
+  failNextRefund(failure: "unavailable" | "rejected" | "timeout"): void {
     this.nextRefundFailure = failure;
   }
 

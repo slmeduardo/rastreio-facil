@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/database.service.js";
 import {
   admins,
+  bannedCpfs,
   driverWalletEntries,
   fraudFlags,
   loadOutcomeCorrections,
@@ -227,6 +228,69 @@ const driverAvailable = async (tx: Database, driverId: string) => {
     .limit(1);
   return row?.cents ?? 0;
 };
+
+const shipperBalance = async (tx: Database, shipperId: string) => {
+  const [row] = await tx
+    .select({ cents: shipperCreditBalances.balanceCents })
+    .from(shipperCreditBalances)
+    .where(eq(shipperCreditBalances.shipperId, shipperId));
+  return row?.cents ?? 0;
+};
+
+async function banUser(tx: Database, userId: string) {
+  await tx
+    .update(users)
+    .set({ bannedAt: sql`now()`, banReason: "fraude confirmada" })
+    .where(eq(users.id, userId));
+}
+
+async function deleteUser(tx: Database, userId: string) {
+  await tx.execute(sql`
+    update users
+    set name = null,
+        email = 'deleted-' || ${userId}::text || '@invalid',
+        password_hash = '!',
+        email_verified_at = null,
+        password_changed_at = null,
+        deleted_at = now()
+    where id = ${userId}
+  `);
+}
+
+async function banCpfOf(tx: Database, userId: string) {
+  await tx.insert(bannedCpfs).values({
+    cpfHash: randomUUID().replaceAll("-", "").repeat(2),
+    sourceUserId: userId,
+  });
+}
+
+async function spendShipperCredit(tx: Database, shipperId: string, cents: number) {
+  const [usedLoad] = await tx
+    .insert(loads)
+    .values({
+      shipperId,
+      createRequestId: randomUUID(),
+      status: "awaiting_payment",
+      creditAppliedCents: cents,
+      priceCents: RULES.LOAD_PRICE_CENTS,
+      driverRewardCents: RULES.DRIVER_REWARD_CENTS,
+      platformShareCents: RULES.PLATFORM_SHARE_CENTS,
+      pickupAddress: "Rua A, 1",
+      pickupLat: -23.55,
+      pickupLng: -46.63,
+      dropoffAddress: "Rua B, 2",
+      dropoffLat: -22.9,
+      dropoffLng: -43.2,
+    })
+    .returning({ id: loads.id });
+  if (!usedLoad) throw new Error("insert returned no row");
+  await insertCreditEntry(tx, {
+    shipperId,
+    loadId: usedLoad.id,
+    kind: "applied_to_load",
+    amountCents: -cents,
+  });
+}
 
 describe("money requests approvals (AC-28.1, database)", () => {
   it("AC-28.1 with two superadmins, the author cannot approve or reject; another executes; the author cancels", async () => {
@@ -1416,6 +1480,455 @@ describe("outcome corrections (AC-28.6, database)", () => {
           reason: "alvo duplicado",
           requestedBy: admin.id,
         }),
+      );
+    });
+  });
+});
+
+describe("money request security fixes (part 28 follow-up)", () => {
+  it("credit_refund keeps the request amount fixed at execution and refuses a changed amount", async () => {
+    await inRollback(async (tx) => {
+      const [first, second] = [await newAdmin(tx), await newAdmin(tx)];
+      const shipper = await newUser(tx, "shipper");
+      const loadId = await insertLoad(tx, { shipperId: shipper.id, status: "closed" });
+      const charge = await chargeOf(tx, loadId);
+      await insertPayment(tx, charge.id, "applied", RULES.LOAD_PRICE_CENTS);
+      await insertCreditEntry(tx, {
+        shipperId: shipper.id,
+        loadId,
+        kind: "cancelled",
+        amountCents: RULES.LOAD_PRICE_CENTS,
+      });
+      await spendShipperCredit(tx, shipper.id, 500);
+      expect(await shipperBalance(tx, shipper.id)).toBe(1_000);
+
+      const request = await createRequest(tx, first.id, {
+        kind: "credit_refund",
+        loadId,
+        reason: "montante fixo no pedido",
+      });
+      expect(request.amountCents).toBe(1_000);
+
+      // A credit that arrived after the request raises the cap, but the stored amount stays 1000.
+      const otherLoad = await insertLoad(tx, { shipperId: shipper.id, status: "closed" });
+      await insertCreditEntry(tx, {
+        shipperId: shipper.id,
+        loadId: otherLoad,
+        kind: "cancelled",
+        amountCents: RULES.LOAD_PRICE_CENTS,
+      });
+      expect(await shipperBalance(tx, shipper.id)).toBe(2_500);
+
+      await expectDbError(
+        tx,
+        "money_request_immutable",
+        (sp) => transition(sp, request.id, "executed", second.id, { amountCents: 1_500 }),
+        { prefix: "money_request_immutable:" },
+      );
+      const executed = await execute(tx, request.id, second.id);
+      expect(executed.amountCents).toBe(1_000);
+      const [refunded] = await tx
+        .select()
+        .from(shipperCreditEntries)
+        .where(
+          and(eq(shipperCreditEntries.loadId, loadId), eq(shipperCreditEntries.kind, "refunded")),
+        );
+      expect(refunded?.amountCents).toBe(-1_000);
+      expect(await shipperBalance(tx, shipper.id)).toBe(1_500);
+    });
+  });
+
+  it("credit_refund refuses execution when the stored amount exceeds the current shipper balance", async () => {
+    await inRollback(async (tx) => {
+      const [first, second] = [await newAdmin(tx), await newAdmin(tx)];
+      const shipper = await newUser(tx, "shipper");
+      const loadId = await insertLoad(tx, { shipperId: shipper.id, status: "closed" });
+      const charge = await chargeOf(tx, loadId);
+      await insertPayment(tx, charge.id, "applied", RULES.LOAD_PRICE_CENTS);
+      await insertCreditEntry(tx, {
+        shipperId: shipper.id,
+        loadId,
+        kind: "cancelled",
+        amountCents: RULES.LOAD_PRICE_CENTS,
+      });
+      const request = await createRequest(tx, first.id, {
+        kind: "credit_refund",
+        loadId,
+        reason: "saldo caiu depois",
+      });
+      expect(request.amountCents).toBe(RULES.LOAD_PRICE_CENTS);
+
+      await spendShipperCredit(tx, shipper.id, 300);
+      await expectDbError(
+        tx,
+        "money_request_invalid_target",
+        (sp) => execute(sp, request.id, second.id),
+        {
+          prefix: "money_request_invalid_target:",
+        },
+      );
+      const [pending] = await tx
+        .select({ status: moneyRequests.status, amountCents: moneyRequests.amountCents })
+        .from(moneyRequests)
+        .where(eq(moneyRequests.id, request.id));
+      expect(pending).toEqual({ status: "pending", amountCents: RULES.LOAD_PRICE_CENTS });
+    });
+  });
+
+  it("credit_refund is capped by the applied Pix payment and its already reversed amount", async () => {
+    await inRollback(async (tx) => {
+      const [first, second] = [await newAdmin(tx), await newAdmin(tx)];
+      const shipper = await newUser(tx, "shipper");
+      const loadId = await insertLoad(tx, { shipperId: shipper.id, status: "closed" });
+      const charge = await chargeOf(tx, loadId);
+      await insertPayment(tx, charge.id, "applied", 700);
+      await insertCreditEntry(tx, {
+        shipperId: shipper.id,
+        loadId,
+        kind: "cancelled",
+        amountCents: RULES.LOAD_PRICE_CENTS,
+      });
+      const request = await createRequest(tx, first.id, {
+        kind: "credit_refund",
+        loadId,
+        reason: "limitado ao Pix pago",
+      });
+      expect(request.amountCents).toBe(700);
+
+      // Another reversal on the applied payment shrinks the stored refund cap at execution.
+      await tx.insert(pixChargeReversals).values({
+        chargeId: charge.id,
+        endToEndId: randomEndToEndId(),
+        amountCents: 200,
+        reason: "refund",
+        origin: "webhook",
+      });
+      await expectDbError(
+        tx,
+        "money_request_invalid_target",
+        (sp) => execute(sp, request.id, second.id),
+        {
+          prefix: "money_request_invalid_target:",
+        },
+      );
+    });
+  });
+
+  it("credit_refund support reversal cannot exceed the applied payment minus what was already reversed", async () => {
+    await inRollback(async (tx) => {
+      const [first, second] = [await newAdmin(tx), await newAdmin(tx)];
+      const shipper = await newUser(tx, "shipper");
+      const loadId = await insertLoad(tx, { shipperId: shipper.id, status: "closed" });
+      const charge = await chargeOf(tx, loadId);
+      const appliedPaymentId = await insertPayment(tx, charge.id, "applied", 1_500);
+      await insertCreditEntry(tx, {
+        shipperId: shipper.id,
+        loadId,
+        kind: "cancelled",
+        amountCents: 1_500,
+      });
+      const request = await createRequest(tx, first.id, {
+        kind: "credit_refund",
+        loadId,
+        reason: "limite da reversão",
+      });
+      await execute(tx, request.id, second.id);
+      await tx.insert(pixChargeReversals).values({
+        chargeId: charge.id,
+        endToEndId: randomEndToEndId(),
+        amountCents: 1_000,
+        reason: "refund",
+        origin: "webhook",
+      });
+      await expectDbError(tx, "pix_charge_reversals_guard", (sp) =>
+        sp.insert(pixChargeReversals).values({
+          chargeId: charge.id,
+          endToEndId: randomEndToEndId(),
+          amountCents: 1_500,
+          reason: "refund",
+          origin: "support",
+          paymentEndToEndId: appliedPaymentId,
+          moneyRequestId: request.id,
+        }),
+      );
+    });
+  });
+
+  it("outcome_correction is refused when the load Pix was returned by MED or refunds beyond the extra", async () => {
+    await inRollback(async (tx) => {
+      const [first, second] = [await newAdmin(tx), await newAdmin(tx)];
+      const shipper = await newUser(tx, "shipper");
+
+      const medDriver = await newUser(tx, "driver");
+      const medLoad = await unprovenLoad(tx, shipper.id, medDriver.id);
+      const medCharge = await chargeOf(tx, medLoad);
+      await tx.insert(pixChargeReversals).values({
+        chargeId: medCharge.id,
+        endToEndId: randomEndToEndId(),
+        amountCents: RULES.LOAD_PRICE_CENTS,
+        reason: "med",
+        origin: "webhook",
+      });
+      await expectDbError(
+        tx,
+        "money_request_invalid_target",
+        (sp) =>
+          sp.insert(moneyRequests).values({
+            amountCents: 0,
+            kind: "outcome_correction",
+            loadId: medLoad,
+            reason: "Pix voltou por MED",
+            requestedBy: first.id,
+          }),
+        { prefix: "money_request_invalid_target:" },
+      );
+
+      const refundDriver = await newUser(tx, "driver");
+      const refundLoad = await unprovenLoad(tx, shipper.id, refundDriver.id);
+      const refundCharge = await chargeOf(tx, refundLoad);
+      await insertPayment(tx, refundCharge.id, "duplicate", 700);
+      const request = await createRequest(tx, first.id, {
+        kind: "outcome_correction",
+        loadId: refundLoad,
+        reason: "Pix devolvido depois do pedido",
+      });
+      await tx.insert(pixChargeReversals).values({
+        chargeId: refundCharge.id,
+        endToEndId: randomEndToEndId(),
+        amountCents: 900,
+        reason: "refund",
+        origin: "webhook",
+      });
+      await expectDbError(
+        tx,
+        "money_request_invalid_target",
+        (sp) => execute(sp, request.id, second.id),
+        { prefix: "money_request_invalid_target:" },
+      );
+    });
+  });
+
+  it("outcome_correction still allows refunds within the unapplied extra", async () => {
+    await inRollback(async (tx) => {
+      const admin = await newAdmin(tx);
+      const shipper = await newUser(tx, "shipper");
+      const driver = await newUser(tx, "driver");
+      const loadId = await unprovenLoad(tx, shipper.id, driver.id);
+      const charge = await chargeOf(tx, loadId);
+      await insertPayment(tx, charge.id, "duplicate", 1_000);
+      await tx.insert(pixChargeReversals).values({
+        chargeId: charge.id,
+        endToEndId: randomEndToEndId(),
+        amountCents: 1_000,
+        reason: "refund",
+        origin: "webhook",
+      });
+      const request = await createRequest(tx, admin.id, {
+        kind: "outcome_correction",
+        loadId,
+        reason: "extra devolvido, carga não",
+      });
+      expect(request.amountCents).toBe(RULES.DRIVER_REWARD_CENTS);
+    });
+  });
+
+  it("pix_refund is refused when a MED reversal makes the charge ambiguous (applied and unapplied payments)", async () => {
+    await inRollback(async (tx) => {
+      const admin = await newAdmin(tx);
+      const shipper = await newUser(tx, "shipper");
+      const loadId = await insertLoad(tx, { shipperId: shipper.id, status: "paid" });
+      const charge = await chargeOf(tx, loadId);
+      await insertPayment(tx, charge.id, "applied", RULES.LOAD_PRICE_CENTS);
+      const duplicateId = await insertPayment(tx, charge.id, "duplicate", RULES.LOAD_PRICE_CENTS);
+      await tx.insert(pixChargeReversals).values({
+        chargeId: charge.id,
+        endToEndId: randomEndToEndId(),
+        amountCents: 500,
+        reason: "med",
+        origin: "webhook",
+      });
+      await expectDbError(
+        tx,
+        "money_request_invalid_target",
+        (sp) =>
+          sp.insert(moneyRequests).values({
+            amountCents: 0,
+            kind: "pix_refund",
+            paymentEndToEndId: duplicateId,
+            reason: "MED ambíguo",
+            requestedBy: admin.id,
+          }),
+        { prefix: "money_request_invalid_target:" },
+      );
+    });
+  });
+
+  it("reserve_payout takes the driver wallet lock and the reserve fund lock", async () => {
+    await inRollback(async (tx) => {
+      const admin = await newAdmin(tx);
+      const shipper = await newUser(tx, "shipper");
+      const driver = await newUser(tx, "driver");
+      await seedReserveFund(tx, 5_000, shipper.id);
+      await createRequest(tx, admin.id, {
+        kind: "reserve_payout",
+        userId: driver.id,
+        amountCents: 500,
+        reason: "locks do saque",
+      });
+      const rows = await tx.execute<{ driverWallet: number; reserveFund: number }>(sql`
+        select
+          count(*) filter (
+            where ((l.classid::text::bigint << 32) | l.objid::text::bigint)
+              = hashtextextended('driver_wallet:' || ${driver.id}::text, 0)
+          )::int as "driverWallet",
+          count(*) filter (
+            where ((l.classid::text::bigint << 32) | l.objid::text::bigint)
+              = hashtextextended('reserve_fund', 0)
+          )::int as "reserveFund"
+        from pg_locks l
+        where l.pid = pg_backend_pid()
+          and l.locktype = 'advisory'
+          and l.objsubid = 1
+          and l.granted
+      `);
+      expect(rows[0]).toEqual({ driverWallet: 1, reserveFund: 1 });
+    });
+  });
+
+  it("reserve_payout and outcome_correction refuse deleted, banned and banned-CPF targets", async () => {
+    await inRollback(async (tx) => {
+      const admin = await newAdmin(tx);
+      const shipper = await newUser(tx, "shipper");
+      await seedReserveFund(tx, 5_000, shipper.id);
+
+      const bannedDriver = await newUser(tx, "driver");
+      await banUser(tx, bannedDriver.id);
+      const deletedDriver = await newUser(tx, "driver");
+      await deleteUser(tx, deletedDriver.id);
+      const bannedCpfDriver = await newUser(tx, "driver");
+      await banCpfOf(tx, bannedCpfDriver.id);
+      for (const userId of [bannedDriver.id, deletedDriver.id, bannedCpfDriver.id]) {
+        await expectDbError(
+          tx,
+          "money_request_invalid_target",
+          (sp) =>
+            sp.insert(moneyRequests).values({
+              kind: "reserve_payout",
+              userId,
+              amountCents: 500,
+              reason: "usuário bloqueado",
+              requestedBy: admin.id,
+            }),
+          { prefix: "money_request_invalid_target:" },
+        );
+      }
+
+      const bannedCorrectionDriver = await newUser(tx, "driver");
+      const bannedCorrectionLoad = await unprovenLoad(tx, shipper.id, bannedCorrectionDriver.id);
+      await banUser(tx, bannedCorrectionDriver.id);
+      const deletedCorrectionDriver = await newUser(tx, "driver");
+      const deletedCorrectionLoad = await unprovenLoad(tx, shipper.id, deletedCorrectionDriver.id);
+      await deleteUser(tx, deletedCorrectionDriver.id);
+      const bannedCpfCorrectionDriver = await newUser(tx, "driver");
+      const bannedCpfCorrectionLoad = await unprovenLoad(
+        tx,
+        shipper.id,
+        bannedCpfCorrectionDriver.id,
+      );
+      await banCpfOf(tx, bannedCpfCorrectionDriver.id);
+      for (const loadId of [bannedCorrectionLoad, deletedCorrectionLoad, bannedCpfCorrectionLoad]) {
+        await expectDbError(
+          tx,
+          "money_request_invalid_target",
+          (sp) =>
+            sp.insert(moneyRequests).values({
+              amountCents: 0,
+              kind: "outcome_correction",
+              loadId,
+              reason: "motorista bloqueado",
+              requestedBy: admin.id,
+            }),
+          { prefix: "money_request_invalid_target:" },
+        );
+      }
+    });
+  });
+
+  it("reward_hold_decision refuses a review whose latest hold is older than 168 hours", async () => {
+    await inRollback(async (tx) => {
+      const [first, second] = [await newAdmin(tx), await newAdmin(tx)];
+      const shipper = await newUser(tx, "shipper");
+
+      const expiredDriver = await newUser(tx, "driver");
+      const expiredLoad = await insertLoad(tx, {
+        shipperId: shipper.id,
+        driverId: expiredDriver.id,
+        status: "closed",
+      });
+      await holdReward(tx, expiredLoad, expiredDriver.id);
+      await passTime(
+        tx,
+        sql`update reward_holds set created_at = now() - interval '8 days' where load_id = ${expiredLoad}`,
+      );
+      await expectDbError(
+        tx,
+        "money_request_invalid_target",
+        (sp) =>
+          sp.insert(moneyRequests).values({
+            amountCents: 0,
+            kind: "reward_hold_decision",
+            loadId: expiredLoad,
+            decision: "release",
+            reason: "análise vencida",
+            requestedBy: first.id,
+          }),
+        { prefix: "money_request_invalid_target:" },
+      );
+
+      const freshHoldDriver = await newUser(tx, "driver");
+      const freshHoldLoad = await insertLoad(tx, {
+        shipperId: shipper.id,
+        driverId: freshHoldDriver.id,
+        status: "closed",
+      });
+      await holdReward(tx, freshHoldLoad, freshHoldDriver.id);
+      await passTime(
+        tx,
+        sql`update reward_holds set created_at = now() - interval '8 days' where load_id = ${freshHoldLoad}`,
+      );
+      await tx
+        .insert(rewardHolds)
+        .values({ loadId: freshHoldLoad, driverId: freshHoldDriver.id, reason: "pix_returned" });
+      const active = await createRequest(tx, first.id, {
+        kind: "reward_hold_decision",
+        loadId: freshHoldLoad,
+        decision: "release",
+        reason: "há análise nova",
+      });
+      expect(active.status).toBe("pending");
+
+      const lateDriver = await newUser(tx, "driver");
+      const lateLoad = await insertLoad(tx, {
+        shipperId: shipper.id,
+        driverId: lateDriver.id,
+        status: "closed",
+      });
+      await holdReward(tx, lateLoad, lateDriver.id);
+      const lateRequest = await createRequest(tx, first.id, {
+        kind: "reward_hold_decision",
+        loadId: lateLoad,
+        decision: "release",
+        reason: "venceu antes de executar",
+      });
+      await passTime(
+        tx,
+        sql`update reward_holds set created_at = now() - interval '8 days' where load_id = ${lateLoad}`,
+      );
+      await expectDbError(
+        tx,
+        "money_request_invalid_target",
+        (sp) => execute(sp, lateRequest.id, second.id),
+        { prefix: "money_request_invalid_target:" },
       );
     });
   });

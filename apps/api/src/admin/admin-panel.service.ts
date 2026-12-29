@@ -1033,6 +1033,9 @@ export class AdminPanelService {
       db
         .select({
           open: sql<boolean>`exists (select 1 from reward_holds h where h.load_id = ${loadId})
+            and coalesce((
+              select max(h.created_at) from reward_holds h where h.load_id = ${loadId}
+            ) + interval '168 hours', now()) > now()
             and not exists (select 1 from reward_hold_decisions d where d.load_id = ${loadId})
             and exists (
               select 1 from driver_wallet_entries e
@@ -1050,6 +1053,7 @@ export class AdminPanelService {
 
     let refundablePayments: AdminLoadDetailResponse["moneyActions"]["refundablePayments"] = [];
     let refundableCreditCents = 0;
+    let pixReturned = false;
     if (charge) {
       const [paymentRows, reversalRows, creditRows, balanceRow] = await Promise.all([
         db
@@ -1094,12 +1098,18 @@ export class AdminPanelService {
       ]);
 
       const hasApplied = paymentRows.some((payment) => payment.disposition === "applied");
+      const hasExtra = paymentRows.some((payment) => payment.disposition !== "applied");
+      const hasMed = reversalRows.some((reversal) => reversal.reason === "med");
       const extraCents = paymentRows
         .filter((payment) => payment.disposition !== "applied")
         .reduce((sum, payment) => sum + payment.amountCents, 0);
       const resolvedCents = reversalRows
         .filter((reversal) => !hasApplied || reversal.reason !== "med")
         .reduce((sum, reversal) => sum + reversal.amountCents, 0);
+      const refundedCents = reversalRows
+        .filter((reversal) => reversal.reason !== "med")
+        .reduce((sum, reversal) => sum + reversal.amountCents, 0);
+      pixReturned = hasMed || refundedCents > extraCents;
       let remainingExtraCents = Math.max(0, extraCents - resolvedCents);
       const refundedPayments = new Set(
         reversalRows
@@ -1109,16 +1119,19 @@ export class AdminPanelService {
           .map((reversal) => reversal.paymentEndToEndId),
       );
       refundablePayments = [];
-      for (const payment of paymentRows) {
-        if (payment.disposition === "applied" || refundedPayments.has(payment.endToEndId)) {
-          continue;
+      const medAmbiguous = hasMed && hasExtra && hasApplied;
+      if (!medAmbiguous) {
+        for (const payment of paymentRows) {
+          if (payment.disposition === "applied" || refundedPayments.has(payment.endToEndId)) {
+            continue;
+          }
+          if (payment.amountCents > remainingExtraCents) continue;
+          refundablePayments.push({
+            endToEndId: payment.endToEndId,
+            amountCents: payment.amountCents,
+          });
+          remainingExtraCents -= payment.amountCents;
         }
-        if (payment.amountCents > remainingExtraCents) continue;
-        refundablePayments.push({
-          endToEndId: payment.endToEndId,
-          amountCents: payment.amountCents,
-        });
-        remainingExtraCents -= payment.amountCents;
       }
 
       const applied = paymentRows.find((payment) => payment.disposition === "applied");
@@ -1139,7 +1152,8 @@ export class AdminPanelService {
               reversal.paymentEndToEndId === applied.endToEndId,
           )
           .reduce((sum, reversal) => sum + reversal.amountCents, 0);
-        if (reversed < applied.amountCents) refundableCreditCents = Math.min(credit, balance);
+        const refundable = Math.min(credit, balance, applied.amountCents - reversed);
+        if (refundable > 0) refundableCreditCents = refundable;
       }
     }
 
@@ -1150,7 +1164,8 @@ export class AdminPanelService {
       load.driverId !== null &&
       load.closedAt !== null &&
       load.closedAt.getTime() >= load.now - maxAgeMs &&
-      !alreadyCorrected;
+      !alreadyCorrected &&
+      !pixReturned;
 
     return {
       rewardHoldOpen,

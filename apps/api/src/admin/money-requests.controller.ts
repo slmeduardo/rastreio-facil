@@ -45,8 +45,9 @@ const reasonRequiredPipe = new ZodValidationPipe(reasonRequiredSchema);
 
 /**
  * Money requests of the support panel (part 28; ADR 0043), all superadmin only, behind the admin
- * IP and session guards. Every route requires the target to be checked by the database; the
- * provider failure answers `502 provider_unavailable` with the request marked `failed`.
+ * IP and session guards. Every route requires the target to be checked by the database; a
+ * provider refusal answers `502 provider_unavailable` with the request marked `failed`, while an
+ * unavailable provider leaves the request pending for an idempotent retry.
  */
 @Controller("admin/money-requests")
 @AdminRoute()

@@ -17,7 +17,10 @@ export interface NotificationExtra {
    * absent when the load has no reward entry yet (not completed).
    */
   rewardAvailableAt?: Date | string | null | undefined;
-  /** Support's message for `reward_forfeited` (Part 28); never logged. */
+  /**
+   * Support's message for `reward_forfeited` (Part 28); never logged by the API, except the dev
+   * console mailer (MAIL_TRANSPORT=console, local dev only), which prints the whole e-mail by design.
+   */
   driverMessage?: string | null | undefined;
 }
 

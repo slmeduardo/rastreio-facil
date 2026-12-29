@@ -27,6 +27,7 @@ import {
   pixCharges,
   pixPayments,
 } from "../db/schema.js";
+import { PixProviderRejectedError } from "../payments/pix-errors.js";
 import { PixProvider } from "../payments/pix-provider.js";
 import { AdminActionsService } from "./admin-actions.service.js";
 import { maskAdminEmail } from "./admin-masking.js";
@@ -41,8 +42,11 @@ function notFound(): NotFoundException {
   return new NotFoundException(body);
 }
 
-/** The provider refused or did not answer the refund; rolled back and marked `failed`. */
-class ProviderRefusedError extends Error {}
+/** The provider definitively refused the refund: rolled back and marked `failed`. */
+class ProviderRefusedFailure extends Error {}
+
+/** The provider did not answer or failed: rolled back, request stays pending for a retry. */
+class ProviderUnavailableFailure extends Error {}
 
 /**
  * Money requests of the support panel (part 28; ADR 0043). Only superadmins use it. The database
@@ -257,8 +261,9 @@ export class MoneyRequestsService implements OnApplicationBootstrap, BeforeAppli
               updated.amountCents,
               updated.id,
             );
-          } catch {
-            throw new ProviderRefusedError();
+          } catch (error: unknown) {
+            if (error instanceof PixProviderRejectedError) throw new ProviderRefusedFailure();
+            throw new ProviderUnavailableFailure();
           }
           await tx.insert(pixChargeReversals).values({
             chargeId: target.chargeId,
@@ -285,8 +290,12 @@ export class MoneyRequestsService implements OnApplicationBootstrap, BeforeAppli
       });
       return this.getById(id);
     } catch (error: unknown) {
-      if (error instanceof ProviderRefusedError) {
+      if (error instanceof ProviderRefusedFailure) {
         await this.markProviderFailed(adminId, ip, requestId, requestedReason);
+        const body: ApiError = { code: "provider_unavailable" };
+        throw new BadGatewayException(body);
+      }
+      if (error instanceof ProviderUnavailableFailure) {
         const body: ApiError = { code: "provider_unavailable" };
         throw new BadGatewayException(body);
       }

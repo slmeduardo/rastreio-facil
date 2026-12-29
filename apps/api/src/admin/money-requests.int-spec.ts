@@ -845,7 +845,7 @@ describe("pix refunds (AC-28.3)", () => {
     await expectReconciled();
   });
 
-  it("AC-28.3 marks the request failed and answers 502 when the provider fails, writing nothing", async () => {
+  it("AC-28.3 marks the request failed and answers 502 when the provider rejects, writing nothing", async () => {
     const { charge, paymentId } = await duplicatePaymentFixture();
     const request = await createRequest(first.token, {
       kind: "pix_refund",
@@ -854,7 +854,7 @@ describe("pix refunds (AC-28.3)", () => {
     });
     const provider = getFakePixProvider(testApp.app);
     const spy = vi.spyOn(provider, "refundPayment");
-    provider.failNextRefund("unavailable");
+    provider.failNextRefund("rejected");
 
     const res = await approve(second.token, request.id, { reason: "devolver duplicata" });
     expectApiError(res, 502, "provider_unavailable");
@@ -894,6 +894,74 @@ describe("pix refunds (AC-28.3)", () => {
     expectApiError(await execute(first.token, request.id), 409, "money_request_not_pending");
     await expectReconciled();
   });
+
+  it.each(["unavailable", "timeout"] as const)(
+    "AC-28.3 keeps the request pending and answers 502 when the provider is %s, then retries with the same refundId and amount",
+    async (failure) => {
+      const { charge, paymentId } = await duplicatePaymentFixture();
+      const request = await createRequest(first.token, {
+        kind: "pix_refund",
+        paymentEndToEndId: paymentId,
+        reason: "Pix em duplicidade",
+      });
+      const provider = getFakePixProvider(testApp.app);
+      const spy = vi.spyOn(provider, "refundPayment");
+      provider.failNextRefund(failure);
+
+      const firstAttempt = await approve(second.token, request.id, {
+        reason: "devolver duplicata",
+      });
+      expectApiError(firstAttempt, 502, "provider_unavailable");
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(paymentId, RULES.LOAD_PRICE_CENTS, request.id);
+
+      const [pending] = await testApp.db
+        .select()
+        .from(moneyRequests)
+        .where(eq(moneyRequests.id, request.id));
+      expect(pending).toMatchObject({
+        status: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        failureCode: null,
+      });
+      expect(
+        await testApp.db
+          .select()
+          .from(pixChargeReversals)
+          .where(eq(pixChargeReversals.chargeId, charge.id)),
+      ).toEqual([]);
+      expect((await actionsFor(request.id)).map((row) => row.action)).toEqual([
+        "money_request_create",
+      ]);
+
+      const retry = await approve(second.token, request.id, { reason: "devolver duplicata" });
+      expect(retry.statusCode).toBe(200);
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(spy).toHaveBeenNthCalledWith(1, paymentId, RULES.LOAD_PRICE_CENTS, request.id);
+      expect(spy).toHaveBeenNthCalledWith(2, paymentId, RULES.LOAD_PRICE_CENTS, request.id);
+
+      const [executed] = await testApp.db
+        .select()
+        .from(moneyRequests)
+        .where(eq(moneyRequests.id, request.id));
+      expect(executed).toMatchObject({ status: "executed", failureCode: null });
+      expect(
+        await testApp.db
+          .select()
+          .from(pixChargeReversals)
+          .where(eq(pixChargeReversals.moneyRequestId, request.id)),
+      ).toMatchObject([
+        {
+          chargeId: charge.id,
+          amountCents: RULES.LOAD_PRICE_CENTS,
+          origin: "support",
+          paymentEndToEndId: paymentId,
+        },
+      ]);
+      await expectReconciled();
+    },
+  );
 });
 
 describe("credit refunds (AC-28.4)", () => {
@@ -1284,5 +1352,140 @@ describe("outcome corrections (AC-28.6)", () => {
       409,
       "money_request_invalid_target",
     );
+  });
+});
+
+describe("money actions panel guards (part 28 security follow-up)", () => {
+  it("caps refundableCreditCents by the applied payment minus what was already reversed", async () => {
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "closed",
+    });
+    const charge = await chargeOf(loadId);
+    await insertPayment(charge.id, "applied", 700);
+    await insertCreditEntry(testApp.db, {
+      shipperId: shipper.user.id,
+      loadId,
+      kind: "cancelled",
+      amountCents: RULES.LOAD_PRICE_CENTS,
+    });
+
+    const firstDetail = await adminCall(second.token, "GET", `/admin/loads/${loadId}`);
+    expect(firstDetail.statusCode).toBe(200);
+    const firstBody = adminLoadDetailResponseSchema.parse(JSON.parse(firstDetail.body));
+    expect(firstBody.moneyActions.refundableCreditCents).toBe(700);
+
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: charge.id,
+      endToEndId: randomEndToEndId(),
+      amountCents: 200,
+      reason: "refund",
+      origin: "webhook",
+    });
+    const secondDetail = await adminCall(second.token, "GET", `/admin/loads/${loadId}`);
+    const secondBody = adminLoadDetailResponseSchema.parse(JSON.parse(secondDetail.body));
+    expect(secondBody.moneyActions.refundableCreditCents).toBe(500);
+
+    const request = await createRequest(first.token, {
+      kind: "credit_refund",
+      loadId,
+      reason: "crédito limitado ao Pix aplicado",
+    });
+    expect(request.amountCents).toBe(500);
+  });
+
+  it("hides refundablePayments and refuses pix_refund on an ambiguous MED charge", async () => {
+    const shipper = await newUser("shipper");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      status: "paid",
+    });
+    const charge = await chargeOf(loadId);
+    await insertPayment(charge.id, "applied", RULES.LOAD_PRICE_CENTS);
+    const duplicateId = await insertPayment(charge.id, "duplicate", RULES.LOAD_PRICE_CENTS);
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: charge.id,
+      endToEndId: randomEndToEndId(),
+      amountCents: 500,
+      reason: "med",
+      origin: "webhook",
+    });
+
+    const detail = await adminCall(second.token, "GET", `/admin/loads/${loadId}`);
+    expect(detail.statusCode).toBe(200);
+    const body = adminLoadDetailResponseSchema.parse(JSON.parse(detail.body));
+    expect(body.pix?.medAmbiguous).toBe(true);
+    expect(body.moneyActions.refundablePayments).toEqual([]);
+
+    expectApiError(
+      await adminCall(first.token, "POST", "/admin/money-requests", {
+        kind: "pix_refund",
+        paymentEndToEndId: duplicateId,
+        reason: "MED ambíguo",
+      }),
+      409,
+      "money_request_invalid_target",
+    );
+  });
+
+  it("turns canCorrectOutcome false and refuses the correction when the load Pix was returned", async () => {
+    const medLoad = await unprovenLoad(10);
+    const medCharge = await chargeOf(medLoad.loadId);
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: medCharge.id,
+      endToEndId: randomEndToEndId(),
+      amountCents: RULES.LOAD_PRICE_CENTS,
+      reason: "med",
+      origin: "webhook",
+    });
+    const medDetail = await adminCall(second.token, "GET", `/admin/loads/${medLoad.loadId}`);
+    const medBody = adminLoadDetailResponseSchema.parse(JSON.parse(medDetail.body));
+    expect(medBody.pix?.returned).toBe(true);
+    expect(medBody.moneyActions.canCorrectOutcome).toBe(false);
+    expectApiError(
+      await adminCall(first.token, "POST", "/admin/money-requests", {
+        kind: "outcome_correction",
+        loadId: medLoad.loadId,
+        reason: "Pix voltou por MED",
+      }),
+      409,
+      "money_request_invalid_target",
+    );
+
+    const refundedLoad = await unprovenLoad(10);
+    const refundedCharge = await chargeOf(refundedLoad.loadId);
+    await insertPayment(refundedCharge.id, "duplicate", 700);
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: refundedCharge.id,
+      endToEndId: randomEndToEndId(),
+      amountCents: 900,
+      reason: "refund",
+      origin: "webhook",
+    });
+    const refundedDetail = await adminCall(
+      second.token,
+      "GET",
+      `/admin/loads/${refundedLoad.loadId}`,
+    );
+    const refundedBody = adminLoadDetailResponseSchema.parse(JSON.parse(refundedDetail.body));
+    expect(refundedBody.pix?.returned).toBe(true);
+    expect(refundedBody.moneyActions.canCorrectOutcome).toBe(false);
+
+    const extraOnly = await unprovenLoad(10);
+    const extraCharge = await chargeOf(extraOnly.loadId);
+    const extraDuplicateId = await insertPayment(extraCharge.id, "duplicate", 700);
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: extraCharge.id,
+      endToEndId: randomEndToEndId(),
+      amountCents: 700,
+      reason: "refund",
+      origin: "webhook",
+      paymentEndToEndId: extraDuplicateId,
+    });
+    const extraDetail = await adminCall(second.token, "GET", `/admin/loads/${extraOnly.loadId}`);
+    const extraBody = adminLoadDetailResponseSchema.parse(JSON.parse(extraDetail.body));
+    expect(extraBody.pix?.returned).toBe(false);
+    expect(extraBody.moneyActions.canCorrectOutcome).toBe(true);
   });
 });
