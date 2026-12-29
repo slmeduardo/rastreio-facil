@@ -15,7 +15,8 @@ CREATE INDEX "reward_holds_driver_idx" ON "reward_holds" USING btree ("driver_id
 ALTER TABLE "notification_outbox" ADD CONSTRAINT "notification_outbox_kind_valid" CHECK ("notification_outbox"."kind" in ('driver_linked', 'tracking_started', 'load_completed', 'reward_pending', 'load_unproven', 'load_cancelled', 'address_edited', 'driver_released', 'reward_available', 'reward_held'));
 --> statement-breakpoint
 -- Reward holds (part 27; AC-27.3 and AC-27.4): append-only, written by the database only. The
--- reason must match the state of the load and its driver, and the clock is the database's.
+-- reason must match the state of the load and its driver, the load must have no reward entry yet or
+-- its reward must still be in the safety period, and the clock is the database's.
 CREATE FUNCTION "guard_reward_hold"() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -37,6 +38,14 @@ BEGIN
           OR ("status" = 'closed' AND "outcome" = 'completed')
         )
     );
+  END IF;
+  -- A reward that is already available is not held (part 27): a late alert or MED records the
+  -- case for support without freezing money the driver can already withdraw.
+  IF valid AND EXISTS (
+    SELECT 1 FROM "driver_wallet_entries"
+    WHERE "load_id" = NEW."load_id" AND "kind" = 'reward' AND "available_at" <= now()
+  ) THEN
+    valid := false;
   END IF;
   IF NOT valid THEN
     RAISE EXCEPTION 'Change rejected by %', TG_NAME
@@ -170,7 +179,8 @@ BEGIN
 END;
 $$;
 --> statement-breakpoint
--- (a) The mocked_location alert holds the reward of that completed load, once.
+-- (a) The mocked_location alert holds the reward of that completed load, once, only while the
+-- load has no reward entry yet or its reward is not yet available.
 CREATE FUNCTION "hold_reward_mocked_location"() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -178,6 +188,10 @@ BEGIN
     SELECT "id", "driver_id", 'mocked_location' FROM "loads"
     WHERE "id" = NEW."load_id" AND "driver_id" IS NOT NULL
       AND "status" = 'closed' AND "outcome" = 'completed'
+      AND NOT EXISTS (
+        SELECT 1 FROM "driver_wallet_entries"
+        WHERE "load_id" = NEW."load_id" AND "kind" = 'reward' AND "available_at" <= now()
+      )
     ON CONFLICT ("load_id", "reason") DO NOTHING;
   RETURN NULL;
 END;
@@ -187,7 +201,8 @@ CREATE TRIGGER "fraud_flags_hold_reward" AFTER INSERT ON "fraud_flags" FOR EACH 
   WHEN (NEW."kind" = 'mocked_location')
   EXECUTE FUNCTION "hold_reward_mocked_location"();
 --> statement-breakpoint
--- (b) A MED on a linked, tracking or completed load holds its reward, once.
+-- (b) A MED on a linked, tracking or completed load holds its reward, once, only while the load
+-- has no reward entry yet or its reward is not yet available.
 CREATE FUNCTION "hold_reward_pix_returned"() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -199,6 +214,10 @@ BEGIN
       AND (
         "l"."status" IN ('linked', 'tracking')
         OR ("l"."status" = 'closed' AND "l"."outcome" = 'completed')
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM "driver_wallet_entries"
+        WHERE "load_id" = "l"."id" AND "kind" = 'reward' AND "available_at" <= now()
       )
     ON CONFLICT ("load_id", "reason") DO NOTHING;
   RETURN NULL;

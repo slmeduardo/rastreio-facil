@@ -12,8 +12,11 @@ export interface NotificationLoad {
 export interface NotificationExtra {
   /** Quoted in `reward_held`; absent only outside production/unit calls. */
   supportEmail?: string | undefined;
-  /** The outbox row timestamp that starts the review deadline (`reward_held`). */
-  createdAt?: Date | undefined;
+  /**
+   * Effective release date of the reward (`wallet_entry_available_at`) for `reward_held`; null or
+   * absent when the load has no reward entry yet (not completed).
+   */
+  rewardAvailableAt?: Date | string | null | undefined;
 }
 
 /** Same fallback as the account deletion email: production requires `SUPPORT_EMAIL`. */
@@ -178,14 +181,27 @@ export function notificationText(
         `Acesse o Rastreio Fácil: ${link}`,
       ].join("\n");
     case "reward_held": {
-      const createdAt = extra.createdAt ?? new Date();
-      const reviewEndsAt = new Date(createdAt.getTime() + RULES.REWARD_REVIEW_HOURS * 3_600_000);
-      const until = REVIEW_DATE.format(reviewEndsAt);
       const support = extra.supportEmail ?? SUPPORT_FALLBACK;
+      const supportLine = `Se discordar, responda este e-mail ou escreva para ${support}.`;
+      if (extra.rewardAvailableAt != null) {
+        const availableAt =
+          extra.rewardAvailableAt instanceof Date
+            ? extra.rewardAvailableAt
+            : new Date(extra.rewardAvailableAt);
+        const until = REVIEW_DATE.format(availableAt);
+        return [
+          `${label} está com o prêmio em análise até ${until}.`,
+          "O prêmio é liberado nessa data se não houver decisão.",
+          supportLine,
+          "",
+          `Acompanhe no Rastreio Fácil: ${link}`,
+        ].join("\n");
+      }
+      const reviewDays = RULES.REWARD_REVIEW_HOURS / 24;
       return [
-        `${label} está com o prêmio em análise até ${until}.`,
-        "O prêmio é liberado nessa data se não houver decisão.",
-        `Se discordar, responda este e-mail ou escreva para ${support}.`,
+        `${label} está com o prêmio em análise.`,
+        `Se a carga for concluída, o prêmio fica em análise e é liberado ${reviewDays} dias depois da conclusão se não houver decisão.`,
+        supportLine,
         "",
         `Acompanhe no Rastreio Fácil: ${link}`,
       ].join("\n");

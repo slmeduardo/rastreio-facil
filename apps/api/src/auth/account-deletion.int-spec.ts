@@ -302,11 +302,17 @@ async function fullAccount() {
   await db
     .insert(driverPayoutProfiles)
     .values({ driverId: userId, cpf, pixKeyType: "random", pixKey: randomUUID() });
-  // Test-only: as superuser with triggers off, ends the safety period of the rewards.
+  // A reward hold (part 27): kept pointing to the pseudonym after deletion, like the other records.
+  // Created while the reward is still in its safety period, then aged below with the time travel.
+  await db.insert(rewardHolds).values({ loadId, driverId: userId, reason: "pix_returned" });
+  // Test-only: as superuser with triggers off, ends the safety period of the rewards and the hold.
   await db.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
     await tx.execute(
       sql`update driver_wallet_entries set available_at = now() - interval '1 minute' where driver_id = ${userId}`,
+    );
+    await tx.execute(
+      sql`update reward_holds set created_at = now() - interval '8 days' where load_id = ${loadId}`,
     );
   });
   // Fraud records (part 09): a banned CPF hash and one flag of each user column, kept after deletion.
@@ -358,8 +364,6 @@ async function fullAccount() {
     .update(withdrawals)
     .set({ status: "paid", settledAt: sql`now()` })
     .where(eq(withdrawals.id, paidWithdrawal.id));
-  // A reward hold (part 27): kept pointing to the pseudonym after deletion, like the other records.
-  await db.insert(rewardHolds).values({ loadId, driverId: userId, reason: "pix_returned" });
   const cancelled = await insertLoad(db, { shipperId: userId, status: "closed" });
   await insertCreditEntry(db, {
     shipperId: userId,

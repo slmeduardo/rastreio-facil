@@ -10,6 +10,7 @@ import {
   users,
   withdrawals,
 } from "../db/schema.js";
+import { DriverWalletService } from "../payments/driver-wallet.service.js";
 import { FakePayoutProvider } from "../payments/fake-payout-provider.js";
 import { PayoutProvider } from "../payments/payout-provider.js";
 import {
@@ -269,7 +270,7 @@ describe("withdrawals (money integrity)", () => {
       status: "closed",
     });
     expect((await setKey(driver.token, { cpf: syntheticCpf() })).statusCode).toBe(200);
-    await passPeriods(driver.user.id);
+    // The alert arrives while the reward is still in its safety period, then time moves on.
     await testApp.db.insert(fraudFlags).values({
       kind: "mocked_location",
       dedupeKey: `mocked_location:${heldLoadId}`,
@@ -281,6 +282,7 @@ describe("withdrawals (money integrity)", () => {
       .from(rewardHolds)
       .where(eq(rewardHolds.loadId, heldLoadId));
     if (!hold) throw new Error("the flagged reward must be held");
+    await passPeriods(driver.user.id);
 
     const current = await wallet(driver.token);
     expect(current).toMatchObject({
@@ -307,6 +309,114 @@ describe("withdrawals (money integrity)", () => {
       "insufficient_balance",
     );
     expect((await wallet(driver.token)).availableCents).toBe(RULES.DRIVER_REWARD_CENTS);
+  });
+
+  it("shows heldUntil only while the hold ends after both now and the reward's own date", async () => {
+    const shipper = await createUserWithSession(testApp.app, { role: "shipper" });
+    const driver = await createUserWithSession(testApp.app, { role: "driver" });
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    await testApp.db.insert(fraudFlags).values({
+      kind: "mocked_location",
+      dedupeKey: `mocked_location:${loadId}`,
+      loadId,
+      userId: driver.user.id,
+    });
+    // The hold ends before the reward's own release date: the reward is not held past its own date.
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update reward_holds set created_at = now() - interval '2 days' where load_id = ${loadId}`,
+      );
+      await tx.execute(
+        sql`update driver_wallet_entries set available_at = now() + interval '10 days' where load_id = ${loadId}`,
+      );
+    });
+    const [expected] = await testApp.db
+      .select({
+        availableAt: sql<string>`wallet_entry_available_at(${driverWalletEntries.loadId}, ${driverWalletEntries.availableAt})`,
+      })
+      .from(driverWalletEntries)
+      .where(eq(driverWalletEntries.loadId, loadId));
+    if (!expected) throw new Error("reward entry missing");
+
+    const current = await wallet(driver.token);
+    const entry = current.history.find((item) => item.kind === "reward");
+    expect(entry).toMatchObject({
+      heldUntil: null,
+      availableAt: new Date(expected.availableAt).toISOString(),
+    });
+  });
+
+  it("maps a database overdraw refusal to 409 when a hold arrives after the balance check", async () => {
+    const driver = await readyDriver();
+    const ledger = testApp.app.get(DriverWalletService);
+    const originalAvailable = ledger.available.bind(ledger);
+    let injected = false;
+    const spy = vi.spyOn(ledger, "available").mockImplementation(async (executor, id) => {
+      const cents = await originalAvailable(executor, id);
+      if (!injected && id === driver.id) {
+        injected = true;
+        await testApp.db.transaction(async (tx) => {
+          await tx.execute(sql`set local session_replication_role = replica`);
+          await tx.insert(rewardHolds).values({
+            loadId: driver.loadId,
+            driverId: driver.id,
+            reason: "mocked_location",
+          });
+        });
+      }
+      return cents;
+    });
+    try {
+      expectApiError(
+        await withdraw(driver.token, withdrawal(RULES.DRIVER_REWARD_CENTS)),
+        409,
+        "insufficient_balance",
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(
+      await testApp.db.select().from(withdrawals).where(eq(withdrawals.driverId, driver.id)),
+    ).toEqual([]);
+  });
+
+  it("maps a database overdraw refusal to closing_amount_mismatch for account_closing", async () => {
+    const driver = await driverWithAvailableCents(300);
+    const ledger = testApp.app.get(DriverWalletService);
+    const originalAvailable = ledger.available.bind(ledger);
+    let injected = false;
+    const spy = vi.spyOn(ledger, "available").mockImplementation(async (executor, id) => {
+      const cents = await originalAvailable(executor, id);
+      if (!injected && id === driver.id) {
+        injected = true;
+        await testApp.db.transaction(async (tx) => {
+          await tx.execute(sql`set local session_replication_role = replica`);
+          await tx.insert(rewardHolds).values({
+            loadId: driver.loadId,
+            driverId: driver.id,
+            reason: "mocked_location",
+          });
+        });
+      }
+      return cents;
+    });
+    try {
+      expectApiError(
+        await withdraw(driver.token, closingWithdrawal(300)),
+        409,
+        "closing_amount_mismatch",
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(
+      await testApp.db.select().from(withdrawals).where(eq(withdrawals.driverId, driver.id)),
+    ).toHaveLength(1);
   });
 
   it("lets only one of two concurrent withdrawals through", async () => {

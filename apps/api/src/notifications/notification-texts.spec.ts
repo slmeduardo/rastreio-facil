@@ -157,12 +157,15 @@ describe("notification texts (part 08)", () => {
     expect(text).not.toContain("R$");
   });
 
-  it("tells the driver the review end date and support for reward_held, with no address", () => {
+  it("tells the driver the effective review end date and support for reward_held, with no address", () => {
     const text = notificationText(
       "reward_held",
       { ...ADDRESSES, name: "NF 4821" },
       DEFAULT_APP_URL,
-      { createdAt: new Date("2026-12-29T12:00:00.000Z"), supportEmail: "suporte@example.com" },
+      {
+        rewardAvailableAt: new Date("2027-01-05T12:00:00.000Z"),
+        supportEmail: "suporte@example.com",
+      },
     );
 
     expect(text).toContain("Carga “NF 4821” está com o prêmio em análise até 05/01.");
@@ -170,6 +173,26 @@ describe("notification texts (part 08)", () => {
     expect(text).toContain(
       "Se discordar, responda este e-mail ou escreva para suporte@example.com.",
     );
+    expect(text).not.toContain("Rua das Flores");
+    expect(text).not.toContain("Avenida do Porto");
+  });
+
+  it("tells the driver a pending reward will be reviewed on completion when there is no reward yet", () => {
+    const text = notificationText(
+      "reward_held",
+      { ...ADDRESSES, name: "NF 4821" },
+      DEFAULT_APP_URL,
+      { supportEmail: "suporte@example.com" },
+    );
+
+    expect(text).toContain("Carga “NF 4821” está com o prêmio em análise.");
+    expect(text).toContain(
+      "Se a carga for concluída, o prêmio fica em análise e é liberado 7 dias depois da conclusão se não houver decisão.",
+    );
+    expect(text).toContain(
+      "Se discordar, responda este e-mail ou escreva para suporte@example.com.",
+    );
+    expect(text).not.toMatch(/\b\d{2}\/\d{2}\b/);
     expect(text).not.toContain("Rua das Flores");
     expect(text).not.toContain("Avenida do Porto");
   });

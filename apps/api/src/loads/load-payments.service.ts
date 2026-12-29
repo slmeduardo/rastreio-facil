@@ -183,6 +183,8 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
 
     const forSupport = await this.database.db.transaction(async (tx) => {
       if (!(await this.records.claimEvent(tx, event.eventId))) return [];
+      // Lock order: the load first, then its charge (the same order as every other flow).
+      await this.lockLoadForCharge(tx, chargeId);
       const charge = await this.charges.lock(tx, chargeId);
       const lines = state.status === "paid" ? await this.receive(tx, charge, state) : [];
       lines.push(...(await this.recordReversals(tx, charge, state.reversals)));
@@ -273,6 +275,8 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
    */
   private async applyProviderPayment(chargeId: string, state: PixChargeState): Promise<void> {
     const forSupport = await this.database.db.transaction(async (tx) => {
+      // Lock order: the load first, then its charge (the same order as every other flow).
+      await this.lockLoadForCharge(tx, chargeId);
       const charge = await this.charges.lock(tx, chargeId);
       const lines = await this.receive(tx, charge, state, false);
       lines.push(...(await this.recordReversals(tx, charge, state.reversals)));
@@ -289,6 +293,7 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
   /** Expires one charge and its load in a single transaction. False if it was no longer open. */
   private async expireCharge(chargeId: string): Promise<boolean> {
     return this.database.db.transaction(async (tx) => {
+      await this.lockLoadForCharge(tx, chargeId);
       const loadId = await this.charges.expire(tx, chargeId);
       if (!loadId) return false;
       await this.expireLoad(tx, loadId);
@@ -299,7 +304,8 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
   /**
    * Records new reversals; when the load's Pix went back, revokes its active code and, if the load
    * was paid and had no driver yet, closes it as cancelled without any credit (part 27), all in the
-   * same transaction.
+   * same transaction. The caller already locked the load before the charge (the webhook's order);
+   * the load status is read again under that lock before deciding to cancel.
    */
   private async recordReversals(
     tx: DbExecutor,
@@ -319,12 +325,16 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
         .update(loadCodes)
         .set({ status: "revoked" })
         .where(and(eq(loadCodes.loadId, charge.loadId), eq(loadCodes.status, "active")));
-      const closed = await tx
-        .update(loads)
-        .set({ status: "closed", outcome: "cancelled", closedAt: sql`now()` })
-        .where(and(eq(loads.id, charge.loadId), eq(loads.status, "paid"), isNull(loads.driverId)))
-        .returning({ id: loads.id });
-      if (closed.length > 0) {
+      const [load] = await tx
+        .select({ status: loads.status, driverId: loads.driverId })
+        .from(loads)
+        .where(eq(loads.id, charge.loadId))
+        .for("update");
+      if (load?.status === "paid" && load.driverId === null) {
+        await tx
+          .update(loads)
+          .set({ status: "closed", outcome: "cancelled", closedAt: sql`now()` })
+          .where(eq(loads.id, charge.loadId));
         lines.push(`Pix returned before link, cancelled: load=${charge.loadId}`);
       }
     }
@@ -359,7 +369,8 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
         .where(and(eq(loads.id, loadId), codeRanOut))
         .for("update");
       if (!load) return false;
-      // The charge lock comes before the code, in the webhook's order (no deadlock).
+      // The charge lock comes before the code, in the webhook's order: load, charge, then code
+      // (no deadlock).
       const returned = await this.records.wasReturned(tx, loadId);
       await tx
         .update(loadCodes)
@@ -472,6 +483,7 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
       const unavailable = error instanceof PixProviderUnavailableError;
       if (!unavailable && !(error instanceof PixProviderRejectedError)) throw error;
       await this.database.db.transaction(async (tx) => {
+        await this.lockLoad(tx, loadId);
         // False: another request issued it, or the expiry ended it. Nothing to undo.
         if (await this.charges.fail(tx, chargeId)) await this.expireLoad(tx, loadId);
       });
@@ -527,6 +539,20 @@ export class LoadPaymentsService implements OnApplicationBootstrap, BeforeApplic
       }
     }
     return forSupport;
+  }
+
+  /** Locks the load of a charge before the charge itself (the webhook's order: loads → pix_charges). */
+  private async lockLoadForCharge(tx: DbExecutor, chargeId: string): Promise<void> {
+    const [charge] = await tx
+      .select({ loadId: pixCharges.loadId })
+      .from(pixCharges)
+      .where(eq(pixCharges.id, chargeId));
+    if (!charge) throw new Error("charge not found");
+    await this.lockLoad(tx, charge.loadId);
+  }
+
+  private async lockLoad(tx: DbExecutor, loadId: string): Promise<void> {
+    await tx.select({ id: loads.id }).from(loads).where(eq(loads.id, loadId)).for("update");
   }
 
   /** The load leaves `awaiting_payment` before the credit goes back (database guard). */

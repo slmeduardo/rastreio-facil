@@ -9,6 +9,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  driverWalletEntries,
   fraudFlags,
   loadCodes,
   loads,
@@ -128,17 +129,8 @@ describe("reward holds (AC-27.3 and AC-27.4)", () => {
       driverId: driver.user.id,
       status: "closed",
     });
-    // Both loads were completed 8 days ago and their rewards are already past the safety period.
-    await testApp.db.transaction(async (tx) => {
-      await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(
-        sql`update loads set closed_at = now() - interval '8 days' where id in (${heldLoadId}, ${freeLoadId})`,
-      );
-      await tx.execute(
-        sql`update driver_wallet_entries set available_at = now() - interval '1 day' where driver_id = ${driver.user.id}`,
-      );
-    });
 
+    // The alert arrives while the reward is still in its safety period, so the hold is created.
     await testApp.db.insert(fraudFlags).values({
       kind: "mocked_location",
       dedupeKey: `mocked_location:${heldLoadId}`,
@@ -172,6 +164,18 @@ describe("reward holds (AC-27.3 and AC-27.4)", () => {
       .returning({ id: rewardHolds.id });
     expect(duplicate).toEqual([]);
     expect(await holdsOf(heldLoadId)).toHaveLength(1);
+
+    // Time travel: both loads were completed 8 days ago and their base rewards are past the safety
+    // period. The hold still extends the date of the held load.
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update loads set closed_at = now() - interval '8 days' where id in (${heldLoadId}, ${freeLoadId})`,
+      );
+      await tx.execute(
+        sql`update driver_wallet_entries set available_at = now() - interval '1 day' where driver_id = ${driver.user.id}`,
+      );
+    });
 
     // The effective date is the later of the entry date and 7 days after the hold.
     const [dates] = await testApp.db
@@ -219,6 +223,76 @@ describe("reward holds (AC-27.3 and AC-27.4)", () => {
       amountCents: RULES.DRIVER_REWARD_CENTS * 2,
       feeCents: RULES.WITHDRAWAL_FEE_CENTS,
     });
+  });
+
+  it("does not hold a reward that is already available, leaving the driver's money usable", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const flaggedLoadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    const reversedLoadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    await testApp.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update driver_wallet_entries set available_at = now() - interval '1 day' where driver_id = ${driver.user.id}`,
+      );
+    });
+    const before = await testApp.db
+      .select({ cents: sql<number>`driver_available_cents(${driver.user.id})::int` })
+      .from(loads)
+      .where(eq(loads.id, flaggedLoadId));
+
+    await testApp.db.insert(fraudFlags).values({
+      kind: "mocked_location",
+      dedupeKey: `mocked_location:${flaggedLoadId}`,
+      loadId: flaggedLoadId,
+      userId: driver.user.id,
+    });
+    const [charge] = await testApp.db
+      .select({ id: pixCharges.id })
+      .from(pixCharges)
+      .where(eq(pixCharges.loadId, reversedLoadId));
+    if (!charge) throw new Error("load has no charge");
+    await testApp.db.insert(pixChargeReversals).values({
+      chargeId: charge.id,
+      endToEndId: randomUUID().replaceAll("-", ""),
+      amountCents: RULES.LOAD_PRICE_CENTS,
+      reason: "med",
+      origin: "webhook",
+    });
+
+    // Both late events are recorded for support, but neither creates a hold nor freezes the money.
+    expect(await holdsOf(flaggedLoadId)).toEqual([]);
+    expect(await holdsOf(reversedLoadId)).toEqual([]);
+    expect(
+      await testApp.db.select().from(fraudFlags).where(eq(fraudFlags.loadId, flaggedLoadId)),
+    ).toHaveLength(1);
+    expect(
+      await testApp.db
+        .select()
+        .from(pixChargeReversals)
+        .where(eq(pixChargeReversals.chargeId, charge.id)),
+    ).toHaveLength(1);
+    const after = await testApp.db
+      .select({ cents: sql<number>`driver_available_cents(${driver.user.id})::int` })
+      .from(loads)
+      .where(eq(loads.id, flaggedLoadId));
+    expect(before[0]?.cents).toBe(RULES.DRIVER_REWARD_CENTS * 2);
+    expect(after[0]?.cents).toBe(RULES.DRIVER_REWARD_CENTS * 2);
+
+    // The guard refuses a direct hold on an already available reward too.
+    await expect(
+      testApp.db
+        .insert(rewardHolds)
+        .values({ loadId: flaggedLoadId, driverId: driver.user.id, reason: "mocked_location" }),
+    ).rejects.toMatchObject(constraint("reward_holds_guard"));
   });
 
   it("AC-27.4 holds the reward on a MED of a tracking load only", async () => {
@@ -392,6 +466,53 @@ describe("Pix returned by MED (AC-27.4, API)", () => {
       .where(eq(pixChargeReversals.chargeId, charge.id));
     expect(pending).toHaveLength(1);
     expect((await call(shipper.token, "GET", `/loads/${load.id}`)).statusCode).toBe(200);
+  });
+
+  it("runs a MED webhook and a driver link on the same paid load without deadlock or 500", async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const { load, charge } = await paidLoadWithCharge();
+      const driver = await newUser("driver");
+      const fake = getFakePixProvider(testApp.app);
+      const notice = fake.reverse(charge.providerChargeId ?? "", {
+        amountCents: RULES.LOAD_PRICE_CENTS,
+        reason: "med",
+      });
+      if (!notice) throw new Error("unknown charge");
+
+      const [webhook, linked] = await Promise.all([
+        deliverNotice(notice),
+        call(driver.token, "POST", "/driver/load", { code: load.code }),
+      ]);
+
+      expect(webhook.statusCode).toBe(204);
+      expect([200, 404]).toContain(linked.statusCode);
+      const [after] = await testApp.db.select().from(loads).where(eq(loads.id, load.id));
+      const holds = await holdsOf(load.id);
+      if (linked.statusCode === 200) {
+        expect(after).toMatchObject({
+          status: "linked",
+          outcome: null,
+          driverId: driver.user.id,
+        });
+        expect(holds).toMatchObject([{ driverId: driver.user.id, reason: "pix_returned" }]);
+      } else {
+        expect(linked.json()).toMatchObject({ code: "invalid_code" });
+        expect(after).toMatchObject({ status: "closed", outcome: "cancelled", driverId: null });
+        expect(holds).toEqual([]);
+        expect(
+          await testApp.db
+            .select()
+            .from(shipperCreditEntries)
+            .where(eq(shipperCreditEntries.loadId, load.id)),
+        ).toEqual([]);
+        expect(
+          await testApp.db
+            .select()
+            .from(driverWalletEntries)
+            .where(eq(driverWalletEntries.loadId, load.id)),
+        ).toEqual([]);
+      }
+    }
   });
 
   it("AC-27.4 holds the reward of a tracking load and keeps the load running", async () => {

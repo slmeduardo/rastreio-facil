@@ -24,8 +24,14 @@ export function pgErrorInfo(error: unknown): PgErrorInfo | null {
 }
 
 const UNIQUE_VIOLATION = "23505";
+const CHECK_VIOLATION = "23514";
 
 export function isUniqueViolation(error: unknown, constraint: string): boolean {
   const info = pgErrorInfo(error);
   return info?.code === UNIQUE_VIOLATION && info.constraint === constraint;
+}
+
+export function isCheckViolation(error: unknown, constraint: string): boolean {
+  const info = pgErrorInfo(error);
+  return info?.code === CHECK_VIOLATION && info.constraint === constraint;
 }

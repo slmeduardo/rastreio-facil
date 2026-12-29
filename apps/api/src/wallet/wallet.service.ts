@@ -24,7 +24,7 @@ import { BanService } from "../auth/ban.service.js";
 import { verifyPassword } from "../auth/password.js";
 import { refundOnCapacity } from "../auth/refund-on-capacity.js";
 import { ThrottleService } from "../auth/throttle.service.js";
-import { isUniqueViolation } from "../common/db-errors.js";
+import { isCheckViolation, isUniqueViolation } from "../common/db-errors.js";
 import { PeriodicTask } from "../common/periodic-task.js";
 import { describeError } from "../common/safe-exception.filter.js";
 import { DatabaseService, type DbExecutor } from "../db/database.service.js";
@@ -133,6 +133,7 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
             from ${rewardHolds}
             where ${rewardHolds.loadId} = ${driverWalletEntries.loadId}
             having max(${rewardHolds.createdAt}) + ${reviewEnd} > now()
+              and max(${rewardHolds.createdAt}) + ${reviewEnd} > ${driverWalletEntries.availableAt}
           )
         end`,
       })
@@ -241,68 +242,85 @@ export class WalletService implements OnModuleInit, BeforeApplicationShutdown {
 
   /** Idempotent by `requestId`: repeating it only retries a payment still in flight. */
   async withdraw(driverId: string, request: WithdrawalRequest): Promise<void> {
-    const id = await this.database.db.transaction(async (tx) => {
-      const user = await this.lockUser(tx, driverId);
-      const [existing] = await tx
-        .select({ id: withdrawals.id, amountCents: withdrawals.amountCents })
-        .from(withdrawals)
-        .where(
-          and(eq(withdrawals.driverId, driverId), eq(withdrawals.requestId, request.requestId)),
+    let id: string;
+    try {
+      id = await this.database.db.transaction((tx) => this.insertWithdrawal(tx, driverId, request));
+    } catch (error: unknown) {
+      // A hold that arrived after the balance check makes the database refuse the debit.
+      if (isCheckViolation(error, "driver_wallet_no_overdraw")) {
+        throw conflict(
+          request.purpose === "account_closing"
+            ? "closing_amount_mismatch"
+            : "insufficient_balance",
         );
-      if (existing) {
-        if (existing.amountCents !== request.amountCents) throw conflict("quote_changed");
-        return existing.id;
       }
-      // Read inside this transaction, like the other checks: the latest daily reconciliation
-      // pauses only new withdrawals. An empty table (first boot) allows them.
-      if (await this.reconciliation.withdrawalsPaused(tx)) {
-        const body: ApiError = { code: "withdrawals_paused" };
-        throw new ServiceUnavailableException(body);
-      }
-      if (!user.emailVerifiedAt) throw conflict("email_not_verified");
-      const [state] = await tx
-        .select({
-          pixKey: driverPayoutProfiles.pixKey,
-          cpf: driverPayoutProfiles.cpf,
-          blockedUntil: this.blockedUntil(),
-        })
-        .from(users)
-        .leftJoin(driverPayoutProfiles, eq(driverPayoutProfiles.driverId, users.id))
-        .where(eq(users.id, driverId));
-      if (state?.cpf && (await this.bans.isCpfBanned(tx, state.cpf))) {
-        throw conflict("cpf_banned");
-      }
-      if (!state?.pixKey) throw conflict("pix_key_required");
-      if (state.blockedUntil) throw conflict("withdrawal_blocked");
-      const feeCents = this.provider.payoutFeeCents(request.amountCents);
-      if (feeCents !== request.feeCents) throw conflict("quote_changed");
-      if (await this.ledger.hasProcessingWithdrawal(tx, driverId)) {
-        throw conflict("withdrawal_pending");
-      }
-      const available = await this.ledger.available(tx, driverId);
-      if (request.purpose === "account_closing") {
-        const total = await this.ledger.total(tx, driverId);
-        if (request.amountCents !== total || request.amountCents !== available) {
-          throw conflict("closing_amount_mismatch");
-        }
-      } else if (available < request.amountCents) {
-        throw conflict("insufficient_balance");
-      }
-      const [row] = await tx
-        .insert(withdrawals)
-        .values({
-          driverId,
-          requestId: request.requestId,
-          provider: this.provider.name,
-          amountCents: request.amountCents,
-          feeCents,
-        })
-        .returning({ id: withdrawals.id });
-      if (!row) throw new Error("insert returned no row");
-      return row.id;
-    });
+      throw error;
+    }
     // After the commit: the debit exists before any money is sent.
     await this.settle(id);
+  }
+
+  private async insertWithdrawal(
+    tx: DbExecutor,
+    driverId: string,
+    request: WithdrawalRequest,
+  ): Promise<string> {
+    const user = await this.lockUser(tx, driverId);
+    const [existing] = await tx
+      .select({ id: withdrawals.id, amountCents: withdrawals.amountCents })
+      .from(withdrawals)
+      .where(and(eq(withdrawals.driverId, driverId), eq(withdrawals.requestId, request.requestId)));
+    if (existing) {
+      if (existing.amountCents !== request.amountCents) throw conflict("quote_changed");
+      return existing.id;
+    }
+    // Read inside this transaction, like the other checks: the latest daily reconciliation
+    // pauses only new withdrawals. An empty table (first boot) allows them.
+    if (await this.reconciliation.withdrawalsPaused(tx)) {
+      const body: ApiError = { code: "withdrawals_paused" };
+      throw new ServiceUnavailableException(body);
+    }
+    if (!user.emailVerifiedAt) throw conflict("email_not_verified");
+    const [state] = await tx
+      .select({
+        pixKey: driverPayoutProfiles.pixKey,
+        cpf: driverPayoutProfiles.cpf,
+        blockedUntil: this.blockedUntil(),
+      })
+      .from(users)
+      .leftJoin(driverPayoutProfiles, eq(driverPayoutProfiles.driverId, users.id))
+      .where(eq(users.id, driverId));
+    if (state?.cpf && (await this.bans.isCpfBanned(tx, state.cpf))) {
+      throw conflict("cpf_banned");
+    }
+    if (!state?.pixKey) throw conflict("pix_key_required");
+    if (state.blockedUntil) throw conflict("withdrawal_blocked");
+    const feeCents = this.provider.payoutFeeCents(request.amountCents);
+    if (feeCents !== request.feeCents) throw conflict("quote_changed");
+    if (await this.ledger.hasProcessingWithdrawal(tx, driverId)) {
+      throw conflict("withdrawal_pending");
+    }
+    const available = await this.ledger.available(tx, driverId);
+    if (request.purpose === "account_closing") {
+      const total = await this.ledger.total(tx, driverId);
+      if (request.amountCents !== total || request.amountCents !== available) {
+        throw conflict("closing_amount_mismatch");
+      }
+    } else if (available < request.amountCents) {
+      throw conflict("insufficient_balance");
+    }
+    const [row] = await tx
+      .insert(withdrawals)
+      .values({
+        driverId,
+        requestId: request.requestId,
+        provider: this.provider.name,
+        amountCents: request.amountCents,
+        feeCents,
+      })
+      .returning({ id: withdrawals.id });
+    if (!row) throw new Error("insert returned no row");
+    return row.id;
   }
 
   /** Retries payments whose outcome is unknown. */

@@ -139,7 +139,6 @@ export class NotificationOutboxService
           userId: notificationOutbox.userId,
           kind: notificationOutbox.kind,
           attempts: notificationOutbox.attempts,
-          createdAt: notificationOutbox.createdAt,
           email: users.email,
           deletedAt: users.deletedAt,
           bannedAt: users.bannedAt,
@@ -149,10 +148,21 @@ export class NotificationOutboxService
           pickupAddress: loads.pickupAddress,
           dropoffAddress: loads.dropoffAddress,
           driverId: loads.driverId,
+          rewardAvailableAt: sql<Date | string | null>`case
+            when ${driverWalletEntries.id} is not null then
+              wallet_entry_available_at(${driverWalletEntries.loadId}, ${driverWalletEntries.availableAt})
+          end`,
         })
         .from(notificationOutbox)
         .innerJoin(users, eq(users.id, notificationOutbox.userId))
         .leftJoin(loads, eq(loads.id, notificationOutbox.loadId))
+        .leftJoin(
+          driverWalletEntries,
+          and(
+            eq(driverWalletEntries.loadId, notificationOutbox.loadId),
+            eq(driverWalletEntries.kind, "reward"),
+          ),
+        )
         .where(
           and(
             eq(notificationOutbox.status, "pending"),
@@ -194,7 +204,7 @@ export class NotificationOutboxService
           dropoffAddress: row.dropoffAddress,
         },
         this.appUrl,
-        { supportEmail: this.supportEmail, createdAt: row.createdAt },
+        { supportEmail: this.supportEmail, rewardAvailableAt: row.rewardAvailableAt },
       );
       try {
         await sendWithTimeout(() => this.mailer.send(message), this.sendTimeoutMs);
