@@ -1354,6 +1354,118 @@ describe("AC-28.8 — Pedidos de dinheiro e ações no painel", () => {
     await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
     const link = linkByText(document, "Pedidos de dinheiro");
     expect(link?.getAttribute("href")).toBe("/admin/money-requests");
+    const section = sectionByHeading("Ações de dinheiro");
+    expect(section.textContent).toContain("Pedido enviado");
+    expect(section.textContent).toContain("O pedido aguarda aprovação.");
+    expect(queryButtonByText(section, "Decidir análise")).toBeUndefined();
+  });
+
+  it("AC-28.8 Corrigir entrega comprovada mostra a confirmação na seção e esconde o botão", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(null, {}, { canCorrectOutcome: true }),
+    });
+    jest
+      .mocked(adminApi.createMoneyRequest)
+      .mockResolvedValue({ ok: true, data: moneyRequest({ kind: "outcome_correction" }) });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Corrigir: entrega comprovada") ? true : null),
+      "the action",
+    );
+
+    await click(buttonByText(document, "Corrigir: entrega comprovada"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the outcome correction dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No outcome correction dialog");
+    }
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Canhoto confirma a entrega");
+    await click(buttonByText(dialog, "Pedir correção"));
+    await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
+
+    const section = sectionByHeading("Ações de dinheiro");
+    expect(section.textContent).toContain("Pedido enviado");
+    expect(queryButtonByText(section, "Corrigir: entrega comprovada")).toBeUndefined();
+  });
+
+  it("AC-28.8 Devolver este Pix bem-sucedido mostra a confirmação sob o pagamento e esconde o botão", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(
+        PIX_WITH_REFUNDS,
+        {},
+        { refundablePayments: [{ endToEndId: "E2EDUPLICADO", amountCents: 1500 }] },
+      ),
+    });
+    jest
+      .mocked(adminApi.createMoneyRequest)
+      .mockResolvedValue({ ok: true, data: moneyRequest({ kind: "pix_refund" }) });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(() => (text().includes("Devolver este Pix") ? true : null), "the refund button");
+
+    await click(buttonByText(document, "Devolver este Pix"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the refund dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No refund dialog");
+    }
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Pix pago duas vezes");
+    await click(buttonByText(dialog, "Pedir devolução"));
+    await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
+
+    const section = sectionByHeading("Pix");
+    const pixText = section.textContent ?? "";
+    expect(queryButtonByText(section, "Devolver este Pix")).toBeUndefined();
+    expect(pixText).toContain("Pedido enviado");
+    expect(pixText.indexOf("Pagamento repetido")).toBeLessThan(pixText.indexOf("Pedido enviado"));
+    expect(pixText.indexOf("Pedido enviado")).toBeLessThan(pixText.indexOf("Devolvido"));
+  });
+
+  it("AC-28.8 Devolver crédito por Pix mostra a confirmação no bloco e esconde o botão", async () => {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminSession("superadmin")));
+    jest.mocked(adminApi.getLoad).mockResolvedValue({
+      ok: true,
+      data: loadDetail(PIX_WITH_REFUNDS, {}, { refundableCreditCents: 1500 }),
+    });
+    jest
+      .mocked(adminApi.createMoneyRequest)
+      .mockResolvedValue({ ok: true, data: moneyRequest({ kind: "credit_refund" }) });
+    await openAdmin(`/admin/loads/${LOAD_ID}`);
+    await waitFor(
+      () => (text().includes("Devolver crédito por Pix") ? true : null),
+      "the credit refund button",
+    );
+
+    await click(buttonByText(document, "Devolver crédito por Pix"));
+    await waitFor(
+      () => (document.querySelector('[role="dialog"]') === null ? null : true),
+      "the credit refund dialog",
+    );
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error("No credit refund dialog");
+    }
+    await typeInto(fieldByLabel("Motivo (fica registrado)"), "Crédito não usado");
+    await click(buttonByText(dialog, "Pedir devolução"));
+    await waitFor(() => (text().includes("Pedido enviado") ? true : null), "the confirmation");
+
+    const section = sectionByHeading("Pix");
+    const pixText = section.textContent ?? "";
+    expect(queryButtonByText(section, "Devolver crédito por Pix")).toBeUndefined();
+    expect(pixText).toContain(`Crédito a devolver por Pix: ${formatCents(1500)}`);
+    expect(pixText).toContain("Pedido enviado");
+    expect(pixText.indexOf(`Crédito a devolver por Pix: ${formatCents(1500)}`)).toBeLessThan(
+      pixText.indexOf("Pedido enviado"),
+    );
   });
 
   it("AC-28.8 Devolver este Pix cria o pedido e mostra o erro 409 de duplicado", async () => {
@@ -1445,6 +1557,10 @@ describe("AC-28.8 — Pedidos de dinheiro e ações no painel", () => {
     expect(linkByText(document, "Pedidos de dinheiro")?.getAttribute("href")).toBe(
       "/admin/money-requests",
     );
+    expect(queryButtonByText(document, "Pagar do fundo de reserva")).toBeUndefined();
+    const page = text();
+    expect(page.indexOf("Maria Teste")).toBeLessThan(page.indexOf("Pedido enviado"));
+    expect(page.indexOf("Pedido enviado")).toBeLessThan(page.indexOf("Aparelhos"));
   });
 
   it("AC-28.8 support não vê Pagar do fundo de reserva", async () => {

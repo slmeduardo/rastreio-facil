@@ -49,6 +49,12 @@ type MoneyDialog =
   | { kind: "credit_refund"; amountCents: number }
   | { kind: "outcome_correction" };
 
+type MoneyRequested =
+  | { kind: "reward_hold" }
+  | { kind: "outcome_correction" }
+  | { kind: "pix_refund"; endToEndId: string }
+  | { kind: "credit_refund" };
+
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <View style={{ gap: spacing.xxs }}>
@@ -98,6 +104,7 @@ function PixSection({
   priceCents,
   moneyActions,
   superadmin,
+  moneyRequested,
   onRequestPixRefund,
   onRequestCreditRefund,
 }: {
@@ -107,6 +114,7 @@ function PixSection({
   priceCents: number;
   moneyActions: AdminLoadMoneyActions;
   superadmin: boolean;
+  moneyRequested: MoneyRequested | null;
   onRequestPixRefund(payment: { endToEndId: string; amountCents: number }): void;
   onRequestCreditRefund(amountCents: number): void;
 }) {
@@ -158,6 +166,9 @@ function PixSection({
                       )
                     : undefined;
                   const refunded = payment.disposition !== "applied" && payment.refunded === true;
+                  const refundRequested =
+                    moneyRequested?.kind === "pix_refund" &&
+                    moneyRequested.endToEndId === payment.endToEndId;
                   return (
                     <View
                       key={payment.endToEndId}
@@ -185,13 +196,23 @@ function PixSection({
                           }}
                         >
                           {refunded ? <Chip label="Devolvido" tone="ok" /> : null}
-                          {refundable !== undefined ? (
+                          {refundable !== undefined && !refundRequested ? (
                             <Button
                               label="Devolver este Pix"
                               variant="secondary"
                               onPress={() => onRequestPixRefund(refundable)}
                             />
                           ) : null}
+                        </View>
+                      ) : null}
+                      {refundRequested ? (
+                        <View
+                          style={{
+                            paddingHorizontal: spacing.md - 2,
+                            paddingBottom: spacing.sm,
+                          }}
+                        >
+                          <MoneyRequestConfirmation />
                         </View>
                       ) : null}
                     </View>
@@ -205,11 +226,15 @@ function PixSection({
               <Text style={[type.callout, { color: colors.label }]}>
                 {`Crédito a devolver por Pix: ${formatCents(moneyActions.refundableCreditCents)}`}
               </Text>
-              <Button
-                label="Devolver crédito por Pix"
-                variant="secondary"
-                onPress={() => onRequestCreditRefund(moneyActions.refundableCreditCents)}
-              />
+              {moneyRequested?.kind === "credit_refund" ? (
+                <MoneyRequestConfirmation />
+              ) : (
+                <Button
+                  label="Devolver crédito por Pix"
+                  variant="secondary"
+                  onPress={() => onRequestCreditRefund(moneyActions.refundableCreditCents)}
+                />
+              )}
             </View>
           ) : null}
           {pix.reversals.length === 0 ? null : (
@@ -258,7 +283,7 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
   const [points, setPoints] = useState<AdminLoadPointsResponse | null>(null);
   const [receipt, setReceipt] = useState<AdminReceiptResponse | null>(null);
   const [moneyDialog, setMoneyDialog] = useState<MoneyDialog | null>(null);
-  const [moneyRequested, setMoneyRequested] = useState(false);
+  const [moneyRequested, setMoneyRequested] = useState<MoneyRequested | null>(null);
 
   if (session === null) {
     return null;
@@ -284,8 +309,6 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
           {adminLoadStatusLabel(load)}
         </Text>
       </View>
-
-      {moneyRequested ? <MoneyRequestConfirmation /> : null}
 
       <Card>
         <InfoRow label="Situação" value={adminLoadStatusLabel(load)} />
@@ -314,18 +337,26 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
           <AdminSectionHeading title="Ações de dinheiro" />
           <View style={{ gap: spacing.sm }}>
             {moneyActions.rewardHoldOpen ? (
-              <Button
-                label="Decidir análise"
-                variant="secondary"
-                onPress={() => setMoneyDialog({ kind: "reward_hold" })}
-              />
+              moneyRequested?.kind === "reward_hold" ? (
+                <MoneyRequestConfirmation />
+              ) : (
+                <Button
+                  label="Decidir análise"
+                  variant="secondary"
+                  onPress={() => setMoneyDialog({ kind: "reward_hold" })}
+                />
+              )
             ) : null}
             {moneyActions.canCorrectOutcome ? (
-              <Button
-                label="Corrigir: entrega comprovada"
-                variant="secondary"
-                onPress={() => setMoneyDialog({ kind: "outcome_correction" })}
-              />
+              moneyRequested?.kind === "outcome_correction" ? (
+                <MoneyRequestConfirmation />
+              ) : (
+                <Button
+                  label="Corrigir: entrega comprovada"
+                  variant="secondary"
+                  onPress={() => setMoneyDialog({ kind: "outcome_correction" })}
+                />
+              )
             ) : null}
           </View>
         </View>
@@ -358,6 +389,7 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
         priceCents={load.priceCents}
         moneyActions={moneyActions}
         superadmin={superadmin}
+        moneyRequested={moneyRequested}
         onRequestPixRefund={(payment) =>
           setMoneyDialog({
             kind: "pix_refund",
@@ -499,7 +531,7 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
           onCancel={() => setMoneyDialog(null)}
           onDone={() => {
             setMoneyDialog(null);
-            setMoneyRequested(true);
+            setMoneyRequested({ kind: "reward_hold" });
           }}
         />
       ) : null}
@@ -518,8 +550,8 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
             })
           }
           onDone={() => {
+            setMoneyRequested({ kind: "pix_refund", endToEndId: moneyDialog.endToEndId });
             setMoneyDialog(null);
-            setMoneyRequested(true);
           }}
         />
       ) : null}
@@ -539,7 +571,7 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
           }
           onDone={() => {
             setMoneyDialog(null);
-            setMoneyRequested(true);
+            setMoneyRequested({ kind: "credit_refund" });
           }}
         />
       ) : null}
@@ -559,7 +591,7 @@ function LoadedLoad({ id, data }: { id: string; data: AdminLoadDetailResponse })
           }
           onDone={() => {
             setMoneyDialog(null);
-            setMoneyRequested(true);
+            setMoneyRequested({ kind: "outcome_correction" });
           }}
         />
       ) : null}

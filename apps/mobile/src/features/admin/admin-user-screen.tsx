@@ -156,7 +156,7 @@ function LoadedUser({
   const [reserveOpen, setReserveOpen] = useState(false);
   const [amountReais, setAmountReais] = useState("");
   const [amountError, setAmountError] = useState<string | undefined>(undefined);
-  const [moneyRequested, setMoneyRequested] = useState(false);
+  const [moneyRequested, setMoneyRequested] = useState<"reserve_payout" | null>(null);
 
   if (session === null) {
     return null;
@@ -185,7 +185,6 @@ function LoadedUser({
       {feedback === null ? null : (
         <Notice tone="success" title={feedback.title} message={feedback.message} />
       )}
-      {moneyRequested ? <MoneyRequestConfirmation /> : null}
       <Card>
         <MaskedRow
           label="E-mail"
@@ -228,15 +227,19 @@ function LoadedUser({
           onPress={() => setResetOpen(true)}
         />
         {superadmin ? (
-          <Button
-            label="Pagar do fundo de reserva"
-            variant="secondary"
-            onPress={() => {
-              setAmountReais("");
-              setAmountError(undefined);
-              setReserveOpen(true);
-            }}
-          />
+          moneyRequested === "reserve_payout" ? (
+            <MoneyRequestConfirmation />
+          ) : (
+            <Button
+              label="Pagar do fundo de reserva"
+              variant="secondary"
+              onPress={() => {
+                setAmountReais("");
+                setAmountError(undefined);
+                setReserveOpen(true);
+              }}
+            />
+          )
         ) : null}
         {/* A banned account cannot be banned again (409): hide the action once it is done. */}
         {superadmin && user.bannedAt === null ? (
@@ -309,7 +312,7 @@ function LoadedUser({
           }
           onDone={() => {
             setReserveOpen(false);
-            setMoneyRequested(true);
+            setMoneyRequested("reserve_payout");
           }}
         >
           <TextField
