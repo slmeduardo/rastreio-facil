@@ -23,6 +23,7 @@ import {
 } from "vitest";
 import { CapacityExceededError } from "../common/http-errors.js";
 import {
+  admins,
   bannedCpfs,
   bannedInstallations,
   deliveryReceipts,
@@ -32,6 +33,7 @@ import {
   fraudFlags,
   loadCodes,
   loads,
+  moneyRequests,
   rewardHolds,
   sessions,
   termsAcceptances,
@@ -370,6 +372,23 @@ async function fullAccount() {
     loadId: cancelled,
     kind: "cancelled",
     amountCents: RULES.LOAD_PRICE_CENTS,
+  });
+  // A money request of support (part 28): another financial record kept after deletion.
+  const [requester] = await db
+    .insert(admins)
+    .values({
+      email: `requester-${randomUUID()}@example.com`,
+      passwordHash: "hash",
+      role: "superadmin",
+    })
+    .returning({ id: admins.id });
+  if (!requester) throw new Error("insert returned no row");
+  await db.insert(moneyRequests).values({
+    kind: "reserve_payout",
+    amountCents: 1,
+    userId,
+    reason: "saldo residual",
+    requestedBy: requester.id,
   });
   const ip = uniqueIp();
   for (const scope of EMAIL_SCOPES) {

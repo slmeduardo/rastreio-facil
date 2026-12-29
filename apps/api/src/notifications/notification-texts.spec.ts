@@ -26,6 +26,8 @@ const SUBJECTS: Record<NotificationKind, string> = {
   driver_released: "Você foi liberado da carga",
   reward_available: "Seus R$ 7,00 já podem ser sacados",
   reward_held: "Prêmio em análise",
+  reward_released: "Prêmio liberado",
+  reward_forfeited: "Prêmio retido",
 };
 
 const KINDS = Object.keys(SUBJECTS) as NotificationKind[];

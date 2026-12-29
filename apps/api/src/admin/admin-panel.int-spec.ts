@@ -24,6 +24,7 @@ import {
   driverPayoutProfiles,
   fraudFlags,
   loads,
+  moneyRequests,
   pixChargeReversals,
   pixCharges,
   pixPayments,
@@ -1287,13 +1288,34 @@ describe("support panel Pix records (AC-25.1, AC-25.2)", () => {
         createdAt: base,
       },
     ]);
-    await testApp.db.insert(pixChargeReversals).values({
-      chargeId: charge.id,
-      endToEndId: reversalId,
-      amountCents: 1_500,
-      reason: "refund",
-      origin: "support",
-      createdAt: new Date(base.getTime() + 180_000),
+    const requester = await createAdmin(testApp.app, "superadmin");
+    const approver = await createAdmin(testApp.app, "superadmin");
+    await testApp.db.transaction(async (tx) => {
+      const [request] = await tx
+        .insert(moneyRequests)
+        .values({
+          kind: "pix_refund",
+          amountCents: 0,
+          paymentEndToEndId: duplicateId,
+          reason: "Pix em duplicidade",
+          requestedBy: requester.admin.id,
+        })
+        .returning({ id: moneyRequests.id });
+      if (!request) throw new Error("insert returned no row");
+      await tx
+        .update(moneyRequests)
+        .set({ status: "executed", decidedBy: approver.admin.id })
+        .where(eq(moneyRequests.id, request.id));
+      await tx.insert(pixChargeReversals).values({
+        chargeId: charge.id,
+        endToEndId: reversalId,
+        amountCents: 1_500,
+        reason: "refund",
+        origin: "support",
+        paymentEndToEndId: duplicateId,
+        moneyRequestId: request.id,
+        createdAt: new Date(base.getTime() + 180_000),
+      });
     });
 
     const res = await adminCall(session.token, "GET", `/admin/loads/${loadId}`);
@@ -1531,7 +1553,7 @@ describe("support panel Pix records (AC-25.1, AC-25.2)", () => {
     const charge = await chargeForLoad(loadId);
     await insertPixPayment(charge.id, "applied", RULES.LOAD_PRICE_CENTS);
     await insertPixPayment(charge.id, "duplicate", 1_500);
-    await insertPixReversal(charge.id, "refund", 2_000, { origin: "support" });
+    await insertPixReversal(charge.id, "refund", 2_000);
 
     const res = await adminCall(session.token, "GET", `/admin/loads/${loadId}`);
     expect(res.statusCode).toBe(200);
@@ -1553,7 +1575,7 @@ describe("support panel Pix records (AC-25.1, AC-25.2)", () => {
     const charge = await chargeForLoad(loadId);
     await insertPixPayment(charge.id, "applied", RULES.LOAD_PRICE_CENTS);
     await insertPixPayment(charge.id, "duplicate", 1_500);
-    await insertPixReversal(charge.id, "refund", 500, { origin: "support" });
+    await insertPixReversal(charge.id, "refund", 500);
 
     const res = await adminCall(session.token, "GET", `/admin/loads/${loadId}`);
     expect(res.statusCode).toBe(200);

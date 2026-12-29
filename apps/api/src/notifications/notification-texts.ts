@@ -111,6 +111,10 @@ export function notificationSubject(kind: NotificationKind): string {
       return `Seus ${reward} já podem ser sacados`;
     case "reward_held":
       return "Prêmio em análise";
+    case "reward_released":
+      return "Prêmio liberado";
+    case "reward_forfeited":
+      return "Prêmio retido";
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -206,6 +210,19 @@ export function notificationText(
         `Acompanhe no Rastreio Fácil: ${link}`,
       ].join("\n");
     }
+    case "reward_released":
+      return [
+        `${label}: o prêmio de ${reward} foi liberado para saque.`,
+        "",
+        `Acesse o Rastreio Fácil: ${link}`,
+      ].join("\n");
+    case "reward_forfeited":
+      return [
+        `${label}: o prêmio foi retido pelo suporte.`,
+        "Se discordar, responda este e-mail.",
+        "",
+        `Acompanhe no Rastreio Fácil: ${link}`,
+      ].join("\n");
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;

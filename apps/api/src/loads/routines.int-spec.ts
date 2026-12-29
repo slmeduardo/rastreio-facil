@@ -248,7 +248,7 @@ describe("routines (rules 5.2, 6.3, 6.4 and 8)", () => {
       endToEndId: randomUUID().replaceAll("-", ""),
       amountCents: 1500,
       reason: "refund",
-      origin: "support",
+      origin: "webhook",
     });
     const service = testApp.app.get(FinancialRetentionService);
 

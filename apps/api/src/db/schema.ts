@@ -648,6 +648,128 @@ export const loads = pgTable(
   ],
 );
 
+/** Kind of money request (part 28); same list as `MONEY_REQUEST_KINDS` in @rastreio/shared. */
+const MONEY_REQUEST_KINDS = [
+  "reward_hold_decision",
+  "pix_refund",
+  "credit_refund",
+  "reserve_payout",
+  "outcome_correction",
+] as const;
+
+/** Same list as `MONEY_REQUEST_STATUSES` in @rastreio/shared (part 28). */
+const MONEY_REQUEST_STATUSES = [
+  "pending",
+  "executed",
+  "rejected",
+  "cancelled",
+  "failed",
+  "expired",
+] as const;
+
+const MONEY_REQUEST_DECISIONS = ["release", "forfeit"] as const;
+
+/**
+ * Money actions of the support panel that need two superadmins, or 24 h with only one (part 28;
+ * ADR 0043). Append-only except for one transition from `pending` to a final state, enforced by
+ * the triggers in `drizzle/0045_money_requests.sql`; executing the request writes the money
+ * effects by trigger in the same transaction.
+ */
+export const moneyRequests = pgTable(
+  "money_requests",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    kind: text({ enum: MONEY_REQUEST_KINDS }).notNull(),
+    status: text({ enum: MONEY_REQUEST_STATUSES }).notNull().default("pending"),
+    /** Computed by the insert trigger from the target when known, or given for `reserve_payout`. */
+    amountCents: integer().notNull(),
+    /** Target of `reward_hold_decision`, `credit_refund` and `outcome_correction`. */
+    loadId: uuid().references(() => loads.id),
+    /** Target of `reserve_payout`. */
+    userId: uuid().references(() => users.id),
+    /** Target of `pix_refund` (the received Pix payment to send back). */
+    paymentEndToEndId: text(),
+    /** `release` or `forfeit` for `reward_hold_decision`; null on every other kind. */
+    decision: text({ enum: MONEY_REQUEST_DECISIONS }),
+    reason: text().notNull(),
+    /** Driver-facing message of a `forfeit` decision; required there, null otherwise. */
+    driverMessage: text(),
+    requestedBy: uuid()
+      .notNull()
+      .references(() => admins.id),
+    decidedBy: uuid().references(() => admins.id),
+    createdAt: createdAt(),
+    /** Deadline for the author to execute when only one superadmin was active at request time. */
+    notBefore: timestamp({ withTimezone: true }),
+    decidedAt: timestamp({ withTimezone: true }),
+    failureCode: text(),
+  },
+  (t) => [
+    check("money_requests_kind_valid", sql`${t.kind} in ${MONEY_REQUEST_KINDS}`.inlineParams()),
+    check(
+      "money_requests_status_valid",
+      sql`${t.status} in ${MONEY_REQUEST_STATUSES}`.inlineParams(),
+    ),
+    check(
+      "money_requests_decision_valid",
+      sql`${t.decision} is null or ${t.decision} in ${MONEY_REQUEST_DECISIONS}`.inlineParams(),
+    ),
+    check("money_requests_amount_non_negative", sql`${t.amountCents} >= 0`),
+    check("money_requests_reason_length", sql`char_length(${t.reason}) between 1 and 500`),
+    check(
+      "money_requests_driver_message_length",
+      sql`${t.driverMessage} is null or char_length(${t.driverMessage}) between 1 and 300`,
+    ),
+    check(
+      "money_requests_driver_message_matches_decision",
+      sql`(${t.decision} = 'forfeit') = (${t.driverMessage} is not null)`,
+    ),
+    check(
+      "money_requests_payment_end_to_end_id_format",
+      sql`${t.paymentEndToEndId} is null or ${t.paymentEndToEndId} ~ '^[A-Za-z0-9]{1,64}$'`,
+    ),
+    // Each kind has exactly the target column(s) it acts on, and `decision` only belongs to a
+    // reward hold decision.
+    check(
+      "money_requests_target_matches_kind",
+      sql`((${t.kind} in ('reward_hold_decision', 'credit_refund', 'outcome_correction') and ${t.loadId} is not null and ${t.userId} is null and ${t.paymentEndToEndId} is null) or (${t.kind} = 'pix_refund' and ${t.loadId} is null and ${t.userId} is null and ${t.paymentEndToEndId} is not null) or (${t.kind} = 'reserve_payout' and ${t.loadId} is null and ${t.userId} is not null and ${t.paymentEndToEndId} is null)) and ((${t.kind} = 'reward_hold_decision') = (${t.decision} is not null))`,
+    ),
+    // 10000 = RULES.RESERVE_PAYOUT_MAX_CENTS in @rastreio/shared.
+    check(
+      "money_requests_reserve_payout_amount_valid",
+      sql`${t.kind} <> 'reserve_payout' or ${t.amountCents} between 1 and 10000`,
+    ),
+    check(
+      "money_requests_decided_by_matches_status",
+      sql`(${t.status} in ('executed', 'rejected', 'cancelled', 'failed')) = (${t.decidedBy} is not null)`,
+    ),
+    check(
+      "money_requests_decided_at_matches_status",
+      sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`,
+    ),
+    check(
+      "money_requests_failure_code_matches_status",
+      sql`(${t.status} = 'failed') = (${t.failureCode} is not null)`,
+    ),
+    check(
+      "money_requests_failure_code_length",
+      sql`${t.failureCode} is null or char_length(${t.failureCode}) between 1 and 100`,
+    ),
+    // One pending request per kind and target. Coalescing the nullable target columns is the
+    // drizzle-orm way to write a partial `NULLS NOT DISTINCT` unique index (Postgres 17); the
+    // sentinels cannot be real values (payment ids match `^[A-Za-z0-9]{1,64}$`, uuids are random).
+    uniqueIndex("money_requests_pending_target_unique")
+      .on(
+        t.kind,
+        sql`coalesce(${t.loadId}, '00000000-0000-4000-8000-000000000000'::uuid)`,
+        sql`coalesce(${t.userId}, '00000000-0000-4000-8000-000000000000'::uuid)`,
+        sql`coalesce(${t.paymentEndToEndId}, '')`,
+      )
+      .where(sql`${t.status} = 'pending'`),
+    index("money_requests_created_idx").on(t.createdAt),
+  ],
+);
+
 const LOAD_ADDRESS_EDIT_FIELDS = ["pickup", "dropoff"] as const;
 
 /**
@@ -1018,6 +1140,10 @@ export const pixChargeReversals = pgTable(
     amountCents: integer().notNull(),
     reason: text({ enum: PIX_REVERSAL_REASONS }).notNull(),
     origin: text({ enum: PIX_REVERSAL_ORIGINS }).notNull(),
+    /** Original payment refunded by support (part 28); null for webhook reversals. */
+    paymentEndToEndId: text(),
+    /** The executed `pix_refund`/`credit_refund` request that caused a support reversal. */
+    moneyRequestId: uuid().references(() => moneyRequests.id),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1034,7 +1160,23 @@ export const pixChargeReversals = pgTable(
       "pix_charge_reversals_end_to_end_id_format",
       sql`${t.endToEndId} ~ '^[A-Za-z0-9]{1,64}$'`,
     ),
+    check(
+      "pix_charge_reversals_payment_end_to_end_id_format",
+      sql`${t.paymentEndToEndId} is null or ${t.paymentEndToEndId} ~ '^[A-Za-z0-9]{1,64}$'`,
+    ),
+    // A support reversal always belongs to a refund request and names the payment refunded; a
+    // webhook reversal is only the reversal itself.
+    check(
+      "pix_charge_reversals_support_matches_origin",
+      sql`(${t.origin} = 'support') = (${t.moneyRequestId} is not null and ${t.paymentEndToEndId} is not null)`,
+    ),
+    check(
+      "pix_charge_reversals_support_is_refund",
+      sql`${t.origin} <> 'support' or ${t.reason} = 'refund'`,
+    ),
     uniqueIndex("pix_charge_reversals_end_to_end_unique").on(t.endToEndId),
+    uniqueIndex("pix_charge_reversals_payment_end_to_end_unique").on(t.paymentEndToEndId),
+    uniqueIndex("pix_charge_reversals_money_request_unique").on(t.moneyRequestId),
     index("pix_charge_reversals_charge_idx").on(t.chargeId),
   ],
 );
@@ -1064,6 +1206,8 @@ const CREDIT_ENTRY_KINDS = [
   "applied_to_load",
   "released_from_load",
   "account_deleted_forfeit",
+  "refunded",
+  "reserve_credit",
 ] as const;
 
 /**
@@ -1077,10 +1221,12 @@ export const shipperCreditEntries = pgTable(
     shipperId: uuid()
       .notNull()
       .references(() => users.id),
-    /** Null only for the forfeit of the account deletion. */
+    /** Null for the forfeit of the account deletion and for a reserve fund payout. */
     loadId: uuid().references(() => loads.id),
     kind: text({ enum: CREDIT_ENTRY_KINDS }).notNull(),
     amountCents: integer().notNull(),
+    /** The `credit_refund` or `reserve_payout` request that wrote this entry (part 28). */
+    moneyRequestId: uuid().references(() => moneyRequests.id),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1090,14 +1236,19 @@ export const shipperCreditEntries = pgTable(
     ),
     check(
       "shipper_credit_entries_sign_matches_kind",
-      sql`${t.amountCents} <> 0 and (${t.kind} in ('applied_to_load', 'account_deleted_forfeit')) = (${t.amountCents} < 0)`,
+      sql`${t.amountCents} <> 0 and (${t.kind} in ('applied_to_load', 'account_deleted_forfeit', 'refunded')) = (${t.amountCents} < 0)`,
     ),
     check(
       "shipper_credit_entries_load_matches_kind",
-      sql`(${t.kind} = 'account_deleted_forfeit') = (${t.loadId} is null)`,
+      sql`(${t.kind} in ('account_deleted_forfeit', 'reserve_credit')) = (${t.loadId} is null)`,
+    ),
+    check(
+      "shipper_credit_entries_money_request_matches_kind",
+      sql`(${t.kind} in ('refunded', 'reserve_credit')) = (${t.moneyRequestId} is not null)`,
     ),
     // Repeating an operation never writes twice.
     uniqueIndex("shipper_credit_entries_load_kind_unique").on(t.loadId, t.kind),
+    uniqueIndex("shipper_credit_entries_money_request_unique").on(t.moneyRequestId),
     // A load gives credit at most once (sections 2.2 and 8).
     uniqueIndex("shipper_credit_entries_one_origin_per_load")
       .on(t.loadId)
@@ -1211,6 +1362,9 @@ const WALLET_ENTRY_KINDS = [
   "withdrawal",
   "withdrawal_reversal",
   "account_deleted_forfeit",
+  "reward_forfeit",
+  "reserve_credit",
+  "reward_correction",
 ] as const;
 
 /**
@@ -1229,6 +1383,8 @@ export const driverWalletEntries = pgTable(
     amountCents: integer().notNull(),
     loadId: uuid().references(() => loads.id),
     withdrawalId: uuid().references(() => withdrawals.id),
+    /** The `reserve_payout` request that wrote a `reserve_credit` (part 28). */
+    moneyRequestId: uuid().references(() => moneyRequests.id),
     availableAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
   },
@@ -1239,15 +1395,22 @@ export const driverWalletEntries = pgTable(
     ),
     check(
       "driver_wallet_entries_sign_matches_kind",
-      sql`${t.amountCents} <> 0 and (${t.kind} in ('withdrawal', 'account_deleted_forfeit')) = (${t.amountCents} < 0)`,
+      sql`${t.amountCents} <> 0 and (${t.kind} in ('withdrawal', 'account_deleted_forfeit', 'reward_forfeit')) = (${t.amountCents} < 0)`,
     ),
     check(
       "driver_wallet_entries_origin_matches_kind",
-      sql`(${t.kind} = 'reward') = (${t.loadId} is not null) and (${t.kind} in ('withdrawal', 'withdrawal_reversal')) = (${t.withdrawalId} is not null)`,
+      sql`(${t.kind} in ('reward', 'reward_correction', 'reward_forfeit')) = (${t.loadId} is not null) and (${t.kind} in ('withdrawal', 'withdrawal_reversal')) = (${t.withdrawalId} is not null) and (${t.kind} = 'reserve_credit') = (${t.moneyRequestId} is not null)`,
     ),
-    // A load pays at most once; a withdrawal is debited and returned at most once.
-    uniqueIndex("driver_wallet_entries_load_unique").on(t.loadId),
+    // A load pays at most once (reward or correction) and has at most one forfeit; a withdrawal is
+    // debited and returned at most once.
+    uniqueIndex("driver_wallet_entries_load_paying_unique")
+      .on(t.loadId)
+      .where(sql`${t.kind} in ('reward', 'reward_correction')`),
+    uniqueIndex("driver_wallet_entries_load_forfeit_unique")
+      .on(t.loadId)
+      .where(sql`${t.kind} = 'reward_forfeit'`),
     uniqueIndex("driver_wallet_entries_withdrawal_kind_unique").on(t.withdrawalId, t.kind),
+    uniqueIndex("driver_wallet_entries_money_request_unique").on(t.moneyRequestId),
     uniqueIndex("driver_wallet_entries_one_forfeit_per_driver")
       .on(t.driverId)
       .where(sql`${t.kind} = 'account_deleted_forfeit'`),
@@ -1282,25 +1445,93 @@ export const rewardHolds = pgTable(
   ],
 );
 
+const REWARD_HOLD_DECISIONS = MONEY_REQUEST_DECISIONS;
+
 /**
- * Reserve fund of the platform (ADR 0038): R$ 0,80 per completed load, append-only. The database
- * writes the entry when a load becomes `closed` + `completed` (`drizzle/0034`); only support uses
- * the fund. Its sum is part of what the platform owes (rule 11).
+ * Decision of a reward review (part 28): append-only, one per load, written by the database when a
+ * `reward_hold_decision` money request executes. Releases the reward at once or supports the
+ * `reward_forfeit` debit of the same amount.
  */
-export const reserveFundEntries = pgTable(
-  "reserve_fund_entries",
+export const rewardHoldDecisions = pgTable(
+  "reward_hold_decisions",
   {
     id: uuid().primaryKey().defaultRandom(),
     loadId: uuid()
       .notNull()
       .references(() => loads.id),
+    moneyRequestId: uuid()
+      .notNull()
+      .references(() => moneyRequests.id),
+    decision: text({ enum: REWARD_HOLD_DECISIONS }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "reward_hold_decisions_decision_valid",
+      sql`${t.decision} in ${REWARD_HOLD_DECISIONS}`.inlineParams(),
+    ),
+    uniqueIndex("reward_hold_decisions_load_unique").on(t.loadId),
+    uniqueIndex("reward_hold_decisions_money_request_unique").on(t.moneyRequestId),
+  ],
+);
+
+/**
+ * Outcome correction of an unproven load (part 28): append-only, one per load, written by the
+ * database when an `outcome_correction` money request executes. The load itself stays immutable.
+ */
+export const loadOutcomeCorrections = pgTable(
+  "load_outcome_corrections",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    loadId: uuid()
+      .notNull()
+      .references(() => loads.id),
+    moneyRequestId: uuid()
+      .notNull()
+      .references(() => moneyRequests.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("load_outcome_corrections_load_unique").on(t.loadId),
+    uniqueIndex("load_outcome_corrections_money_request_unique").on(t.moneyRequestId),
+  ],
+);
+
+const RESERVE_FUND_ENTRY_KINDS = ["load_completion", "payout"] as const;
+
+/**
+ * Reserve fund of the platform (ADR 0038; part 27; part 28): R$ 0,80 per completed load and
+ * negative payouts approved by support, append-only. The database writes every entry; its sum is
+ * part of what the platform owes (rule 11) and never goes negative.
+ */
+export const reserveFundEntries = pgTable(
+  "reserve_fund_entries",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** Null only for a payout, which names a `reserve_payout` request instead. */
+    loadId: uuid().references(() => loads.id),
+    kind: text({ enum: RESERVE_FUND_ENTRY_KINDS }).notNull().default("load_completion"),
+    /** The executed `reserve_payout` request (negative entry); null for a `load_completion`. */
+    moneyRequestId: uuid().references(() => moneyRequests.id),
     /** One completion sets aside one entry; the trigger writes 80 = RULES.RESERVE_FUND_CENTS_PER_LOAD. */
     amountCents: bigint({ mode: "number" }).notNull(),
     createdAt: createdAt(),
   },
   (t) => [
-    check("reserve_fund_entries_amount_positive", sql`${t.amountCents} > 0`),
+    check(
+      "reserve_fund_entries_kind_valid",
+      sql`${t.kind} in ${RESERVE_FUND_ENTRY_KINDS}`.inlineParams(),
+    ),
+    check(
+      "reserve_fund_entries_sign_matches_kind",
+      sql`${t.amountCents} <> 0 and (${t.kind} = 'payout') = (${t.amountCents} < 0)`,
+    ),
+    check(
+      "reserve_fund_entries_origin_matches_kind",
+      sql`(${t.kind} = 'load_completion' and ${t.loadId} is not null and ${t.moneyRequestId} is null) or (${t.kind} = 'payout' and ${t.loadId} is null and ${t.moneyRequestId} is not null)`,
+    ),
     uniqueIndex("reserve_fund_entries_load_unique").on(t.loadId),
+    uniqueIndex("reserve_fund_entries_money_request_unique").on(t.moneyRequestId),
   ],
 );
 
@@ -1368,6 +1599,8 @@ export const NOTIFICATION_KINDS = [
   "driver_released",
   "reward_available",
   "reward_held",
+  "reward_released",
+  "reward_forfeited",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

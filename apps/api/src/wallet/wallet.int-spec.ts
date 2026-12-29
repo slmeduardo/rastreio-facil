@@ -445,7 +445,7 @@ describe("withdrawals (money integrity)", () => {
       testApp.db
         .insert(driverWalletEntries)
         .values({ driverId: driver.id, kind: "reward", amountCents: 700, loadId: driver.loadId }),
-    ).rejects.toMatchObject(constraint("driver_wallet_entries_load_unique"));
+    ).rejects.toMatchObject(constraint("driver_wallet_entries_load_paying_unique"));
     const settle = (status: "paid" | "failed") =>
       testApp.db
         .update(withdrawals)
