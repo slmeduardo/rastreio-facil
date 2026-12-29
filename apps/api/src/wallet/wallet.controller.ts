@@ -43,7 +43,7 @@ export class WalletController {
   /**
    * `503 withdrawals_paused`; `403 account_banned`; `409 cpf_banned` / `email_not_verified` /
    * `pix_key_required` / `withdrawal_blocked` / `quote_changed` / `withdrawal_pending` /
-   * `insufficient_balance`.
+   * `insufficient_balance` / `closing_amount_mismatch`.
    */
   @Post("withdrawals")
   @HttpCode(200)

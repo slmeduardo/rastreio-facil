@@ -1616,6 +1616,7 @@ describe("notification outbox (part 08)", () => {
     "address_edited",
     "driver_released",
     "reward_available",
+    "reward_held",
   ] as const;
   type Outbox = typeof schema.notificationOutbox.$inferInsert;
 
@@ -1629,7 +1630,7 @@ describe("notification outbox (part 08)", () => {
     };
   }
 
-  it("accepts exactly the nine kinds", async () => {
+  it("accepts exactly the ten kinds", async () => {
     await inRollback(async (tx) => {
       const loadId = await insertLoad(tx, validLoad("paid"));
       const accepted: string[] = [];

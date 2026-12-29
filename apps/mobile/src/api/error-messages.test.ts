@@ -19,7 +19,9 @@ function apiError(
         ? { code, loadStatus: "tracking" }
         : code === "balance_not_acknowledged"
           ? { code, balanceCents: 1500 }
-          : { code };
+          : code === "wallet_balance"
+            ? { code, availableCents: 300, pendingCents: 0, releasesAt: null }
+            : { code };
   return { kind: "api", status, error, retryAfterSeconds };
 }
 
@@ -56,6 +58,8 @@ describe("messageForError", () => {
     ["internal_error", SOMETHING_WRONG],
     ["already_banned", "Esta conta já está bloqueada."],
     ["account_unavailable", "Conta excluída ou bloqueada."],
+    ["wallet_balance", "Saque o saldo da carteira antes de excluir a conta."],
+    ["closing_amount_mismatch", "O saldo mudou. Atualize a carteira e tente de novo."],
   ])("%s → %p", (code, expected) => {
     expect(messageForError(apiError(code))).toBe(expected);
   });

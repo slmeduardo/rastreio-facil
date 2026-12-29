@@ -1,5 +1,5 @@
 import { formatCents, RULES, type Wallet, type WalletEntry } from "@rastreio/shared";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { messageForSignedInAction } from "@/api/error-messages";
@@ -25,17 +25,26 @@ const group = {
   overflow: "hidden",
 } as const;
 
-const pad = (value: number) => String(value).padStart(2, "0");
+/** Short dates in São Paulo time, as the API and the terms show them (`dd/mm`). */
+const SHORT_DATE = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+});
 
-const shortDate = (iso: string) => {
-  const date = new Date(iso);
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}`;
-};
+const DATE_TIME = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
-const dateTime = (iso: string) => {
-  const date = new Date(iso);
-  return `${shortDate(iso)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
+const shortDate = (iso: string) => SHORT_DATE.format(new Date(iso));
+
+const dateTime = (iso: string) => DATE_TIME.format(new Date(iso));
 
 /** The soonest future release among the reward entries (rule 4.4). */
 function nextRelease(entries: WalletEntry[]): string | null {
@@ -60,7 +69,24 @@ function nextRelease(entries: WalletEntry[]): string | null {
 export function WalletScreen() {
   const { data, error, reload, replace } = useApiQuery(walletApi.getWallet);
   const [editingKey, setEditingKey] = useState(false);
+  // /wallet?closing=<token> comes from the delete account screen ("Sacar tudo"): opens the closing
+  // withdrawal (whole balance, below the minimum). A route param avoids importing the wallet
+  // dialog into features/account. The token marks that opening as handled once the dialog closes.
+  const params = useLocalSearchParams<{ closing?: string | string[] }>();
+  const rawClosing = params.closing;
+  const closingToken = Array.isArray(rawClosing) ? rawClosing[0] : rawClosing;
+  const [handledClosing, setHandledClosing] = useState<string | null>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const activeClosingToken =
+    typeof closingToken === "string" && closingToken.length > 0 ? closingToken : null;
+  const closingRequested = activeClosingToken !== null && activeClosingToken !== handledClosing;
+
+  const changeWithdrawOpen = (open: boolean) => {
+    if (!open && activeClosingToken !== null) {
+      setHandledClosing(activeClosingToken);
+    }
+    setWithdrawOpen(open);
+  };
 
   return (
     <ContentPage title={TITLE}>
@@ -78,8 +104,9 @@ export function WalletScreen() {
           replaceWallet={replace}
           editingKey={editingKey}
           onEditKey={setEditingKey}
-          withdrawOpen={withdrawOpen}
-          onWithdrawOpen={setWithdrawOpen}
+          withdrawOpen={withdrawOpen || closingRequested}
+          onWithdrawOpen={changeWithdrawOpen}
+          closing={closingRequested}
         />
       )}
     </ContentPage>
@@ -94,6 +121,7 @@ function WalletContent({
   onEditKey,
   withdrawOpen,
   onWithdrawOpen,
+  closing,
 }: {
   wallet: Wallet;
   reload(): void;
@@ -102,8 +130,11 @@ function WalletContent({
   onEditKey(editing: boolean): void;
   withdrawOpen: boolean;
   onWithdrawOpen(open: boolean): void;
+  closing: boolean;
 }) {
   const payout = wallet.payout;
+  // The closing withdrawal (Part 27) takes the whole available balance, even below the minimum.
+  const closingActive = closing && wallet.availableCents > 0;
   const release = nextRelease(wallet.history);
   const pendingLabel =
     wallet.pendingCents > 0
@@ -122,7 +153,7 @@ function WalletContent({
     blocker = { message: "Para sacar, cadastre o CPF e a chave Pix." };
   } else if (wallet.blockedUntil !== null) {
     blocker = { message: `Saque liberado a partir de ${dateTime(wallet.blockedUntil)}.` };
-  } else if (wallet.availableCents < RULES.MIN_WITHDRAWAL_CENTS) {
+  } else if (!closingActive && wallet.availableCents < RULES.MIN_WITHDRAWAL_CENTS) {
     blocker = { message: `Saque mínimo de ${formatCents(RULES.MIN_WITHDRAWAL_CENTS)}.` };
   }
 
@@ -234,6 +265,7 @@ function WalletContent({
       <WithdrawDialog
         visible={withdrawOpen && blocker === null}
         wallet={wallet}
+        purpose={closingActive ? "account_closing" : undefined}
         onClose={() => onWithdrawOpen(false)}
         onDone={(next) => {
           if (next === undefined) {
@@ -241,6 +273,10 @@ function WalletContent({
             return;
           }
           replaceWallet(next);
+          if (closingActive) {
+            // The money left the wallet: back to Excluir conta, where deletion can be tried again.
+            router.dismissTo("/delete-account");
+          }
         }}
       />
     </>
@@ -253,11 +289,24 @@ const WITHDRAWAL_LABEL = {
   failed: "Saque não concluído",
 } as const;
 
-function movement(entry: WalletEntry): { title: string; detail: string; figure: string } {
+function movement(entry: WalletEntry): {
+  title: string;
+  detail: string;
+  detailNote?: string;
+  figure: string;
+} {
   const sign = entry.amountCents > 0 ? "+" : "−";
   const figure = `${sign} ${formatCents(Math.abs(entry.amountCents))}`;
   switch (entry.kind) {
     case "reward": {
+      if (entry.heldUntil !== null) {
+        return {
+          title: "Prêmio de carga concluída",
+          detail: `Em análise até ${shortDate(entry.heldUntil)}`,
+          detailNote: "Liberado nessa data se não houver decisão.",
+          figure,
+        };
+      }
       const pending = new Date(entry.availableAt).getTime() > Date.now();
       return {
         title: "Prêmio de carga concluída",
@@ -299,6 +348,7 @@ function Movements({ entries }: { entries: WalletEntry[] }) {
                 key={entry.id}
                 title={row.title}
                 detail={row.detail}
+                detailNote={row.detailNote}
                 figure={row.figure}
                 divided={index > 0}
               />

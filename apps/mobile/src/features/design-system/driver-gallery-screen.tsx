@@ -21,6 +21,7 @@ import { colors, radius, spacing, type } from "@/theme";
 import {
   createGalleryStore,
   GALLERY_API_EMPTY,
+  GALLERY_API_HELD_WALLET,
   GALLERY_API_RESULT_COMPLETED,
   GALLERY_API_RESULT_INTERRUPTED,
   GALLERY_API_WALLET,
@@ -251,6 +252,14 @@ function WalletFrame() {
   );
 }
 
+function HeldWalletFrame() {
+  return (
+    <GalleryAuth api={GALLERY_API_HELD_WALLET}>
+      <WalletScreen />
+    </GalleryAuth>
+  );
+}
+
 function WithdrawDialogFrame() {
   return (
     <GalleryAuth api={GALLERY_API_WALLET}>
@@ -402,8 +411,13 @@ const ENTRIES: readonly GalleryEntry[] = [
     render: () => <WalletFrame />,
   },
   {
+    id: "wallet-held",
+    caption: "Carteira com prêmio em análise e a data de liberação automática",
+    render: () => <HeldWalletFrame />,
+  },
+  {
     id: "withdraw-dialog",
-    caption: "Diálogo de saque aberto: saque, taxa do Pix e valor a receber",
+    caption: "Diálogo de saque aberto: saque, sem taxa e valor a receber",
     render: () => <WithdrawDialogFrame />,
   },
   {

@@ -105,7 +105,9 @@ export async function replayAccount(
         outcome = { kind: "already_deleted" };
       } else {
         const blocker = await deps.findBlocker(tx, { id: userId });
-        if (blocker !== null) {
+        // A restored wallet balance is still forfeited by the replay (part 18): that money was
+        // already paid out after the backup. Only the load and withdrawal blockers apply here.
+        if (blocker !== null && blocker.code !== "wallet_balance") {
           if (blocker.code === "active_load" || blocker.code === "withdrawal_pending") {
             outcome = { kind: "blocked", code: blocker.code };
           } else {

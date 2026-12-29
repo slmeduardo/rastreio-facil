@@ -1,7 +1,6 @@
+import { RULES } from "@rastreio/shared";
 import { type Env, FAKE_PIX_REQUIRES_LOCAL_DEV, isLocalDev } from "../config/env.js";
 import { PayoutProvider, type PayoutRequest, type PayoutResult } from "./payout-provider.js";
-
-const FEE_CENTS = 100;
 
 /** Simulated payouts for local development and tests: no network, no money. */
 export class FakePayoutProvider extends PayoutProvider {
@@ -16,8 +15,8 @@ export class FakePayoutProvider extends PayoutProvider {
     }
   }
 
-  payoutFeeCents(amountCents: number): number {
-    return amountCents > 0 ? FEE_CENTS : 0;
+  payoutFeeCents(): number {
+    return RULES.WITHDRAWAL_FEE_CENTS;
   }
 
   async send({ payoutId }: PayoutRequest): Promise<PayoutResult> {

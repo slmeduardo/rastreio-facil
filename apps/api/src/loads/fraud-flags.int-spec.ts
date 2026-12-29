@@ -10,6 +10,7 @@ import {
   loadCodes,
   loads,
   reserveFundEntries,
+  rewardHolds,
   shipperCreditBalances,
   shipperCreditEntries,
   trackingPoints,
@@ -279,6 +280,34 @@ describe("daily fraud signals (AC-09.6)", () => {
     await expect(
       testApp.db.delete(fraudFlags).where(eq(fraudFlags.id, stored.id)),
     ).rejects.toMatchObject(constraint("fraud_flags_append_only"));
+  });
+
+  it("AC-27.3 the daily mocked_location flag holds the reward of the completed load", async () => {
+    const shipper = await newUser("shipper");
+    const driver = await newUser("driver");
+    const loadId = await insertLoad(testApp.db, {
+      shipperId: shipper.user.id,
+      driverId: driver.user.id,
+      status: "closed",
+    });
+    await testApp.db.insert(trackingPoints).values({
+      loadId,
+      recordedAt: new Date(Date.now() - 40 * 60_000),
+      lat: -23.55,
+      lng: -46.63,
+      isMocked: true,
+    });
+
+    await testApp.app.get(FraudFlagsService).run();
+
+    const flags = await testApp.db.select().from(fraudFlags).where(eq(fraudFlags.loadId, loadId));
+    expect(flags.map((flag) => flag.kind)).toEqual(["mocked_location"]);
+    expect(
+      await testApp.db
+        .select()
+        .from(rewardHolds)
+        .where(and(eq(rewardHolds.loadId, loadId), eq(rewardHolds.reason, "mocked_location"))),
+    ).toMatchObject([{ driverId: driver.user.id }]);
   });
 
   it("AC-09.6 still scans a load closed 9 days ago by a late receipt upload", async () => {

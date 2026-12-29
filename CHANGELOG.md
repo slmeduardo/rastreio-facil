@@ -3,6 +3,28 @@
 O que mudou, uma entrada por parte entregue, da mais nova para a mais antiga. Formato baseado no
 [Keep a Changelog](https://keepachangelog.com/pt-BR/). Ainda não há versão publicada.
 
+## Parte 27 — Regras de dinheiro com menos risco de processo (2026-12-29)
+
+O dono delegou as regras de dinheiro pedindo o caminho com menos chance de processo.
+
+### Mudado
+
+- O saque não tem mais taxa para o motorista: a plataforma paga o Pix de saque e a tela mostra "Sem taxa".
+- Excluir a conta não faz mais o motorista perder o saldo ([0058](docs/decisions/0058-account-closing-payout.md),
+  substitui a 0042): com dinheiro na carteira, a exclusão pede o saque de tudo antes ("Sacar tudo"), mesmo abaixo de
+  R$ 7; com saldo a receber, mostra a partir de quando dá para sacar e excluir.
+- Um Pix devolvido pelo banco antes de um motorista usar o código cancela a carga sem crédito, em vez de deixá-la
+  presa: "Cancelada: o Pix foi devolvido pelo banco."
+- O fundo de reserva ganhou teto de R$ 2.000 ([0038](docs/decisions/0038-reserve-fund.md), agora aceita).
+- Termos: retenção de 7 dias, saque sem taxa, prêmio em análise e exclusão com saque, escritos com todas as letras.
+
+### Adicionado
+
+- Prêmio em análise ([0059](docs/decisions/0059-reward-review.md)): GPS falso no rastreio ou Pix devolvido depois
+  do vínculo seguram só o prêmio daquela carga, enquanto ele ainda não foi liberado, por até 7 dias. O motorista
+  recebe o e-mail "Prêmio em análise", vê "Em análise até dd/mm" na carteira e o prêmio libera sozinho se ninguém
+  decidir.
+
 ## Parte 26 — Jornadas completas e a conta dos R$ 15 (2026-12-20)
 
 ### Adicionado

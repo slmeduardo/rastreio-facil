@@ -7,7 +7,7 @@ import { RULES } from "@rastreio/shared";
  */
 export const ACCOUNT_DELETION_TEXT = {
   requirements:
-    "Você pode excluir a conta no app ou no site. Uma carga ativa ou um saque em andamento precisam terminar antes. Crédito ou saldo que restar é perdido, e pedimos sua confirmação.",
+    "Você pode excluir a conta no app ou no site. Uma carga ativa ou um saque em andamento precisam terminar antes. O motorista saca todo o saldo da carteira antes de excluir, sem valor mínimo. O crédito do embarcador pode ser devolvido por Pix a pedido pelo suporte antes da exclusão; o crédito que restar é perdido, com a sua confirmação.",
   erased: "Na exclusão, apagamos nome, e-mail e senha.",
   kept: "Cargas, rastreio, canhoto e registros financeiros continuam guardados, ligados a um identificador sem seu e-mail.",
   pix: "A chave Pix é apagada; o CPF só continua se já houve um saque pago.",
@@ -50,14 +50,16 @@ export const TERMS_SECTIONS: readonly { title: string; paragraphs: readonly stri
       "Cancelada pelo embarcador antes de o rastreio começar: R$ 15 em crédito ao embarcador.",
       `Código sem uso por ${RULES.CODE_VALID_DAYS} dias: R$ 15 em crédito ao embarcador.`,
       `Entrega não comprovada (sem canhoto nem confirmação do embarcador em ${RULES.TRACKING_MAX_HOURS} horas de rastreio, ou o motorista interrompeu a viagem): os R$ 15 ficam com a plataforma [A CONFIRMAR].`,
-      "O crédito não expira, não pode ser sacado e só paga outras cargas.",
+      "O crédito não expira, não pode ser sacado e só paga outras cargas. Antes de excluir a conta, o crédito do embarcador pode ser devolvido por Pix a pedido pelo suporte.",
     ],
   },
   {
     title: "Para o motorista",
     paragraphs: [
       "Usar o código não gera dinheiro. Os R$ 7 só são pagos se a carga chegar: com a foto do canhoto aceita ou a confirmação do embarcador.",
-      `O saque é por Pix, com e-mail confirmado e CPF. Mínimo de R$ ${RULES.MIN_WITHDRAWAL_CENTS / 100}, liberado ${RULES.REWARD_HOLD_HOURS / 24} dias após a conclusão e bloqueado por ${RULES.WITHDRAWAL_BLOCK_HOURS} horas após trocar a senha ou a chave Pix [A CONFIRMAR]. A taxa do saque é sua.`,
+      `O prêmio fica disponível para saque ${RULES.REWARD_HOLD_HOURS / 24} dias depois da conclusão da carga. O saque é por Pix, com e-mail confirmado e CPF, e não tem taxa para o motorista. Mínimo de R$ ${RULES.MIN_WITHDRAWAL_CENTS / 100}, e bloqueado por ${RULES.WITHDRAWAL_BLOCK_HOURS} horas após trocar a senha ou a chave Pix [A CONFIRMAR].`,
+      `Um prêmio pode ficar em análise por até ${RULES.REWARD_REVIEW_HOURS / 24} dias em caso de suspeita de localização falsa (GPS falso) ou de devolução do Pix do embarcador pelo banco. O motorista recebe um aviso por e-mail quando isso acontece. Se ninguém decidir até o prazo, o prêmio é liberado automaticamente.`,
+      "Para excluir a conta, o motorista saca todo o saldo da carteira antes; esse saque não tem valor mínimo.",
     ],
   },
   {

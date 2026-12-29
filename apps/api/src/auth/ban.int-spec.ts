@@ -103,7 +103,7 @@ async function readyDriver() {
 }
 
 function withdrawalBody() {
-  return { requestId: randomUUID(), amountCents: 700, feeCents: 100 };
+  return { requestId: randomUUID(), amountCents: 700, feeCents: 0 };
 }
 
 /** Runs one withdrawal of the R$ 7 reward and checks its final status. */

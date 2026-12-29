@@ -15,16 +15,33 @@ export class DriverWalletService {
     return row?.cents ?? 0;
   }
 
-  /** The same sum the database guard uses: every debit, and the credits already released. */
+  /**
+   * The same function the database guard uses: every debit, and the credits whose effective date
+   * has passed (`driver_available_cents`, which discounts rewards held under review).
+   */
   async available(executor: DbExecutor, driverId: string): Promise<number> {
-    const { amountCents, availableAt } = driverWalletEntries;
-    const [row] = await executor
-      .select({
-        cents: sql<number>`greatest(coalesce(sum(${amountCents}) filter (where ${amountCents} < 0 or ${availableAt} <= now()), 0), 0)::int`,
-      })
-      .from(driverWalletEntries)
-      .where(eq(driverWalletEntries.driverId, driverId));
+    const [row] = await executor.execute<{ cents: number }>(sql`
+      select greatest(driver_available_cents(${driverId}::uuid), 0)::int as cents
+    `);
     return row?.cents ?? 0;
+  }
+
+  /**
+   * Latest effective date of the positive entries not yet available (the moment the pending part
+   * can be withdrawn), or null when every entry is already available.
+   */
+  async releasesAt(executor: DbExecutor, driverId: string): Promise<string | null> {
+    const { amountCents, availableAt, driverId: driver } = driverWalletEntries;
+    const effective = sql`wallet_entry_available_at(${driverWalletEntries.loadId}, ${availableAt})`;
+    const [row] = await executor.execute<{ at: Date | string | null }>(sql`
+      select max(${effective}) as at
+      from ${driverWalletEntries}
+      where ${driver} = ${driverId}
+        and ${amountCents} > 0
+        and ${effective} > now()
+    `);
+    if (row?.at == null) return null;
+    return (row.at instanceof Date ? row.at : new Date(row.at)).toISOString();
   }
 
   async hasProcessingWithdrawal(executor: DbExecutor, driverId: string): Promise<boolean> {

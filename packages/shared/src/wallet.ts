@@ -62,14 +62,29 @@ export const setPixKeyRequestSchema = z
   });
 export type SetPixKeyRequest = z.input<typeof setPixKeyRequestSchema>;
 
-export const withdrawalRequestSchema = z.object({
-  /** One per confirmation; repeating it never pays twice. */
-  requestId: z.uuid(),
-  amountCents: z.int().min(RULES.MIN_WITHDRAWAL_CENTS).max(100_000_000),
-  /** The fee shown to the driver: another one now is `409 quote_changed`. */
-  feeCents: z.int().nonnegative(),
-});
-export type WithdrawalRequest = z.infer<typeof withdrawalRequestSchema>;
+export const WITHDRAWAL_PURPOSES = ["regular", "account_closing"] as const;
+export type WithdrawalPurpose = (typeof WITHDRAWAL_PURPOSES)[number];
+
+export const withdrawalRequestSchema = z
+  .object({
+    /** One per confirmation; repeating it never pays twice. */
+    requestId: z.uuid(),
+    amountCents: z.int().positive().max(100_000_000),
+    /** The fee shown to the driver: another one now is `409 quote_changed`. */
+    feeCents: z.int().nonnegative(),
+    /**
+     * `account_closing` withdraws the whole balance, even below the minimum (Part 27); the API checks
+     * that the amount is the whole balance. A regular withdrawal keeps the minimum (section 4.5).
+     */
+    purpose: z.enum(WITHDRAWAL_PURPOSES).default("regular"),
+  })
+  .refine(
+    (body) => body.purpose === "account_closing" || body.amountCents >= RULES.MIN_WITHDRAWAL_CENTS,
+    {
+      path: ["amountCents"],
+    },
+  );
+export type WithdrawalRequest = z.input<typeof withdrawalRequestSchema>;
 
 export const WITHDRAWAL_STATUSES = ["processing", "paid", "failed"] as const;
 
@@ -78,7 +93,10 @@ export const walletEntrySchema = z.object({
   kind: z.enum(["reward", "withdrawal", "withdrawal_reversal", "account_deleted_forfeit"]),
   amountCents: z.int(),
   createdAt: z.iso.datetime(),
+  /** Effective date: when the amount becomes withdrawable. */
   availableAt: z.iso.datetime(),
+  /** Release date of a reward under review if nobody decides; null on every other entry (Part 27). */
+  heldUntil: z.iso.datetime().nullable(),
   withdrawal: z
     .object({ status: z.enum(WITHDRAWAL_STATUSES), feeCents: z.int().nonnegative() })
     .nullable(),

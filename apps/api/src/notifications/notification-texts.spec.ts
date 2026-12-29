@@ -25,6 +25,7 @@ const SUBJECTS: Record<NotificationKind, string> = {
   address_edited: "O embarcador corrigiu um endereço",
   driver_released: "Você foi liberado da carga",
   reward_available: "Seus R$ 7,00 já podem ser sacados",
+  reward_held: "Prêmio em análise",
 };
 
 const KINDS = Object.keys(SUBJECTS) as NotificationKind[];
@@ -154,6 +155,46 @@ describe("notification texts (part 08)", () => {
     expect(text).toContain("O código desta carga não funciona mais.");
     expect(text).toContain(`Você já pode pegar outra carga no Rastreio Fácil: ${DEFAULT_APP_URL}/`);
     expect(text).not.toContain("R$");
+  });
+
+  it("tells the driver the effective review end date and support for reward_held, with no address", () => {
+    const text = notificationText(
+      "reward_held",
+      { ...ADDRESSES, name: "NF 4821" },
+      DEFAULT_APP_URL,
+      {
+        rewardAvailableAt: new Date("2027-01-05T12:00:00.000Z"),
+        supportEmail: "suporte@example.com",
+      },
+    );
+
+    expect(text).toContain("Carga “NF 4821” está com o prêmio em análise até 05/01.");
+    expect(text).toContain("O prêmio é liberado nessa data se não houver decisão.");
+    expect(text).toContain(
+      "Se discordar, responda este e-mail ou escreva para suporte@example.com.",
+    );
+    expect(text).not.toContain("Rua das Flores");
+    expect(text).not.toContain("Avenida do Porto");
+  });
+
+  it("tells the driver a pending reward will be reviewed on completion when there is no reward yet", () => {
+    const text = notificationText(
+      "reward_held",
+      { ...ADDRESSES, name: "NF 4821" },
+      DEFAULT_APP_URL,
+      { supportEmail: "suporte@example.com" },
+    );
+
+    expect(text).toContain("Carga “NF 4821” está com o prêmio em análise.");
+    expect(text).toContain(
+      "Se a carga for concluída, o prêmio fica em análise e é liberado 7 dias depois da conclusão se não houver decisão.",
+    );
+    expect(text).toContain(
+      "Se discordar, responda este e-mail ou escreva para suporte@example.com.",
+    );
+    expect(text).not.toMatch(/\b\d{2}\/\d{2}\b/);
+    expect(text).not.toContain("Rua das Flores");
+    expect(text).not.toContain("Avenida do Porto");
   });
 
   it("shows the reward from RULES in the driver emails", () => {

@@ -174,7 +174,7 @@ async function driverWithPaidWithdrawal(failure?: "rejected") {
   const withdrawn = await userCall(driver.token, "POST", "/driver/wallet/withdrawals", {
     requestId: randomUUID(),
     amountCents: 700,
-    feeCents: 100,
+    feeCents: 0,
   });
   expect(withdrawn.statusCode).toBe(200);
   return { ...driver, cpf };

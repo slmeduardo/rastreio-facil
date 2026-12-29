@@ -9,6 +9,26 @@ export interface NotificationLoad {
   dropoffAddress: string;
 }
 
+export interface NotificationExtra {
+  /** Quoted in `reward_held`; absent only outside production/unit calls. */
+  supportEmail?: string | undefined;
+  /**
+   * Effective release date of the reward (`wallet_entry_available_at`) for `reward_held`; null or
+   * absent when the load has no reward entry yet (not completed).
+   */
+  rewardAvailableAt?: Date | string | null | undefined;
+}
+
+/** Same fallback as the account deletion email: production requires `SUPPORT_EMAIL`. */
+const SUPPORT_FALLBACK = "o endereço de suporte publicado nos termos de uso";
+
+/** `dd/mm` in the São Paulo time zone, as the app shows short dates. */
+const REVIEW_DATE = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+});
+
 /**
  * The city of an address: the part after the last " - ", without the UF (", SP"), as the app writes
  * "São Paulo → Curitiba". Returns null when the address cannot be reduced to a city: an address
@@ -89,6 +109,8 @@ export function notificationSubject(kind: NotificationKind): string {
       return "Você foi liberado da carga";
     case "reward_available":
       return `Seus ${reward} já podem ser sacados`;
+    case "reward_held":
+      return "Prêmio em análise";
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -104,6 +126,7 @@ export function notificationText(
   kind: NotificationKind,
   load: NotificationLoad,
   appUrl: string,
+  extra: NotificationExtra = {},
 ): string {
   const label = notificationLoadLabel(load);
   const inline = inlineLabel(label);
@@ -157,6 +180,32 @@ export function notificationText(
         "",
         `Acesse o Rastreio Fácil: ${link}`,
       ].join("\n");
+    case "reward_held": {
+      const support = extra.supportEmail ?? SUPPORT_FALLBACK;
+      const supportLine = `Se discordar, responda este e-mail ou escreva para ${support}.`;
+      if (extra.rewardAvailableAt != null) {
+        const availableAt =
+          extra.rewardAvailableAt instanceof Date
+            ? extra.rewardAvailableAt
+            : new Date(extra.rewardAvailableAt);
+        const until = REVIEW_DATE.format(availableAt);
+        return [
+          `${label} está com o prêmio em análise até ${until}.`,
+          "O prêmio é liberado nessa data se não houver decisão.",
+          supportLine,
+          "",
+          `Acompanhe no Rastreio Fácil: ${link}`,
+        ].join("\n");
+      }
+      const reviewDays = RULES.REWARD_REVIEW_HOURS / 24;
+      return [
+        `${label} está com o prêmio em análise.`,
+        `Se a carga for concluída, o prêmio fica em análise e é liberado ${reviewDays} dias depois da conclusão se não houver decisão.`,
+        supportLine,
+        "",
+        `Acompanhe no Rastreio Fácil: ${link}`,
+      ].join("\n");
+    }
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -169,10 +218,11 @@ export function notificationMail(
   kind: NotificationKind,
   load: NotificationLoad,
   appUrl: string,
+  extra: NotificationExtra = {},
 ): MailMessage {
   return {
     to,
     subject: notificationSubject(kind),
-    text: notificationText(kind, load, appUrl),
+    text: notificationText(kind, load, appUrl, extra),
   };
 }

@@ -69,6 +69,8 @@ export const ACCOUNT_DELETION_INVENTORY = {
     "banned_cpfs.source_user_id": { onDelete: "kept", guard: false },
     "fraud_flags.user_id": { onDelete: "kept", guard: false },
     "fraud_flags.other_user_id": { onDelete: "kept", guard: false },
+    // Rewards under review (part 27): written by triggers of fraud_flags and pix_charge_reversals.
+    "reward_holds.driver_id": { onDelete: "kept", guard: false },
     // Notification outbox (part 08): written by event triggers; the worker skips a deleted account.
     "notification_outbox.user_id": { onDelete: "kept", guard: false },
     // Device info (part 17): devices of the account are deleted; the banned installations stay.

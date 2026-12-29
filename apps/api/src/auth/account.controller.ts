@@ -30,7 +30,8 @@ export class AccountController {
   /**
    * Deletes the account of the session with its current password: `204` with no body, and every
    * session is gone. `403 invalid_credentials` for a wrong password (the app stays logged in),
-   * `409 active_load` with the `loadStatus` that blocks it, `409 balance_not_acknowledged`, `429` past the limit.
+   * `409 active_load` with the `loadStatus` that blocks it, `409 withdrawal_pending`, `409
+   * wallet_balance` with the driver balance, `409 balance_not_acknowledged`, `429` past the limit.
    */
   @AnyRole()
   @Post("delete")

@@ -12,6 +12,8 @@ describe("RULES", () => {
       RULES.DRIVER_REWARD_CENTS,
       RULES.PLATFORM_SHARE_CENTS,
       RULES.RESERVE_FUND_CENTS_PER_LOAD,
+      RULES.RESERVE_FUND_CAP_CENTS,
+      RULES.WITHDRAWAL_FEE_CENTS,
     ]) {
       expect(Number.isInteger(cents)).toBe(true);
     }
@@ -20,6 +22,12 @@ describe("RULES", () => {
   it("keeps the reserve fund inside the platform share", () => {
     expect(RULES.RESERVE_FUND_CENTS_PER_LOAD).toBe(80);
     expect(RULES.RESERVE_FUND_CENTS_PER_LOAD).toBeLessThanOrEqual(RULES.PLATFORM_SHARE_CENTS);
+  });
+
+  it("keeps the money rules from part 27 (sections 4.4, 4.5 and 8; ADR 0038)", () => {
+    expect(RULES.WITHDRAWAL_FEE_CENTS).toBe(0);
+    expect(RULES.RESERVE_FUND_CAP_CENTS).toBe(200000);
+    expect(RULES.REWARD_REVIEW_HOURS).toBe(168);
   });
 
   it("keeps the fraud thresholds from part 09 (section 11)", () => {

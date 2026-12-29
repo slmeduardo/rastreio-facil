@@ -41,6 +41,26 @@ const balanceRefusal = (balanceCents: number): Reply => ({
   body: { code: "balance_not_acknowledged", balanceCents },
 });
 
+const walletBalanceRefusal = (
+  availableCents: number,
+  pendingCents: number,
+  releasesAt: string | null,
+): Reply => ({
+  status: 409,
+  body: { code: "wallet_balance", availableCents, pendingCents, releasesAt },
+});
+
+const CLOSING_WALLET = {
+  availableCents: 300,
+  pendingCents: 0,
+  expectedCents: 0,
+  emailVerified: true,
+  payout: { cpf: "***.982.247-**", pixKeyType: "email", pixKey: "a***@example.com" },
+  blockedUntil: null,
+  feeCents: 0,
+  history: [],
+};
+
 // Rules 2.6 and 13: nothing of the screen reaches a log, on success or on error.
 const LOGS = ["log", "info", "warn", "error", "debug"] as const;
 let logSpies: jest.SpyInstance[] = [];
@@ -134,6 +154,12 @@ describe("deletionErrorMessage", () => {
       api(409, { code: "withdrawal_pending" }),
       "driver",
       "Há um saque em processamento. Espere ele terminar.",
+    ],
+    [
+      "409 wallet_balance (handled by the screen)",
+      api(409, { code: "wallet_balance", availableCents: 300, pendingCents: 0, releasesAt: null }),
+      "driver",
+      null,
     ],
     ["network", { kind: "network" }, "driver", DELETION_UNCONFIRMED],
     ["unexpected", { kind: "unexpected", status: 502 }, "shipper", DELETION_UNCONFIRMED],
@@ -322,11 +348,10 @@ describe("Excluir conta: refusals (rules 2.5 and 11)", () => {
   });
 });
 
-describe("Excluir conta: saldo and crédito (AC-03.9)", () => {
-  it("AC-03.9 driver with saldo: warning, Ir para a carteira, checkbox off; the button enables only with the acceptance and sends it", async () => {
-    const VALUE = formatCents(2500);
+describe("Excluir conta: saldo and crédito (AC-03.9, AC-27.8)", () => {
+  it("AC-27.8 driver with available balance: wallet text, Sacar tudo, no acknowledgement and no checkbox", async () => {
     const t = await openDeletion();
-    t.http.script(DELETE, balanceRefusal(2500), NO_CONTENT);
+    t.http.script(DELETE, walletBalanceRefusal(300, 0, null));
     await typePassword();
     await press();
 
@@ -334,59 +359,90 @@ describe("Excluir conta: saldo and crédito (AC-03.9)", () => {
     expect(JSON.parse(t.http.callsTo(DELETE)[0]?.init.body ?? "")).toEqual({
       password: PASSWORD,
     });
-    expect(screen.getByText(`Você tem ${VALUE} de saldo`)).toBeOnTheScreen();
     expect(
-      screen.getByText("Saque antes de excluir. Se excluir agora, você perde esse valor."),
+      screen.getByText(
+        `Você tem ${formatCents(300)} na carteira. Saque tudo antes de excluir a conta.`,
+      ),
     ).toBeOnTheScreen();
-    expect(screen.getByText("Ir para a carteira")).toBeOnTheScreen();
-    const acceptance = checkbox(`Aceito perder ${VALUE} de saldo`);
-    expect(acceptance).not.toBeChecked();
-    expect(button()).toBeDisabled();
-
-    await fireEvent.press(button()); // disabled: no new POST
-    await flush();
-    expect(t.http.callsTo(DELETE)).toHaveLength(1);
-
-    await fireEvent.press(acceptance);
-    expect(checkbox(`Aceito perder ${VALUE} de saldo`)).toBeChecked();
+    expect(screen.getByRole("button", { name: "Sacar tudo" })).toBeOnTheScreen();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(button()).toBeEnabled();
+  });
 
-    await fireEvent.press(button());
+  it("AC-27.8 Sacar tudo opens the closing withdrawal on the wallet", async () => {
+    const t = await openDeletion();
+    t.http.script(DELETE, walletBalanceRefusal(300, 0, null));
+    t.http.script("GET /driver/wallet", { status: 200, body: CLOSING_WALLET });
+    await typePassword();
+    await press();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Sacar tudo" }));
     await flush();
-    const calls = t.http.callsTo(DELETE);
-    expect(calls).toHaveLength(2);
-    expect(JSON.parse(calls[1]?.init.body ?? "")).toEqual({
-      password: PASSWORD,
-      acknowledgeBalanceLoss: true,
+    await flush();
+
+    expect(screen).toHavePathname("/wallet");
+    expect(screen.getByText(/^Sacar R\$\s3,00\?$/)).toBeOnTheScreen();
+    expect(screen.getByText("Sem taxa")).toBeOnTheScreen();
+  });
+
+  it("AC-27.8 after the closing withdrawal, the deletion can be tried again", async () => {
+    const t = await openDeletion();
+    t.http.script(DELETE, walletBalanceRefusal(300, 0, null), NO_CONTENT);
+    t.http.script("GET /driver/wallet", { status: 200, body: CLOSING_WALLET });
+    t.http.script("POST /driver/wallet/withdrawals", {
+      status: 200,
+      body: { ...CLOSING_WALLET, availableCents: 0 },
     });
-    expect(t.store.getState()).toEqual({ status: "signedOut", notice: "account_deleted" });
+    await typePassword();
+    await press();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Sacar tudo" }));
+    await flush();
+    await flush();
+    expect(screen).toHavePathname("/wallet");
+
+    await fireEvent.press(screen.getByRole("button", { name: "Confirmar saque" }));
+    await flush();
+    await flush();
+    await flush();
+    expect(screen).toHavePathname("/delete-account");
+
+    if (passwordField().props.value === "") {
+      await typePassword();
+    }
+    await press();
+    expect(t.http.callsTo(DELETE)).toHaveLength(2);
     expect(screen).toHavePathname("/login");
   });
 
-  it("AC-03.9 a second refusal with another amount unchecks the box and shows the new amount", async () => {
+  it("AC-27.8 driver with pending balance: shows the total and the release date, without Sacar tudo", async () => {
     const t = await openDeletion();
-    t.http.script(DELETE, balanceRefusal(2500), balanceRefusal(3000));
+    t.http.script(DELETE, walletBalanceRefusal(300, 700, "2099-12-23T12:00:00.000Z"));
     await typePassword();
     await press();
-    await fireEvent.press(checkbox(`Aceito perder ${formatCents(2500)} de saldo`));
-    await fireEvent.press(button());
-    await flush();
 
-    expect(t.http.callsTo(DELETE)).toHaveLength(2);
-    expect(screen.getByText(`Você tem ${formatCents(3000)} de saldo`)).toBeOnTheScreen();
-    expect(checkbox(`Aceito perder ${formatCents(3000)} de saldo`)).not.toBeChecked();
-    expect(button()).toBeDisabled();
+    expect(t.http.callsTo(DELETE)).toHaveLength(1);
+    expect(
+      screen.getByText(
+        `Você tem ${formatCents(1000)} a receber. Você poderá sacar e excluir a conta a partir de 23/12.`,
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Sacar tudo" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  it("AC-03.9 driver with saldo: Ir para a carteira leads to /wallet", async () => {
+  it("AC-27.8 driver with pending balance and no release date: omits the date gracefully, without Sacar tudo", async () => {
     const t = await openDeletion();
-    t.http.script(DELETE, balanceRefusal(2500));
+    t.http.script(DELETE, walletBalanceRefusal(300, 700, null));
     await typePassword();
     await press();
 
-    await fireEvent.press(screen.getByText("Ir para a carteira"));
-    await flush();
-    expect(screen).toHavePathname("/wallet");
+    expect(
+      screen.getByText(
+        `Você tem ${formatCents(1000)} a receber. Você poderá sacar e excluir a conta quando esse valor for liberado.`,
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Sacar tudo" })).toBeNull();
   });
 
   it("AC-03.9 shipper with crédito: warning without Ir para a carteira; the button enables only with the acceptance and sends it", async () => {
@@ -402,7 +458,9 @@ describe("Excluir conta: saldo and crédito (AC-03.9)", () => {
     });
     expect(screen.getByText(`Você tem ${VALUE} de crédito`)).toBeOnTheScreen();
     expect(
-      screen.getByText("Crédito não pode ser sacado. Se excluir a conta, você perde esse valor."),
+      screen.getByText(
+        "Para receber de volta por Pix, fale com o suporte antes de excluir (o contato está nos Termos de uso). Se excluir sem pedir a devolução, você perde esse valor.",
+      ),
     ).toBeOnTheScreen();
     expect(screen.queryByText("Ir para a carteira")).toBeNull();
     const acceptance = checkbox(`Aceito perder ${VALUE} de crédito`);

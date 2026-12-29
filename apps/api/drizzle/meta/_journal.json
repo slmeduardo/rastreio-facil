@@ -309,6 +309,13 @@
       "when": 1797664491864,
       "tag": "0043_device_info",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798520772723,
+      "tag": "0044_money_rules",
+      "breakpoints": true
     }
   ]
 }

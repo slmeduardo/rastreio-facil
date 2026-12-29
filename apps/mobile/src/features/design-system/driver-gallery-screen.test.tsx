@@ -25,7 +25,10 @@ describe("Driver gallery (dev only)", () => {
     ).toBeOnTheScreen();
     expect(screen.getByText("Todos os resultados de carga em uma lista")).toBeOnTheScreen();
     expect(
-      screen.getByText("Diálogo de saque aberto: saque, taxa do Pix e valor a receber"),
+      screen.getByText("Diálogo de saque aberto: saque, sem taxa e valor a receber"),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByText("Carteira com prêmio em análise e a data de liberação automática"),
     ).toBeOnTheScreen();
 
     expect(screen.getByText(/Código não encontrado ou já usado/)).toBeOnTheScreen();
@@ -35,7 +38,8 @@ describe("Driver gallery (dev only)", () => {
     expect(screen.getAllByText("Rastreio ligado").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Entregou? Envie o canhoto.").length).toBeGreaterThan(0);
     expect(screen.getByText("Você recebe")).toBeOnTheScreen();
-    expect(screen.getAllByText("R$ 6,85").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sem taxa").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Em análise até 23/12").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/R\$\s7,00/).length).toBeGreaterThan(0);
   });
 
@@ -47,5 +51,14 @@ describe("Driver gallery (dev only)", () => {
     expect(screen.queryByText("Galeria do motorista")).toBeNull();
     expect(screen.getByText("Disponível para saque")).toBeOnTheScreen();
     expect(screen.getByText(/Movimentos/)).toBeOnTheScreen();
+  });
+
+  it("?only=wallet-held shows the held reward frame", async () => {
+    const { store } = createTestStore({ session: DRIVER_SESSION });
+    await renderWithAuth(store, { initialUrl: "/driver-gallery?only=wallet-held" });
+    await flush();
+
+    expect(screen.getByText("Em análise até 23/12")).toBeOnTheScreen();
+    expect(screen.getByText("Liberado nessa data se não houver decisão.")).toBeOnTheScreen();
   });
 });

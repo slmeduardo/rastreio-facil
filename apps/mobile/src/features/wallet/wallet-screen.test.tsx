@@ -21,7 +21,7 @@ const WALLET: Wallet = {
   emailVerified: true,
   payout: { cpf: "***.982.247-**", pixKeyType: "email", pixKey: "a***@example.com" },
   blockedUntil: null,
-  feeCents: 15,
+  feeCents: 0,
   history: [],
 };
 
@@ -31,7 +31,15 @@ const FUTURE_REWARD: WalletEntry = {
   amountCents: 700,
   createdAt: "2026-12-18T10:00:00.000Z",
   availableAt: "2099-12-25T10:00:00.000Z",
+  heldUntil: null,
   withdrawal: null,
+};
+
+const HELD_REWARD: WalletEntry = {
+  ...FUTURE_REWARD,
+  id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  availableAt: "2099-12-23T12:00:00.000Z",
+  heldUntil: "2099-12-23T12:00:00.000Z",
 };
 
 const PROCESSING_WITHDRAWAL: WalletEntry = {
@@ -40,6 +48,7 @@ const PROCESSING_WITHDRAWAL: WalletEntry = {
   amountCents: -700,
   createdAt: "2026-12-18T12:00:00.000Z",
   availableAt: "2026-12-18T12:00:00.000Z",
+  heldUntil: null,
   withdrawal: { status: "processing", feeCents: 15 },
 };
 
@@ -54,19 +63,20 @@ const REVERSAL: WalletEntry = {
   amountCents: 700,
   createdAt: "2026-12-18T12:05:00.000Z",
   availableAt: "2026-12-18T12:05:00.000Z",
+  heldUntil: null,
   withdrawal: { status: "failed", feeCents: 15 },
 };
 
-async function openWallet(wallet: Wallet) {
+async function openWallet(wallet: Wallet, url = "/wallet") {
   const { store, http } = createTestStore({ session: DRIVER_SESSION });
   http.script("GET /driver/wallet", ok(wallet));
-  await renderWithAuth(store, { initialUrl: "/wallet" });
+  await renderWithAuth(store, { initialUrl: url });
   await flush();
   return { store, http };
 }
 
 describe("AC-05.10 — Saque de R$ 7", () => {
-  it("AC-05.10 shows the balance, pending release, minimum and opens the withdrawal confirmation with fee", async () => {
+  it("AC-27.8 withdrawal with fee 0 shows Sem taxa and Você recebe equals the amount", async () => {
     const { http } = await openWallet({
       ...WALLET,
       pendingCents: 700,
@@ -75,17 +85,17 @@ describe("AC-05.10 — Saque de R$ 7", () => {
 
     expect(screen.getByText("Disponível para saque")).toBeOnTheScreen();
     expect(screen.getAllByText(/^R\$\s7,00$/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/^R\$\s7,00 em espera · libera/)).toBeOnTheScreen();
+    expect(screen.getByText(/^R\$\s7,00 em espera · libera 25\/12$/)).toBeOnTheScreen();
     expect(screen.getByText(/^Saque mínimo de R\$\s7,00$/)).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole("button", { name: /^Sacar R\$\s7,00 por Pix$/ }));
     await flush();
 
     expect(screen.getByText(/^Sacar R\$\s7,00\?$/)).toBeOnTheScreen();
-    expect(screen.getByText("Taxa do Pix")).toBeOnTheScreen();
-    expect(screen.getByText(/^−\s*R\$\s0,15$/)).toBeOnTheScreen();
+    expect(screen.getByText("Sem taxa")).toBeOnTheScreen();
+    expect(screen.queryByText("Taxa do Pix")).toBeNull();
     expect(screen.getByText("Você recebe")).toBeOnTheScreen();
-    expect(screen.getByText(/^R\$\s6,85$/)).toBeOnTheScreen();
+    expect(screen.getAllByText(/^R\$\s7,00$/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Confirmar saque" })).toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "Voltar" })).toBeOnTheScreen();
 
@@ -94,6 +104,18 @@ describe("AC-05.10 — Saque de R$ 7", () => {
 
     expect(screen.queryByText(/^Sacar R\$\s7,00\?$/)).toBeNull();
     expect(http.callsTo("POST /driver/wallet/withdrawals")).toHaveLength(0);
+  });
+
+  it("keeps the fee row for a non-zero fee (future providers)", async () => {
+    await openWallet({ ...WALLET, feeCents: 15 });
+
+    await fireEvent.press(screen.getByRole("button", { name: /^Sacar R\$\s7,00 por Pix$/ }));
+    await flush();
+
+    expect(screen.getByText("Taxa do Pix")).toBeOnTheScreen();
+    expect(screen.getByText(/^−\s*R\$\s0,15$/)).toBeOnTheScreen();
+    expect(screen.queryByText("Sem taxa")).toBeNull();
+    expect(screen.getByText(/^R\$\s6,85$/)).toBeOnTheScreen();
   });
 
   it("AC-05.10 Confirmar saque sends the amount and fee and repeats the same requestId after a lost answer", async () => {
@@ -117,10 +139,55 @@ describe("AC-05.10 — Saque de R$ 7", () => {
     const [first, second] = calls.map(
       (call) => JSON.parse(call.init.body ?? "") as Record<string, unknown>,
     );
-    expect(first).toMatchObject({ amountCents: 700, feeCents: 15, requestId: expect.any(String) });
+    expect(first).toMatchObject({ amountCents: 700, feeCents: 0, requestId: expect.any(String) });
+    expect(first).not.toHaveProperty("purpose");
     expect(typeof first?.requestId).toBe("string");
     expect(String(first?.requestId ?? "").length).toBeGreaterThan(0);
     expect(second).toEqual(first);
+  });
+
+  it("AC-27.8 closing withdrawal takes the whole balance below the minimum and sends account_closing", async () => {
+    const { http } = await openWallet(
+      { ...WALLET, availableCents: 300, history: [] },
+      "/wallet?closing=closing-1",
+    );
+
+    expect(screen.queryByText(/^Saque mínimo de R\$\s7,00\.$/)).toBeNull();
+    expect(screen.getByText(/^Sacar R\$\s3,00\?$/)).toBeOnTheScreen();
+    expect(screen.getByText("Sem taxa")).toBeOnTheScreen();
+    expect(screen.getByText("Você recebe")).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Confirmar saque" }));
+    await flush();
+
+    const calls = http.callsTo("POST /driver/wallet/withdrawals");
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(calls[0]?.init.body ?? "") as Record<string, unknown>;
+    expect(body).toMatchObject({
+      amountCents: 300,
+      feeCents: 0,
+      purpose: "account_closing",
+      requestId: expect.any(String),
+    });
+  });
+
+  it("AC-27.8 reward under review shows Em análise até dd/mm and the automatic release note", async () => {
+    await openWallet({
+      ...WALLET,
+      pendingCents: 700,
+      history: [HELD_REWARD],
+    });
+
+    expect(screen.getByText("Em análise até 23/12")).toBeOnTheScreen();
+    expect(screen.getByText("Liberado nessa data se não houver decisão.")).toBeOnTheScreen();
+    expect(screen.getByText(/^R\$\s7,00 em espera · libera 23\/12$/)).toBeOnTheScreen();
+  });
+
+  it("AC-27.8 reward not held keeps the created date and effective release date", async () => {
+    await openWallet({ ...WALLET, pendingCents: 700, history: [FUTURE_REWARD] });
+
+    expect(screen.getByText("18/12 · libera 25/12")).toBeOnTheScreen();
+    expect(screen.queryByText(/Em análise até/)).toBeNull();
   });
 
   it("AC-05.10 409 quote_changed reloads the wallet and shows the new amounts in the open dialog", async () => {
@@ -149,10 +216,11 @@ describe("AC-05.10 — Saque de R$ 7", () => {
     ).toBeOnTheScreen();
     expect(screen.getByText(/^Sacar R\$\s9,00\?$/)).toBeOnTheScreen();
     expect(screen.getByText(/^R\$\s8,80$/)).toBeOnTheScreen();
+    expect(screen.getByText("Taxa do Pix")).toBeOnTheScreen();
   });
 
   it("AC-05.10 below the R$ 7 minimum explains the minimum and hides the Sacar button", async () => {
-    await openWallet({ ...WALLET, availableCents: 600, feeCents: 15 });
+    await openWallet({ ...WALLET, availableCents: 600 });
 
     expect(screen.getByText(/^Saque mínimo de R\$\s7,00\.$/)).toBeOnTheScreen();
     expect(screen.queryAllByRole("button", { name: /Sacar/ })).toHaveLength(0);

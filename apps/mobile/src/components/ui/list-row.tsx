@@ -6,6 +6,8 @@ export type ListRowProps = {
   code?: string;
   title: string;
   detail?: string;
+  /** One more line under the detail, smaller ("Liberado nessa data se não houver decisão."). */
+  detailNote?: string;
   /** Makes the detail text selectable (addresses the driver may copy). */
   selectable?: boolean;
   /** The main number, right aligned: "152 km", "R$ 7,00", "—". */
@@ -28,6 +30,7 @@ export function ListRow({
   code,
   title,
   detail,
+  detailNote,
   selectable = false,
   figure,
   figureNote,
@@ -66,6 +69,9 @@ export function ListRow({
           <Text selectable={selectable} style={[type.footnote, { color: colors.secondaryLabel }]}>
             {detail}
           </Text>
+        ) : null}
+        {detailNote ? (
+          <Text style={[type.footnote, { color: colors.secondaryLabel }]}>{detailNote}</Text>
         ) : null}
       </View>
       {figure ? (

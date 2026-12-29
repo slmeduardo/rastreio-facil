@@ -31,7 +31,8 @@ export function loadStatusLabel({
   status,
   outcome,
   closedBy,
-}: Pick<Load, "status" | "outcome" | "closedBy">): string {
+  pix,
+}: Pick<Load, "status" | "outcome" | "closedBy"> & Partial<Pick<Load, "pix">>): string {
   if (status !== "closed") {
     return STATUS[status];
   }
@@ -40,6 +41,9 @@ export function loadStatusLabel({
   }
   if (outcome === "completed" && closedBy === "shipper") {
     return "Encerrada por você";
+  }
+  if (outcome === "cancelled" && pix?.returned === true) {
+    return "Cancelada: o Pix foi devolvido pelo banco.";
   }
   return OUTCOME[outcome];
 }
