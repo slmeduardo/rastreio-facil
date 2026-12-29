@@ -12,7 +12,8 @@
     },
     "apps/mobile": {
       "expo": false,
-      "entry": ["src/app/**/*.{ts,tsx}", "src/**/*.web.{ts,tsx}", "src/**/*.test.{ts,tsx}"]
+      "entry": ["src/app/**/*.{ts,tsx}", "src/**/*.web.{ts,tsx}", "src/**/*.test.{ts,tsx}"],
+      "ignoreDependencies": ["expo-dev-client"]
     },
     "packages/shared": {
       "entry": ["src/**/*.test.ts"]
