@@ -12,18 +12,20 @@ destinatário e evento na **mesma transação** do evento, por gatilhos do banco
 (`<kind>:<load_id>:<user_id>`; em `address_edited`, também o `created_at` da correção): repetir o
 evento não duplica o aviso.
 
-| Evento             | Gatilho                                               | Para       | Chave de dedupe                                 |
-| ------------------ | ----------------------------------------------------- | ---------- | ----------------------------------------------- |
-| `driver_linked`    | `loads` paga → vinculada                              | embarcador | `driver_linked:<load>:<shipper>:<driver_swaps>` |
-| `tracking_started` | `loads` vinculada → em rastreio                       | embarcador | `tracking_started:<load>:<shipper>`             |
-| `load_completed`   | `loads` → encerrada concluída                         | embarcador | `load_completed:<load>:<shipper>`               |
-| `reward_pending`   | `loads` → encerrada concluída                         | motorista  | `reward_pending:<load>:<driver>`                |
-| `load_unproven`    | `loads` → encerrada sem comprovação                   | embarcador | `load_unproven:<load>:<shipper>`                |
-| `load_cancelled`   | `loads` → encerrada cancelada com motorista vinculado | motorista  | `load_cancelled:<load>:<driver>`                |
-| `address_edited`   | `load_address_edits` inserida com motorista vinculado | motorista  | `address_edited:<load>:<driver>:<created_at>`   |
-| `driver_released`  | `load_codes` revogado com `revoked_by = 'shipper'`    | motorista  | `driver_released:<load>:<driver>`               |
-| `reward_available` | varredura horária de `driver_wallet_entries`          | motorista  | `reward_available:<load>:<driver>`              |
-| `reward_held`      | `reward_holds` inserida (parte 27)                    | motorista  | `reward_held:<load>:<reason>`                   |
+| Evento             | Gatilho                                                 | Para       | Chave de dedupe                                 |
+| ------------------ | ------------------------------------------------------- | ---------- | ----------------------------------------------- |
+| `driver_linked`    | `loads` paga → vinculada                                | embarcador | `driver_linked:<load>:<shipper>:<driver_swaps>` |
+| `tracking_started` | `loads` vinculada → em rastreio                         | embarcador | `tracking_started:<load>:<shipper>`             |
+| `load_completed`   | `loads` → encerrada concluída                           | embarcador | `load_completed:<load>:<shipper>`               |
+| `reward_pending`   | `loads` → encerrada concluída                           | motorista  | `reward_pending:<load>:<driver>`                |
+| `load_unproven`    | `loads` → encerrada sem comprovação                     | embarcador | `load_unproven:<load>:<shipper>`                |
+| `load_cancelled`   | `loads` → encerrada cancelada com motorista vinculado   | motorista  | `load_cancelled:<load>:<driver>`                |
+| `address_edited`   | `load_address_edits` inserida com motorista vinculado   | motorista  | `address_edited:<load>:<driver>:<created_at>`   |
+| `driver_released`  | `load_codes` revogado com `revoked_by = 'shipper'`      | motorista  | `driver_released:<load>:<driver>`               |
+| `reward_available` | varredura horária de `driver_wallet_entries`            | motorista  | `reward_available:<load>:<driver>`              |
+| `reward_held`      | `reward_holds` inserida (parte 27)                      | motorista  | `reward_held:<load>:<reason>`                   |
+| `reward_released`  | decisão `release` em `reward_hold_decisions` (parte 28) | motorista  | `reward_released:<load>`                        |
+| `reward_forfeited` | decisão `forfeit` em `reward_hold_decisions` (parte 28) | motorista  | `reward_forfeited:<load>`                       |
 
 O gatilho grava sempre, mesmo para conta excluída ou bloqueada; o envio é quem pula. As colunas do
 evento (`id`, `user_id`, `kind`, `load_id`, `dedupe_key`, `created_at`) são imutáveis; `status` só vai
@@ -46,8 +48,10 @@ O `schema.int-spec.ts` cobre essas travas.
   Sucesso marca `sent` com `sent_at`; erro grava `attempts + 1` e
   `next_attempt_at = now() + 2^attempts minutos` (2, 4, 8, 16 min); na 5ª falha marca `failed` e loga
   `logger.error` só com `describeError` (nunca destinatário, assunto, texto ou mensagem do erro).
-  Conta excluída ou bloqueada não recebe; com `notify_by_email = false` também não, exceto `reward_held`, que
-  sai mesmo com os avisos desligados, como e-mail de segurança (parte 27). Nesses casos a linha vira `failed` com
+  Conta excluída ou bloqueada não recebe; com `notify_by_email = false` também não, exceto `reward_held`,
+  `reward_released` e `reward_forfeited`, que saem mesmo com os avisos desligados, como e-mail sobre o dinheiro do
+  motorista (partes 27 e 28). "Prêmio retido" leva a mensagem escrita pelo suporte e termina com "Se discordar,
+  responda este e-mail.". Nesses casos a linha vira `failed` com
   `attempts` inalterado (0 quando pulada antes de qualquer tentativa), distinguindo-a de falha de
   entrega. Uma linha `address_edited` cujo `driver_id` atual da carga já não é o destinatário (o
   motorista foi liberado antes do envio) é pulada do mesmo jeito. Dois workers em paralelo não enviam

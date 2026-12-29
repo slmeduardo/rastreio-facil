@@ -20,7 +20,9 @@ importa `loads/` nem `auth/`; `loads/` é dono do estado da carga e muda os trê
 
 **Porta `PixProvider`** (0020): a taxa fica atrás dela e `quoteLoad` calcula em centavos inteiros.
 `PIX_PROVIDER` é obrigatório; `fake` (único hoje, nenhum dinheiro circula) exige `NODE_ENV`
-`development`/`test` escrito no ambiente e banco local, e produção o recusa.
+`development`/`test` escrito no ambiente e banco local, e produção o recusa. `refundPayment(endToEndId,
+amountCents, refundId)` (parte 28) devolve um pagamento e é idempotente pelo `refundId`; `PixProviderRejectedError`
+é recusa definitiva e `PixProviderUnavailableError` pode ter devolvido de fato.
 
 ## Tabelas
 
@@ -128,7 +130,9 @@ o prêmio ainda está na carência (um prêmio já liberado não é segurado). O
 `greatest(available_at, última análise + 168 h)`: `wallet_entry_available_at()` dá a data efetiva e
 `driver_available_cents()` o disponível; a trava do saque, a carteira, o último resultado do motorista, o painel e o
 aviso `reward_available` usam só essas funções. Cada análise enfileira o e-mail `reward_held`. Sem decisão, o prêmio
-libera sozinho; decidir antes é a parte 28. A carteira mostra `heldUntil` enquanto a análise vale.
+libera sozinho. Uma decisão do suporte (parte 28, `reward_hold_decisions`) só cabe enquanto a análise corre e o
+prêmio está na carência; com ela, a data efetiva vira a menor entre a carência e a hora da decisão (liberar solta na
+hora; reter grava `reward_forfeit` igual ao prêmio, e os dois contam juntos) e a carga não recebe análise nova. A carteira mostra `heldUntil` enquanto a análise vale.
 
 **Contas bloqueadas e CPF bloqueado** (parte 09; ver [auth.md](auth.md#bloqueio-de-conta-e-cpf)):
 `POST /driver/wallet/pix-key` e `POST /driver/wallet/withdrawals` respondem `403 account_banned` para a conta
@@ -145,7 +149,8 @@ O saque continua recusando `503 withdrawals_paused` enquanto a última conferên
 canhoto ou do encerramento pelo embarcador; o banco recusa mudança, exclusão, `TRUNCATE` e lançamento
 para carga que não está concluída. Teto de R$ 2.000 (`RULES.RESERVE_FUND_CAP_CENTS`, parte 27): sob um lock
 consultivo, o gatilho grava `least(80, teto − soma)` e nada quando a soma já chegou ao teto. Só o suporte usa o
-fundo, com dois aprovadores (parte 28).
+fundo, com dois aprovadores (parte 28, [admin.md](admin.md#pedidos-de-dinheiro)): o pagamento grava um lançamento
+negativo `payout` e nunca deixa a soma negativa; a correção de entrega grava a reserva da carga dentro do teto.
 
 ## Conferência de caixa
 

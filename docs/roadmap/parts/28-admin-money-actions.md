@@ -1,6 +1,6 @@
 # 28 — Ações de dinheiro no painel, com dois aprovadores
 
-- **Status:** em execução
+- **Status:** entregue
 - **Branch:** `feat/money-admin-actions` (sobre `feat/money-rules`, PR da parte 27)
 - **Regras:** 4.2, 4.3, 8, 11, 12 e 15 de [business-rules.md](../../product/business-rules.md)
 
@@ -199,3 +199,8 @@ Só o que a spec não previa.
   Depois de uma decisão, a carga não recebe análise nova (o suporte já olhou o caso).
 - Na decisão, a data efetiva do prêmio passa a ser a menor entre a carência normal e a hora da decisão: `release`
   libera na hora e, no `forfeit`, o prêmio e o `reward_forfeit` contam juntos, então o disponível não fica negativo.
+
+- O painel precisava saber quem é o admin da sessão para esconder "Aprovar" do autor: entrou `GET /admin/me`
+  (`{ id, email, role }`), porque comparar e-mails mascarados confundiria dois superadmins.
+- Depois de pedir, o botão da ação dá lugar à confirmação "Pedido enviado", na mesma seção, para não gerar pedido
+  repetido.

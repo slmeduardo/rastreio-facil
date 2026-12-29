@@ -11,10 +11,9 @@ Uma ADR (registro de decisão) por escolha que seria cara de desfazer ou que alg
 
 O código já roda com o padrão proposto em parte delas; cada ADR diz o que falta.
 
-| Nº                                     | Decisão                                           | Data       |
-| -------------------------------------- | ------------------------------------------------- | ---------- |
-| [0043](0043-support-admin-approval.md) | Acesso do suporte ao painel                       | 2026-11-18 |
-| [0044](0044-real-providers.md)         | Provedores reais de Pix, endereço, e-mail e fotos | 2026-12-04 |
+| Nº                             | Decisão                                           | Data       |
+| ------------------------------ | ------------------------------------------------- | ---------- |
+| [0044](0044-real-providers.md) | Provedores reais de Pix, endereço, e-mail e fotos | 2026-12-04 |
 
 ## Aceitas
 
@@ -56,6 +55,7 @@ O código já roda com o padrão proposto em parte delas; cada ADR diz o que fal
 | [0038](0038-reserve-fund.md)                     | Fundo de reserva sobre a margem, com teto de R$ 2.000       | 2026-11-18 |
 | [0039](0039-linked-load-deadline.md)             | Prazo da carga vinculada sem rastreio                       | 2026-11-18 |
 | [0040](0040-one-cpf-per-account.md)              | CPF único no primeiro saque                                 | 2026-11-18 |
+| [0043](0043-support-admin-approval.md)           | Acesso do suporte ao painel, com dois aprovadores           | 2026-11-18 |
 | [0045](0045-opus-plans-opencode-writes.md)       | Opus planeja e revisa, OpenCode escreve o código            | 2026-12-17 |
 | [0046](0046-tracking-cadence.md)                 | Um ponto a cada 5 min em movimento e 10 min parado          | 2026-12-17 |
 | [0047](0047-moving-time-from-distance.md)        | Limitar o tempo em movimento pela distância                 | 2026-12-17 |

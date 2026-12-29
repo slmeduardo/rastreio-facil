@@ -5,9 +5,7 @@ A única lista de trabalho do projeto. Cada linha é uma parte; quando começa, 
 
 ## Agora
 
-| Parte                          | Entrega                                                                                                                                                                                 | Regras        |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 28 Ações de dinheiro no painel | Decidir prêmio em análise, devolver Pix e crédito, usar o fundo e corrigir entrega comprovada, sempre com dois aprovadores e registro imutável. [Spec](parts/28-admin-money-actions.md) | 8, 11, 12, 15 |
+Nada em execução: a próxima parte sai de "Próximo".
 
 ## Próximo
 
@@ -29,6 +27,7 @@ A interface vem antes das features, para tudo nascer no padrão visual.
 
 | O quê                                                                                                         | Quando                  | Onde ler                                                                |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| [28 Ações de dinheiro no painel, com dois aprovadores](parts/28-admin-money-actions.md)                       | 2026-12-29              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [27 Regras de dinheiro com menos risco de processo](parts/27-money-rules.md)                                  | 2026-12-29              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [26 Jornadas completas e a conta dos R$ 15](parts/26-money-journeys.md)                                       | 2026-12-20              | [CHANGELOG](../../CHANGELOG.md)                                         |
 | [25 Pix da carga no painel](parts/25-admin-pix.md)                                                            | 2026-12-20              | [CHANGELOG](../../CHANGELOG.md)                                         |

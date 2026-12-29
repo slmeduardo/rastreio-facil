@@ -69,8 +69,10 @@ Os contratos ficam em `packages/shared/src/admin.ts`; as rotas em `apps/api/src/
 Todas exigem o cabeçalho `x-admin-session`, exceto `POST /admin/login` e `POST /admin/login/verify`; fora de
 `ADMIN_ALLOWED_IPS` qualquer uma responde `404 not_found`. Toda resposta traz `Cache-Control: no-store`.
 `support` e `superadmin` podem usar todas, menos `GET /admin/actions`, `POST /admin/users/:id/ban`,
-`POST /admin/users/:id/release-cpf` e `POST /admin/users/:id/devices/:shortId/unban`, que são só
-`superadmin` (`403 admin_forbidden` para o outro papel).
+`POST /admin/users/:id/release-cpf`, `POST /admin/users/:id/devices/:shortId/unban` e as rotas de
+`/admin/money-requests`, que são só `superadmin` (`403 admin_forbidden` para o outro papel).
+`GET /admin/me` devolve `{ id, email, role }` do admin da sessão (o painel compara o id com o autor de cada
+pedido de dinheiro).
 
 | Rota                                                        | Papel      | O que faz                                                                                                                                                                                                                                                                                                                                                  | Registro em `admin_actions`                                                                                                                             |
 | ----------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -106,8 +108,9 @@ ordena por `id`, e as devoluções empatam por `id`. `returned` usa a mesma regr
 com pagamento aplicado, só as devoluções que não são MED; sem pagamento aplicado, todas as devoluções, inclusive
 MED; nunca negativo. `medAmbiguous` fica verdadeiro quando há MED, pagamento não aplicado e pagamento aplicado; o
 painel mostra "Há MED nesta cobrança: confira no provedor qual pagamento voltou antes de devolver." (também quando o
-total a mais é zero). O painel não devolve dinheiro nem reprocessa pagamento: a devolução continua sendo feita no
-provedor.
+total a mais é zero). Para o superadmin, `moneyActions` diz quais pedidos de dinheiro cabem na carga (análise aberta, pagamentos
+devolvíveis com valor, crédito devolvível e se a entrega pode ser corrigida), com os mesmos limites que o banco
+confere; um pagamento não aplicado com devolução do suporte mostra "Devolvido".
 
 ## Aparelhos na conta
 
@@ -139,10 +142,51 @@ no detalhe de todas elas e a lista de alertas mostra os e-mails mascarados de to
 - O `send_password_reset` é gravado antes do envio, como intenção: se o envio for limitado (`429`) ou
   falhar, o registro permanece e nenhum outro é criado.
 - Senha nunca é revelada nem definida pelo painel: o reset só dispara o mesmo e-mail do app. O painel
-  não cria, move ou desbloqueia dinheiro nem desbloqueia conta; aparelho bloqueado tem o desbloqueio
+  só move dinheiro por pedido com dois aprovadores (abaixo) e não desbloqueia conta; aparelho bloqueado tem o desbloqueio
   auditado próprio. A única ação sobre CPF é `release-cpf`, que apaga o perfil de pagamento de uma
   conta de motorista sem saque pago ou em andamento para outra pessoa cadastrar o mesmo CPF; o CPF não entra no
   registro.
+
+## Pedidos de dinheiro
+
+Parte 28 ([0043](../decisions/0043-support-admin-approval.md)). Toda ação de dinheiro é um pedido em
+`money_requests` (só de inclusão, migration 0045): `reward_hold_decision` (liberar ou reter um prêmio em análise),
+`pix_refund` (devolver por inteiro um pagamento `late`, `duplicate` ou `amount_mismatch`), `credit_refund` (devolver
+por Pix o crédito de uma carga cancelada ou com código vencido), `reserve_payout` (R$ 0,01 a R$ 100 do fundo de
+reserva para um motorista ou embarcador) e `outcome_correction` (uma carga não comprovada há até 90 dias passa a
+pagar o prêmio, sem mudar a carga).
+
+| Rota                                     | Quem                                          | O que faz                                                                          |
+| ---------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `POST /admin/money-requests`             | superadmin                                    | Cria o pedido (`201`); o banco confere o alvo e calcula o valor. Duplicado → `409` |
+| `GET /admin/money-requests`              | superadmin                                    | Pendentes primeiro e os 100 mais novos, com e-mails mascarados e `superadminCount` |
+| `POST /admin/money-requests/:id/approve` | outro superadmin                              | Aprova e executa na mesma transação                                                |
+| `POST /admin/money-requests/:id/execute` | o autor, com um só superadmin, depois de 24 h | Executa                                                                            |
+| `POST /admin/money-requests/:id/reject`  | outro superadmin, com motivo                  | Recusa                                                                             |
+| `POST /admin/money-requests/:id/cancel`  | qualquer superadmin, com motivo               | Cancela                                                                            |
+
+- **O banco decide.** Gatilhos em `money_requests` exigem autor e decisor superadmins ativos, recusam autoaprovação
+  (`money_request_self_approval`), execução antes de `not_before` (`money_request_too_early`) ou depois de 7 dias,
+  e conferem o alvo de novo na execução, com as linhas travadas na ordem carga → cobrança → carteira
+  (`money_request_invalid_target`). Só a passagem de `pending` para outro estado, uma vez, muda a linha.
+- **O banco escreve o efeito** quando o pedido vira `executed`: `reward_hold_decisions` (e `reward_forfeit` na
+  carteira ao reter), `reserve_credit` na carteira ou no crédito com o negativo `payout` no fundo, `refunded` no
+  crédito, `load_outcome_corrections` com `reward_correction` (+R$ 7 com a carência normal) e a reserva da carga. Os
+  kinds novos só entram por um pedido executado.
+- **Devolução no provedor.** Para `pix_refund` e `credit_refund`, o serviço chama
+  `PixProvider.refundPayment(endToEndId, amountCents, refundId = id do pedido)` dentro da transação e grava a linha
+  `support` em `pix_charge_reversals` (com `payment_end_to_end_id` e `money_request_id`); um gatilho adiado recusa o
+  commit de uma devolução executada sem essa linha. Recusa do provedor: pedido `failed` (`provider_refused`). Sem
+  resposta: nada gravado, o pedido continua `pending` e a nova tentativa usa o mesmo `refundId` e valor. As duas
+  respondem `502 provider_unavailable`. O valor da devolução de crédito é fixado ao pedir e limitado ao que o Pix
+  aplicado da carga pagou menos o que já voltou.
+- **Vencimento.** Uma rotina diária marca `expired` os pedidos pendentes há 7 dias.
+- **Registro.** Cada transição grava `money_request_create`, `money_request_approve`, `money_request_reject`,
+  `money_request_cancel` ou `money_request_execute` com `target_type = 'money_request'`; o `before`/`after` guarda só
+  id, kind, estado, valor e ids do alvo, nunca a mensagem ao motorista, e-mail, CPF ou chave Pix.
+- **Painel.** A página "Pedidos de dinheiro" lista e decide os pedidos; os botões de pedido ficam no detalhe da
+  carga ("Decidir análise", "Devolver este Pix", "Devolver crédito por Pix", "Corrigir: entrega comprovada") e no da
+  conta ("Pagar do fundo de reserva"). O papel `support` não vê nenhum deles.
 
 ## Criar um admin
 
