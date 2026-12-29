@@ -57,7 +57,9 @@ site estático estão prontos na parte 16; o passo a passo está em
 
 - [ ] Conta Expo, Apple Developer Program e Google Play Console (em nome da empresa).
 - [ ] Confirmar o identificador `com.rastreiofacil.app` (não muda depois de publicado).
-- [ ] Em `apps/mobile`, rodar `eas init` (cria o id do projeto) e revisar a mudança na configuração.
+- [x] Em `apps/mobile`, rodar `eas init` (cria o id do projeto) e revisar a mudança na configuração:
+      projeto `slmeduardo/rastreio-facil`, id em `app.config.ts`. Mudar o dono para a conta da
+      empresa antes das lojas (transferir o projeto no expo.dev e trocar `owner`).
 - [ ] Definir `EXPO_PUBLIC_API_URL` nos ambientes `development`, `preview` e `production` do EAS.
 - [ ] Gerar um build `preview` e testar em aparelhos reais antes do `production`.
 - [ ] "Salvar senha": Associated Domains (iOS) e asset links (Android), com o domínio definido

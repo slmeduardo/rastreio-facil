@@ -25,3 +25,6 @@ android
 apps/mobile/.impeccable/mocks
 apps/mobile/.impeccable/questions
 apps/mobile/.impeccable/review
+
+# EAS Simulator session (holds a token)
+.env.eas-simulator

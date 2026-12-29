@@ -22,6 +22,7 @@ const BUNDLE_ID = IS_DEV ? "com.rastreiofacil.app.dev" : "com.rastreiofacil.app"
 const config: ExpoConfig = {
   name: IS_DEV ? "Rastreio Fácil (Dev)" : "Rastreio Fácil",
   slug: "rastreio-facil",
+  owner: "slmeduardo",
   scheme: "rastreiofacil",
   version: "1.0.0",
   orientation: "portrait",
@@ -45,6 +46,8 @@ const config: ExpoConfig = {
       monochromeImage: "./assets/android-icon-monochrome.png",
     },
   },
+  // EAS project, created by `eas init` (launch checklist, section 4).
+  extra: { eas: { projectId: "5dffebbc-da51-42d6-814a-398a4a7e4b73" } },
   web: {
     lang: "pt-BR",
     favicon: "./assets/favicon.png",
